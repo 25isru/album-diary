@@ -1,0 +1,13 @@
+{
+  "name": "Rotation",
+  "short_name": "Rotation",
+  "description": "One album a day, for two.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#09090B",
+  "theme_color": "#09090B",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
