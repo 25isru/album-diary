@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { signOutOfGoogle, useAuth } from '../data/auth';
+import { setCat, useCat } from '../data/cat';
 import { demo, setDemo } from '../data/demo';
 import { fitTitle } from '../data/fit';
 import { deviceName, useSize } from '../data/media';
@@ -19,6 +20,7 @@ export function SettingsScreen() {
   const me = state.me;
   const s = state.settings[me] ?? defaultSettings();
   const push = usePush(me);
+  const cat = useCat();
   const [typing, setTyping] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const name = typing ?? userName(me);
@@ -56,6 +58,7 @@ export function SettingsScreen() {
       {reminder('morning', 'morningOn', 'Morning reminder', '09:00')}
       {reminder('evening', 'eveningOn', 'Evening reminder', '21:00', 'Only if you haven’t logged')}
       <button type="button" className="set-row" onClick={() => openSheet({ kind: 'play' })}><span>Play in</span><span className="set-end soft">{s.playIn || 'Choose'}<Icon name="down" size={15} stroke={2.4} /></span></button>
+      {row('Cat', <Switch label="Cat" on={cat} onChange={() => setCat(!cat)} />)}
       {row('Demo', <Switch label="Demo" on={demo} onChange={() => setDemo(!demo)} />, 'Half a year of made-up logs')}
       {bp !== 'desktop' && <button type="button" className="set-row danger" onClick={signOut}>Sign out</button>}
     </div>

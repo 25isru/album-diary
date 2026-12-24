@@ -5,6 +5,7 @@ import { showUnread, stayQuiet } from './data/push';
 import { useBreakpoint } from './data/media';
 import { replace, TAB_PATHS, useRoute } from './router';
 import { Strip, TabBar, Toast, useStrip } from './components/ui';
+import { Cat } from './components/Cat';
 import { SideNav } from './components/Nav';
 import { SheetHost } from './sheets/Sheets';
 import { AlbumScreen } from './screens/Album';
@@ -139,6 +140,7 @@ export function App() {
       {phone && tab && <TabBar />}
       <SheetHost />
       <Toast dark={/^\/(album|post)\//.test(path)} />
+      <Cat />
     </div>
   );
 }

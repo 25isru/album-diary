@@ -90,6 +90,9 @@ const subscribe = (f: () => void) => {
 // Previews stop once nothing on screen shows the track any more (you navigated away).
 const mounted = new Map<string, number>();
 
+/** Is any preview playing? */
+export const usePlaying = () => useSyncExternalStore(subscribe, () => s.playing);
+
 export function usePreview(albumId: string, track: string) {
   const key = previewKey(albumId, track);
   const st = useSyncExternalStore(subscribe, () => s);
