@@ -1,6 +1,6 @@
 import { Body, GRAVITY, chance, clamp, pick, rnd, type Act, type Ledge } from './body';
 import type { Cat } from './cat';
-import { AMBER, type Pose } from './draw';
+import { AMBER, RED, type Pose } from './draw';
 import { arm, balloon, board, carton, claws, fishing, flake, moth, svg, umbrella, yarn } from './props';
 import { Copy, Thing, all, hop, press, squish, sway } from './room';
 
@@ -35,8 +35,10 @@ const rows = (c: Cat, n = 2, most = 210) => c.ledges().filter((L) => L.els.lengt
 /** The part of an edge that's on the screen, in its own numbers. */
 function seen(c: Cat, L: Ledge, pad = 20): [number, number] {
   const o = box(L.host).left;
-  const l = Math.max(L.l + pad, (L.kind === 'corner' ? 0 : c.room.left()) + pad - o);
-  const r = Math.min(L.r - pad, window.innerWidth - pad - o);
+  // Far enough from the sides of the screen for all of it to be on it.
+  const side = Math.max(pad, 38 * c.size);
+  const l = Math.max(L.l + pad, (L.kind === 'corner' ? 0 : c.room.left()) + side - o);
+  const r = Math.min(L.r - pad, window.innerWidth - side - o);
   return l < r ? [l, r] : [(L.l + L.r) / 2, (L.l + L.r) / 2];
 }
 const somewhere = (c: Cat, L: Ledge) => rnd(...seen(c, L));
@@ -187,8 +189,8 @@ export function* arrive(c: Cat): Act {
   const L = others.length && chance(0.6) ? pick(others) : floor;
   const x = somewhere(c, L);
   const how = Math.random();
-  if (how < 0.24 && !c.room.busy()) {
-    c.host = c.room.air;
+  if (how < 0.24) {
+    c.host = c.sky;
     c.host.append(c.root);
     c.x = c.on(L, x).x;
     c.y = -30;
@@ -196,7 +198,8 @@ export function* arrive(c: Cat): Act {
     yield* tumble(c, rnd(-40, 40));
     return;
   }
-  if (how < 0.5) {
+  // In from the side, if the floor goes on that far.
+  if (how < 0.5 && floor.kind === 'floor') {
     const side = chance(0.5) && !c.room.left() ? -1 : 1;
     c.place(floor, side < 0 ? floor.l - 40 * c.size : floor.r + 40 * c.size);
     c.snap('stand');
@@ -211,6 +214,143 @@ export function* arrive(c: Cat): Act {
     return;
   }
   yield* c.popUp(L, x);
+}
+
+/** Bounces off the sides until it lands. `false` if it never did. */
+function* lands(c: Cat, vx: number, vy: number): Generator<number | (() => boolean) | undefined, boolean, unknown> {
+  c.drop(vx, vy);
+  let long = 0;
+  yield () => {
+    const p = c.screen();
+    const side = 38 * c.size;
+    if (p.x < side && c.vx < 40) c.vx = 40 + Math.abs(c.vx) * 0.5;
+    if (p.x > window.innerWidth - side && c.vx > -40) c.vx = -40 - Math.abs(c.vx) * 0.5;
+    return c.mode !== 'air' || ++long > 300;
+  };
+  if (c.mode !== 'air') return true;
+  c.root.style.visibility = 'hidden';
+  c.mode = 'ground';
+  return false;
+}
+/** What it was on is gone, or something new is there: one hop, and it stands on that. */
+export function* aboard(c: Cat, vx = rnd(-55, 55), vy = -rnd(330, 450)): Act {
+  c.root.style.removeProperty('visibility');
+  // Not out of the top of the window.
+  const over = Math.max(6, c.screen().y - 74 * c.size);
+  vy = Math.max(vy, -Math.sqrt(2 * GRAVITY * over));
+  // But high enough for the new floor, if that's above it.
+  const rise = c.screen().y - c.room.floor().y;
+  if (rise > -4) vy = Math.min(vy, -Math.sqrt(2 * GRAVITY * (rise + 44 * c.size)));
+  c.hold('leap', { pupil: 1, squash: -0.1 });
+  if (!(yield* lands(c, vx, vy))) return;
+  yield 0.1;
+  // And what have we here?
+  const p = c.screen();
+  c.notice(p.x < window.innerWidth / 2 ? window.innerWidth * 0.8 : window.innerWidth * 0.2, p.y - 160, 1.1);
+  c.hold(pick(['stand', 'sit'] as const), { ny: -16 });
+  yield rnd(0.5, 1.1);
+}
+/** A popup comes up: onto its edge, or up with it. */
+export function* climb(c: Cat): Act {
+  const L = c.ledges().at(-1)!;
+  const o = box(L.host);
+  const y = o.top + c.room.rests(L);
+  const p = c.screen();
+  const x = clamp(p.x, o.left + L.l + 26 * c.size, o.left + L.r - 26 * c.size);
+  if (c.mode === 'ground' && p.y > y - 6) yield* c.leap({ x: x - o.left, y: y - o.top, host: L.host, ledge: L }, clamp(y / c.size - 74, 5, 34), true);
+  else {
+    // It's above it: just let go.
+    c.hold('leap', { pupil: 1 });
+    if (!(yield* lands(c, (x - p.x) * 1.6, -Math.min(rnd(180, 300), Math.sqrt(2 * GRAVITY * Math.max(6, p.y - 74 * c.size)))))) return;
+  }
+  c.hold('sit', { lookY: 1, lookX: 0.3 });
+  yield rnd(0.8, 1.6);
+}
+/** At your finger, if that's close enough. */
+export function* swat(c: Cat, x: number, y: number): Act {
+  const p = c.screen();
+  if (Math.abs(x - p.x) > 6) c.dir = x > p.x ? 1 : -1;
+  c.look = { x, y };
+  const ax = clamp((Math.abs(x - p.x) / c.size) * 0.9, 12, 30);
+  const ay = clamp((y - p.y) / c.size + 4, -46, 6);
+  c.hold(ay < -24 ? 'beg' : 'sit', { pupil: 1 });
+  yield 0.09;
+  yield* c.paw(ax, ay, pick([1, 2, 3]), () => c.bump(0.06), 0.15);
+  if (chance(0.4)) {
+    c.stare(0.36, 0.42);
+    yield 0.7;
+  } else {
+    c.hold('sit', { tilt: pick([-12, 12]), pupil: 1 });
+    yield 0.6;
+  }
+  c.look = null;
+}
+/** You tapped where there's nothing. There is now: a dot, and it has to have it. */
+export function* chase(c: Cat, x: number, y: number): Act {
+  const s = 11;
+  const dot = document.createElement('i');
+  dot.style.cssText = `display:block;border-radius:50%;background:${RED}`;
+  const t = add(c, new Thing(dot, c.room.air, x - s / 2, y - s / 2, s, s));
+  dot.animate({ scale: [0, 1.5, 1] }, { duration: 180 });
+  c.look = { x, y };
+  const L = under(c, new DOMRect(x - 1, y - 1, 2, 2), 330) ?? floorOf(c);
+  c.hold('crouch');
+  yield 0.12;
+  const from = clamp(along(L, x) + (c.screen().x < x ? -1 : 1) * rnd(20, 70) * c.size, ...seen(c, L));
+  yield* c.go(L, from, 'run');
+  if (c.mode !== 'ground') return;
+  yield* c.turnTo(c.x + x - c.screen().x);
+  yield* wiggle(c, 0.3);
+  const p = c.screen();
+  const gone = () => {
+    dot.animate({ scale: [1, 0] }, { duration: 120, fill: 'forwards' });
+    t.vy = 0;
+  };
+  if (y < p.y - 20) yield* fling(c, x, Math.max(y, p.y - 330 * c.size), gone);
+  else {
+    yield* c.paw(clamp(Math.abs(x - p.x) / c.size, 10, 26), clamp((y - p.y) / c.size, -20, 2), 1, gone);
+    yield* jump(c, 0, 12);
+  }
+  if (c.mode !== 'ground') return;
+  lose(c, t);
+  c.look = null;
+  // Under its paw? No.
+  c.hold('crouch', { lookY: 1, lookX: 0.8, ny: -4 });
+  yield 0.45;
+  c.mods = { ...c.mods, ax: 21, ay: -7 };
+  yield 0.4;
+  c.hold('sit', { tilt: 13, lookX: 0, pupil: 1 });
+  yield 0.6;
+}
+/** What it thinks of your stars. */
+export function* judge(c: Cat, stars: number): Act {
+  c.look = null;
+  if (stars >= 4.5) {
+    c.extras = { ...c.extras, hearts: true };
+    c.hold('beg', { mouth: 0.4, lookX: 0 });
+    c.puff('heart', 4);
+    yield* jump(c, 0, 26);
+    c.hold('beg', { smile: 0, lookX: 0 });
+    yield 0.9;
+  } else if (stars >= 3.5) {
+    c.hold('sit', { smile: 1, tilt: 10, lookX: 0 });
+    c.puff('note', 2);
+    yield 1;
+  } else if (stars >= 2.5) {
+    c.hold('sit', { lid: 0.42, slant: 0, lookX: 0 });
+    for (const t of [8, -8, 8, 0]) {
+      c.mods = { ...c.mods, tilt: t };
+      yield 0.22;
+    }
+  } else {
+    c.hold('sit', { lid: 0.3, slant: -0.6, mouth: 0.7, blep: 1, earL: 32, earR: 32, tilt: -9, lookX: 0 });
+    c.puff('sweat', 3);
+    yield 0.9;
+    if (stars < 1.5) {
+      c.hold('flop', { lid: 0.5, blep: 1 });
+      yield 1.1;
+    }
+  }
 }
 
 export function* tumble(c: Cat, vx = 0, vy = 0): Act {
@@ -369,7 +509,7 @@ export function* booped(c: Cat, n: number): Act {
   } else if (how === 'wave') {
     c.hold('sit', { lookX: 0 });
     for (let i = 0; i < 4; i++) {
-      c.mods = { lookX: 0, ax: i % 2 ? 20 : 13, ay: -31, smile: 1 };
+      c.mods = { lookX: 0, ax: i % 2 ? 27 : 20, ay: -33, smile: 1 };
       yield 0.17;
     }
   } else if (how === 'blink') {
@@ -378,7 +518,7 @@ export function* booped(c: Cat, n: number): Act {
     c.mods = { lookX: 0, smile: 1 };
     c.puff('heart');
     yield 0.8;
-  } else if (how === 'spin') yield* round(c, 7);
+  } else if (how === 'spin') yield* round(c, 2);
   else if (how === 'bat') {
     c.hold('sit', { lookX: 0.6 });
     yield* c.paw(24, -24, 3, undefined, 0.13);
@@ -471,7 +611,7 @@ trick('groom', 5, function* (c) {
     yield 0.24;
   }
   yield* wash(c, 2);
-});
+}, { popup: true });
 trick('stretch', 4, function* (c) {
   c.hold('stretch');
   yield 1.2;
@@ -479,12 +619,12 @@ trick('stretch', 4, function* (c) {
   yield 0.6;
   c.hold('stand');
   yield* yawn(c);
-});
+}, { popup: true });
 trick('yawn', 3, function* (c) {
   c.hold(pick(['sit', 'loaf'] as const));
   yield* yawn(c);
   yield 0.6;
-});
+}, { popup: true });
 trick('nap', 3, function* (c) {
   c.hold('loaf', { lid: 0.5 });
   yield 0.6;
@@ -525,31 +665,35 @@ trick('blink', 4, function* (c) {
   c.puff('heart');
   c.mods = { lookX: 0 };
   yield 0.7;
-});
+}, { popup: true });
 trick('sly', 3, function* (c) {
   c.hold('loaf', { wag: 16, beat: 3 });
   c.stare();
   yield 2.6;
   yield* innocent(c);
-});
-function* round(c: Cat, n: number): Act {
-  c.hold('crouch', { nx: 6, ny: -5, tail: 312, curl: 12, wag: 5 });
-  for (let i = 0; i < n; i++) {
-    c.dir = -c.dir as 1 | -1;
-    c.bump(0.06);
-    if (i % 3 === 0) c.puff('dust');
-    yield Math.max(0.085, 0.2 - i * 0.012);
-  }
+}, { popup: true });
+/** Round and round, on the spot. */
+function* round(c: Cat, times: number): Act {
+  c.hold('crouch', { nx: 7, ny: -8, tail: 300, curl: 10, wag: 5 });
+  c.whirl(times);
+  let i = 0;
+  yield () => {
+    if (++i % 14 === 0) {
+      c.puff('dust');
+      c.bump(0.05);
+    }
+    return !c.turning;
+  };
 }
 trick('tail', 4, function* (c) {
   c.hold('stand', { lookX: -1, tail: 238, wag: 18, beat: 3 });
   yield 0.9;
   yield* wiggle(c, 0.4);
-  yield* round(c, 18);
+  yield* round(c, Math.round(rnd(4, 7)));
   yield* dizzy(c, 1.8);
   c.hold('flop', { lid: 0.4 });
   yield 0.8;
-});
+}, { popup: true });
 trick('zoomies', 5, function* (c) {
   const L = floorOf(c);
   yield* wiggle(c, 0.6);
@@ -659,7 +803,7 @@ trick('shades', 2, function* (c) {
   if (L) yield* c.walk(somewhere(c, L), 'walk', { ny: -15, tail: 240 });
   c.hold('sit', { tilt: 8, ny: -16 });
   yield 1.6;
-});
+}, { popup: true });
 trick('beg', 2, function* (c) {
   c.hold('beg', { lookX: 0 });
   yield 0.9;
@@ -668,7 +812,7 @@ trick('beg', 2, function* (c) {
     yield 0.2;
   }
   yield 0.8;
-});
+}, { popup: true });
 function* dance(c: Cat, on: () => boolean): Act {
   if (c.mode !== 'ground') return;
   c.extras = { ...c.extras, phones: true, shades: chance(0.3) };
@@ -709,7 +853,7 @@ trick('slowpoke', 3, function* (c) {
     yield 0.6;
     if (M.host.isConnected) yield* c.go(M, somewhere(c, M), 'trot');
   }
-}, { name: 'wander', w: 16 });
+}, { name: 'wander', w: 16, popup: true });
 
 // ---------------------------------------------------------------------------
 // With what's on the page
@@ -913,7 +1057,8 @@ with_('moles', 4, (c) => rows(c, 2).length > 1, function* (c) {
     last = e;
     const r = box(e);
     c.place(L, along(L, r.left + r.width / 2));
-    c.dir = pick([1, -1] as const);
+    // Its tail to the inside, where there's something to hide it.
+    c.dir = e === L.els[0] ? -1 : e === L.els.at(-1) ? 1 : pick([1, -1] as const);
     c.snap('sit', { sink: 66 });
     yield rnd(0.1, 0.4);
     const face = pick([{}, { blep: 1 }, { lid: 0.36, slant: 0.42 }, { shock: 1 }, { smile: 1 }]);
@@ -985,7 +1130,7 @@ with_('box', 9, (c) => { const v = all('.screen .day-plus, .screen .add-tile, .s
   const bottom = { ...L, y: L.y + r.height - 2 } as Ledge;
   yield* c.go(bottom, (L.l + L.r) / 2, 'trot');
   c.hold('stand');
-  yield* round(c, 5);
+  yield* round(c, 2);
   c.hold('loaf', { squash: 0.12 });
   c.bump(0.3);
   yield 0.4;
@@ -1273,7 +1418,7 @@ with_('open', 5, (c) => {
   yield 0.6;
 }, { idle: 24 });
 
-with_('back', 0, (c) => (c.opened && location.hash !== c.opened.from ? all('.screen button[aria-label="Back"]')[0] : null), function* (c, e) {
+with_('back', 70, (c) => (c.opened && location.hash !== c.opened.from ? all('.screen button[aria-label="Back"]')[0] : null), function* (c, e) {
   const r = box(e);
   const L = floorOf(c);
   c.hold('sit');
@@ -1477,7 +1622,7 @@ function* parasol(c: Cat): Act {
 trick('umbrella', 2, function* (c) {
   yield* c.duck();
   c.root.style.visibility = 'hidden';
-  yield 1.2;
+  yield 0.5;
   yield* parasol(c);
 }, { idle: 1 });
 
@@ -1804,7 +1949,7 @@ trick('giant', 2, function* (c) {
   const L = floorOf(c);
   yield* c.duck();
   c.root.style.visibility = 'hidden';
-  yield 1.4;
+  yield 0.6;
   const wide = window.innerWidth - c.room.left();
   const size = clamp(wide / 58, 5.5, 13);
   const g = new Body(c.room.air, size, Math.min(window.devicePixelRatio || 1, 1700 / (size * 90)), { w: 90, h: 84, x: 45, y: 82 });
@@ -1850,7 +1995,7 @@ with_('big paw', 3, (c) => { const v = c.room.covers(40, 210); return v.length >
   const L = floorOf(c);
   yield* c.duck();
   c.root.style.visibility = 'hidden';
-  yield 1;
+  yield 0.4;
   const host = c.room.air;
   const w = clamp(76 * c.size, 76, 100);
   const h = window.innerHeight + 200;
@@ -1950,7 +2095,8 @@ with_('double', 2, (c) => c.ledges().length > 2, function* (c) {
 // ---------------------------------------------------------------------------
 
 const sheet = (c: Cat) => {
-  const e = all('.sheet, .menu').at(-1);
+  if (c.room.popup()) return c.ledges().at(-1)!;
+  const e = all('.menu').at(-1);
   if (!e || box(e).top < 62 * c.size) return null;
   const r = box(e);
   return c.spot(e, r.top, r.left + 18, r.right - 18, c.room.over);
@@ -1962,7 +2108,7 @@ with_('perch', 8, sheet, function* (c, L) {
   c.mods = { ...c.mods, open: 0, lookY: 0 };
   yield 4;
 }, { popup: true });
-with_('over the edge', 6, sheet, function* (c, L) {
+with_('over the edge', 6, (c) => { const L = sheet(c); return L && c.hides(L, (L.l + L.r) / 2) ? L : null; }, function* (c, L) {
   yield* c.duck();
   yield* c.popUp(L, somewhere(c, L), true);
   c.hold('crouch', { lookY: 1, lookX: 0.4, ny: -4 });

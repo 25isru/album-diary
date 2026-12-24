@@ -30,6 +30,8 @@ export class Room {
   readonly air = layer('cat-air');
   /** Over popups too. */
   readonly over = layer('cat-air cat-over');
+  /** How big the cat is. */
+  size = 1;
 
   constructor() {
     document.body.append(this.air, this.over);
@@ -47,6 +49,32 @@ export class Room {
     return l;
   }
 
+  /** The popup that's open, if there is one, from the moment it comes up until it starts to leave. */
+  popup(): HTMLElement | null {
+    if (!document.documentElement.classList.contains('locked')) return null;
+    return [...document.querySelectorAll<HTMLElement>('.sheet:not(.leaving)')].at(-1) ?? null;
+  }
+  /** Where the screen ends, or the keyboard starts. */
+  private bottom() {
+    const v = window.visualViewport;
+    return v && v.scale < 1.05 ? Math.min(window.innerHeight, v.offsetTop + v.height) : window.innerHeight;
+  }
+  /** A popup is a floor of its own: its top edge, or without room for a cat above it, the button or the end of the screen below. */
+  private perch(p: HTMLElement): Ledge {
+    const r = p.getBoundingClientRect();
+    const flat = { els: [], host: this.over };
+    // Where it's going, not where it is on its way there.
+    if (p.offsetTop >= 60 * this.size) return { ...flat, el: p, kind: 'sheet', l: r.left + 10, r: r.right - 10, y: r.top };
+    const low = this.bottom();
+    const bar = [...p.querySelectorAll<HTMLElement>('.mainbar')].map((e) => ({ e, r: e.getBoundingClientRect() })).filter((x) => x.r.height && x.r.top > low * 0.5 && x.r.bottom <= low + 4).at(-1);
+    if (bar && r.width > window.innerWidth - 40) return { ...flat, el: bar.e, kind: 'floor', l: 0, r: window.innerWidth, y: bar.r.top };
+    return { ...flat, el: null, kind: 'floor', l: 0, r: document.documentElement.clientWidth, y: low };
+  }
+  /** Where a popup's edge ends up once it's there. */
+  rests(L: Ledge) {
+    return L.kind === 'sheet' ? (L.el as HTMLElement).offsetTop : L.y;
+  }
+
   /** The left edge of the page: the menu is before it. */
   left() {
     const nav = document.querySelector<HTMLElement>('nav.side, nav.rail');
@@ -54,20 +82,25 @@ export class Room {
   }
   /** The bottom edge of the bar along the top. */
   top() {
+    if (this.popup()) return 0;
     const bar = all('.screen .bar:not(.over)')[0];
     return bar ? bar.getBoundingClientRect().bottom : 0;
   }
   /** What's along the bottom of the screen: the menu, a button, a message, or the edge of the window. */
   floor(): Ledge {
+    const p = this.popup();
+    if (p) return this.perch(p);
+    const end = this.bottom();
     const low = all('.tabbar, .strip, .frame > .mainbar, .frame > .composer, .page-in > .mainbar, .page-in > .composer').map((e) => ({ e, r: e.getBoundingClientRect() }))
-      .filter((x) => x.r.bottom > window.innerHeight - 170).sort((a, b) => a.r.top - b.r.top)[0];
+      .filter((x) => x.r.bottom > end - 170 && x.r.top < end).sort((a, b) => a.r.top - b.r.top)[0];
     const wide = document.documentElement.clientWidth;
-    return { el: low?.e ?? null, els: [], host: this.air, kind: 'floor', l: low?.r.left ?? 0, r: Math.min(wide, low?.r.right ?? wide), y: low?.r.top ?? window.innerHeight };
+    return { el: low?.e ?? null, els: [], host: this.air, kind: 'floor', l: low?.r.left ?? 0, r: Math.min(wide, low?.r.right ?? wide), y: low?.r.top ?? end };
   }
 
   /** Every edge it could stand on now, with room for it above. */
   ledges(size: number): Ledge[] {
     const floor = this.floor();
+    if (this.popup()) return [floor];
     const out: Ledge[] = [];
     const page = this.page();
     const head = 56 * size;

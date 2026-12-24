@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Living } from '../cat';
 import { album, artUrl } from '../data/albums';
 import { useCat } from '../data/cat';
@@ -44,7 +44,7 @@ export function Cat() {
 
 function Tells({ cat }: { cat: Living }) {
   const { state, ui } = useStore();
-  const { path } = useRoute();
+  const route = useRoute();
   const playing = usePlaying();
   const mine = state.logs.filter((l) => l.userId === state.me).length;
   const likes = state.logs.filter((l) => l.userId !== state.me && l.likes.length).length;
@@ -66,10 +66,11 @@ function Tells({ cat }: { cat: Living }) {
     if (said) cat.heard('toast');
   }, [cat, said]);
   useEffect(() => cat.playing(playing), [cat, playing]);
-  const first = useRef(path);
-  useEffect(() => {
-    if (first.current !== path) cat.paged();
-    first.current = path;
-  }, [cat, path]);
+  // Before anything of the new page is on the screen, so the cat never goes with the old one.
+  const first = useRef(route);
+  useLayoutEffect(() => {
+    if (first.current !== route) cat.paged();
+    first.current = route;
+  }, [cat, route]);
   return null;
 }

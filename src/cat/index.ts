@@ -20,8 +20,8 @@ function hatFor(d: Date) {
 /** Lets the cat into the app. Loaded by itself, once everything else is there. */
 export function letIn(app: AppSide): Living {
   const room = new Room();
-  const size = window.innerWidth < 768 ? 1 : window.innerWidth < 1100 ? 1.2 : 1.32;
-  const cat = new Cat(room, size, app);
+  const size = () => (window.innerWidth < 768 ? 1 : window.innerWidth < 1100 ? 1.2 : 1.32);
+  const cat = new Cat(room, size(), app);
   cat.hat = hatFor(new Date());
   cat.extras = { hat: cat.hat };
   cat.play(cat.live());
@@ -29,11 +29,11 @@ export function letIn(app: AppSide): Living {
   let raf = 0;
   let last = performance.now();
   let skip = 0;
+  let half = false;
   const html = document.documentElement;
   const frame = (t: number) => {
     raf = requestAnimationFrame(frame);
-    // While a page moves over another, what's drawn is a picture anyway.
-    if (html.dataset.nav || html.dataset.morph) {
+    if (cat.paused) {
       last = t;
       return;
     }
@@ -43,7 +43,9 @@ export function letIn(app: AppSide): Living {
     skip = 0;
     last = t;
     cat.tick(Math.min(0.034, dt));
-    cat.paint();
+    // An album growing into its page has the most to draw as it is.
+    cat.light = !!html.dataset.nav;
+    if (!cat.light || (half = !half)) cat.paint();
   };
   const wake = () => {
     cancelAnimationFrame(raf);
@@ -54,14 +56,28 @@ export function letIn(app: AppSide): Living {
 
   const own = (e: Event) => e.target instanceof Element && !!e.target.closest('.cat-hit, .cat-thing');
   const down = (e: PointerEvent) => {
-    if (e.isTrusted && !own(e)) cat.touched(e.clientX, e.clientY);
+    if (!e.isTrusted || own(e)) return;
+    const on = e.target as Element;
+    cat.touched(e.clientX, e.clientY, !on.closest?.('a, button, input, textarea, label, select, nav, [role], [data-drag-id], .cover, .sheet, .menu, .toast'));
   };
+  const click = (e: MouseEvent) => {
+    // "4½ stars"
+    const star = e.isTrusted && e.target instanceof Element ? e.target.closest('.star-input button') : null;
+    const n = parseFloat((star?.getAttribute('aria-label') ?? '').replace('½', '.5'));
+    if (n) cat.rated(n);
+  };
+  const typed = (e: Event) => e.target instanceof Element && cat.typed(e.target);
   const move = (e: PointerEvent) => cat.moved(e.clientX, e.clientY, e.pointerType === 'mouse');
+  // A finger that scrolls is no longer a pointer.
+  const finger = (e: TouchEvent) => {
+    const f = e.touches[0];
+    if (f) cat.moved(f.clientX, f.clientY, false);
+  };
   let at = { y: window.scrollY, t: performance.now() };
   const scroll = (e: Event) => {
     const t = performance.now();
     const y = e.target instanceof Element ? e.target.scrollTop : window.scrollY;
-    const speed = Math.abs(y - at.y) / Math.max(0.008, (t - at.t) / 1000);
+    const speed = (y - at.y) / Math.max(0.008, (t - at.t) / 1000);
     cat.scrolled(t - at.t < 200 ? speed : 0);
     at = { y, t };
   };
@@ -75,8 +91,15 @@ export function letIn(app: AppSide): Living {
   window.addEventListener('pointerdown', down, on);
   window.addEventListener('pointermove', move, on);
   window.addEventListener('scroll', scroll, on);
+  window.addEventListener('touchmove', finger, on);
+  window.addEventListener('click', click, on);
+  window.addEventListener('input', typed, on);
   window.addEventListener('keydown', key);
-  window.addEventListener('resize', wake);
+  const resize = () => {
+    cat.sized(size());
+    wake();
+  };
+  window.addEventListener('resize', resize);
   document.addEventListener('visibilitychange', wake);
   Object.assign(window, { cat });
 
@@ -92,8 +115,11 @@ export function letIn(app: AppSide): Living {
       window.removeEventListener('pointerdown', down, on);
       window.removeEventListener('pointermove', move, on);
       window.removeEventListener('scroll', scroll, on);
+      window.removeEventListener('touchmove', finger, on);
+      window.removeEventListener('click', click, on);
+      window.removeEventListener('input', typed, on);
       window.removeEventListener('keydown', key);
-      window.removeEventListener('resize', wake);
+      window.removeEventListener('resize', resize);
       document.removeEventListener('visibilitychange', wake);
       cat.remove();
       delete (window as { cat?: Cat }).cat;

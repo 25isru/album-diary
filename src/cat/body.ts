@@ -24,7 +24,11 @@ export const chance = (p: number) => Math.random() < p;
 export const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
 /** The canvas: how big, and where on it the cat stands. */
-const AREA = { w: 250, h: 250, x: 125, y: 178 };
+export interface Area { w: number; h: number; x: number; y: number }
+/** Room for the cat itself, in any pose. */
+const SNUG: Area = { w: 184, h: 252, x: 92, y: 142 };
+/** And for what it holds, and what flies off it. */
+const ROOMY: Area = { w: 520, h: 480, x: 260, y: 340 };
 export const GRAVITY = 2300;
 
 type Key = keyof Pose;
@@ -32,7 +36,7 @@ const KEYS = Object.keys(STAND) as Key[];
 /** How stiff and how damped each part is. The tail and the head are looser than the rest, which is what makes it soft. */
 const SPRING: Partial<Record<Key, [number, number]>> = {
   tail: [80, 13], curl: [80, 13], wag: [60, 14], nx: [210, 19], ny: [210, 19], tilt: [150, 15], lookX: [190, 24], lookY: [190, 24],
-  earL: [520, 24], earR: [520, 24], squash: [420, 19], turn: [260, 26], open: [1400, 74], mouth: [500, 40], blep: [300, 28], sink: [330, 30], shock: [2000, 90], smile: [2000, 90],
+  earL: [520, 24], earR: [520, 24], squash: [420, 19], turn: [260, 26], open: [1400, 74], pupil: [420, 34], mouth: [500, 40], blep: [300, 28], sink: [330, 30], shock: [2000, 90], smile: [2000, 90],
   ax: [760, 44], ay: [760, 44], bx: [760, 44], by: [760, 44], cx: [620, 42], cy: [620, 42], dx: [620, 42], dy: [620, 42]
 };
 
@@ -62,7 +66,11 @@ export class Body {
   vx = 0;
   vy = 0;
   dir: 1 | -1 = 1;
-  private face_ = 1;
+  /** Which way it's turned, in half circles of space: 0 is right, a half turn is left, by way of you. */
+  private yaw = 0;
+  private headYaw = 0;
+  private rounds = 0;
+  private whirling = 0;
   ledge: Ledge | null = null;
   mode: 'ground' | 'air' | 'held' | 'float' = 'ground';
   pace: Pace = 'walk';
@@ -81,12 +89,16 @@ export class Body {
   mods: Partial<Pose> = {};
   /** On top of that again: what just happened to it. */
   over: Partial<Pose> = {};
+  /** And of everything: the page rushing by. */
+  gust: Partial<Pose> = {};
   extras: Omit<Extras, 't'> = {};
   /** Drawn with it, in its own space: a balloon, a rod, a board. */
   prop: ((c: CanvasRenderingContext2D, t: number, p: Pose) => void) | null = null;
   propBehind = false;
   /** What it looks at, on the screen. */
   look: { x: number; y: number } | null = null;
+  /** What just caught its eye, whatever it's doing, and for how much longer. */
+  private glance = { x: 0, y: 0, s: 0 };
   private bits: Bit[] = [];
   private blink = rnd(1, 4);
   private shut = 0;
@@ -96,15 +108,40 @@ export class Body {
   /** Finds what it lands on, falling. */
   below: ((x: number, y0: number, y1: number, host: HTMLElement) => Ledge | null) | null = null;
 
-  constructor(host: HTMLElement, readonly size: number, readonly dpr = Math.min(3, window.devicePixelRatio || 1), private readonly area = AREA) {
+  private area: Area = SNUG;
+  private roomyFor = 0;
+  /** Only the cat, on the small canvas: there's more important drawing going on. */
+  light = false;
+
+  constructor(host: HTMLElement, public size: number, readonly dpr = Math.min(3, window.devicePixelRatio || 1), private readonly fixed?: Area) {
     this.root.className = 'cat';
-    this.canvas.width = Math.round(area.w * size * dpr);
-    this.canvas.height = Math.round(area.h * size * dpr);
-    this.canvas.style.width = `${area.w * size}px`;
-    this.canvas.style.height = `${area.h * size}px`;
+    this.fit(fixed ?? SNUG);
     this.root.append(this.canvas);
     this.host = host;
     host.append(this.root);
+  }
+
+  private fit(area: Area) {
+    const { size, dpr } = this;
+    this.area = area;
+    this.canvas.width = Math.round(area.w * size * dpr);
+    this.canvas.height = Math.round(area.h * size * dpr);
+    this.root.style.width = this.canvas.style.width = `${area.w * size}px`;
+    this.root.style.height = this.canvas.style.height = `${area.h * size}px`;
+  }
+  grow(size: number) {
+    this.size = size;
+    this.fit(this.area);
+  }
+  /** Does anything reach outside the small canvas? */
+  private reaches() {
+    if (this.prop) return true;
+    const s = this.size;
+    return this.bits.some((b) => {
+      const x = (b.x - this.x) / s;
+      const y = (b.y - this.y) / s;
+      return Math.abs(x) > SNUG.x - 16 || y < 16 - SNUG.y || y > SNUG.h - SNUG.y - 8;
+    });
   }
 
   // --- what it's doing, a step at a time
@@ -158,6 +195,33 @@ export class Body {
     this.hold(stance, mods);
     this.pose = { ...STAND, ...STANCES[stance], ...mods };
     for (const k of KEYS) this.v[k] = 0;
+    this.whirling = 0;
+    this.yaw = this.headYaw = this.yawTo;
+  }
+  private get yawTo() {
+    return this.rounds * Math.PI * 2 + (this.dir < 0 ? Math.PI : 0);
+  }
+  /** It's still turning around. */
+  get turning() {
+    return this.whirling > 0 || Math.abs(this.yaw - this.yawTo) > 0.01;
+  }
+  /** Goes round and round, this many times. */
+  whirl(times: number) {
+    this.whirling = times * Math.PI * 2;
+  }
+  /** Looks there at once, and pricks up its ears. */
+  notice(x: number, y: number, secs = 0.9) {
+    if (this.glance.s <= 0) {
+      this.v.earL -= 160;
+      this.v.earR -= 160;
+    }
+    this.glance = { x, y, s: secs };
+  }
+  /** What it stands on speeds up or slows down, which its body only follows. */
+  jolt(up: number) {
+    this.v.squash += clamp(up * 0.009, -5, 5);
+    this.v.ny += clamp(up * 0.05, -30, 30);
+    this.v.tail += clamp(up * 0.5, -260, 260);
   }
   face(x: number) {
     if (Math.abs(x - this.x) > 1) this.dir = x > this.x ? 1 : -1;
@@ -175,7 +239,7 @@ export class Body {
   /** Where its head is, in its layer. */
   headAt() {
     const p = this.pose;
-    return { x: this.x + (p.sx + p.nx) * this.size * this.dir, y: this.y + (p.sy + p.ny + p.sink) * this.size };
+    return { x: this.x + (p.sx * Math.cos(this.yaw) + p.nx * Math.cos(this.headYaw)) * this.size, y: this.y + (p.sy + p.ny + p.sink) * this.size };
   }
   screen(x = this.x, y = this.y) {
     const o = this.host.getBoundingClientRect();
@@ -194,6 +258,12 @@ export class Body {
     }
     this.host = host;
     host.append(this.root);
+    this.put();
+  }
+  /** Where it is, on the page, right now: not a frame later. */
+  private put() {
+    const { size: s, area: A } = this;
+    this.root.style.transform = `translate3d(${(this.x - A.x * s).toFixed(2)}px, ${(this.y - A.y * s).toFixed(2)}px, 0)`;
   }
   place(ledge: Ledge, x: number) {
     if (ledge.host !== this.host) {
@@ -232,7 +302,7 @@ export class Body {
   *turnTo(x: number): Act {
     const was = this.dir;
     this.face(x);
-    if (was !== this.dir) yield 0.13;
+    if (was !== this.dir) yield 0.24;
   }
 
   *walk(x: number, pace: Pace = 'walk', keep: Partial<Pose> = {}, backwards = false): Act {
@@ -240,12 +310,15 @@ export class Body {
     if (L) x = clamp(x, Math.min(L.l + 10, L.r - 4), Math.max(L.r - 10, L.l + 4));
     if (Math.abs(x - this.x) < 3) return;
     const way = x > this.x ? 1 : -1;
+    const was = this.dir;
     this.dir = (backwards ? -way : way) as 1 | -1;
+    const run = pace === 'run';
     if (this.stance !== 'stand') {
       this.hold('stand', keep);
       yield 0.1;
     }
-    const run = pace === 'run';
+    // It turns before it goes.
+    if (was !== this.dir) yield run ? 0.08 : 0.15;
     this.hold('stand', {
       ...(pace === 'trot' ? { ny: -11, nx: 10.5, tail: 236, wag: 8, beat: 4 } : run ? { hy: -16.5, sy: -17.5, nx: 11.5, ny: -8.5, tail: 188, curl: 7, wag: 7, beat: 8, earL: 26, earR: 26, open: 1.12 } : {}), ...keep
     });
@@ -382,14 +455,22 @@ export class Body {
   }
 
   private pose_(dt: number) {
-    const want: Pose = { ...STAND, ...STANCES[this.stance], ...this.mods, ...this.over };
+    const want: Pose = { ...STAND, ...STANCES[this.stance], ...this.mods, ...this.over, ...this.gust };
     const m = this.mode;
+    const g = this.glance;
+    g.s -= dt;
+    const looks = g.s > 0 && !this.calm ? g : this.look;
+    if (looks === g) {
+      want.pupil = Math.max(want.pupil, 0.95);
+      want.open = Math.max(want.open, 1.06);
+      want.lid *= 0.3;
+    }
     if (m === 'air') want.turn += clamp(Math.atan2(this.vy, 420 + Math.abs(this.vx)) * 38, -34, 40);
-    if (this.look) {
+    if (looks) {
       const h = this.headAt();
       const q = this.screen(h.x, h.y);
-      const dx = (this.look.x - q.x) * this.dir;
-      const dy = this.look.y - q.y;
+      const dx = (looks.x - q.x) * this.dir;
+      const dy = looks.y - q.y;
       want.lookX = clamp(dx / (70 * this.size), -1, 1);
       want.lookY = clamp(dy / (90 * this.size), -0.8, 1);
       want.tilt += clamp(dy / 26, -9, 12) * (want.lookX < 0 ? -0.5 : 1);
@@ -467,42 +548,84 @@ export class Body {
       if (chance(0.3)) this.v.wag += 90;
     }
     this.shut -= dt;
-    this.face_ += clamp(this.dir - this.face_, -dt * 17, dt * 17);
+    if (this.whirling > 0) {
+      const step = Math.min(this.whirling, dt * 15);
+      this.whirling -= step;
+      this.yaw += step;
+      this.headYaw = this.yaw + (this.whirling > 0 ? 0.35 : 0);
+      this.dir = Math.cos(this.yaw) >= 0 ? 1 : -1;
+      this.rounds = Math.round((this.yaw - (this.dir < 0 ? Math.PI : 0)) / (Math.PI * 2));
+    } else {
+      // The head goes first.
+      const to = this.yawTo;
+      this.headYaw += clamp(to - this.headYaw, -dt * 21, dt * 21);
+      this.yaw += clamp(to - this.yaw, -dt * 12.5, dt * 12.5);
+    }
   }
 
   /** Is it only sitting there? */
   protected get still() {
     return false;
   }
+  /** What it's behind, when it's behind something: from where it stands, in its own numbers. */
+  protected edge(): Extras['edge'] {
+    return undefined;
+  }
   /** `true` if anything was drawn. While it's calm, every other frame will do, or fewer still asleep. */
   paint(): boolean {
-    if (++this.skipped % (this.calm ? 4 : this.still ? 2 : 1)) return false;
+    const busy = this.turning || this.glance.s > 0 || this.bits.length > 0;
+    if (++this.skipped % (this.calm ? 4 : this.still && !busy ? 2 : 1)) return false;
+    if (!this.fixed) {
+      if (this.reaches()) this.roomyFor = 40;
+      else if (this.roomyFor) this.roomyFor--;
+      const area = this.roomyFor && !this.light ? ROOMY : SNUG;
+      if (area !== this.area) this.fit(area);
+    }
     const { c, size: s, dpr } = this;
     const { x: OX, y: OY } = this.area;
-    this.root.style.transform = `translate3d(${(this.x - OX * s).toFixed(2)}px, ${(this.y - OY * s).toFixed(2)}px, 0)`;
+    this.put();
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.clearRect(0, 0, this.canvas.width, this.canvas.height);
     c.setTransform(dpr * s, 0, 0, dpr * s, OX * s * dpr, OY * s * dpr);
-    const f = Math.abs(this.face_) < 0.22 ? 0.22 * Math.sign(this.face_ || 1) : this.face_;
-    const p = this.shut > 0 && this.pose.shock < 0.4 && this.pose.smile < 0.5 ? { ...this.pose, open: 0 } : this.pose;
-    c.save();
-    c.scale(f, 1);
-    if (this.prop && this.propBehind) this.prop(c, this.t, p);
-    drawCat(c, p, { ...this.extras, t: this.t });
-    if (this.prop && !this.propBehind) this.prop(c, this.t, p);
-    c.restore();
+    const f = Math.cos(this.yaw);
+    const aside = Math.sin(this.yaw);
+    const p = { ...this.pose };
+    if (this.shut > 0 && p.shock < 0.4 && p.smile < 0.5) p.open = 0;
+    if (this.mode === 'ground' && Math.abs(aside) > 0.05 && p.sy < 0) {
+      // Small steps on the spot, one pair of paws after the other.
+      const step = Math.sin(this.yaw * 2) * 3.4;
+      p.ay -= Math.max(0, step);
+      p.dy -= Math.max(0, step);
+      p.by -= Math.max(0, -step);
+      p.cy -= Math.max(0, -step);
+    }
+    const hold = () => {
+      if (!this.prop) return;
+      c.save();
+      c.scale(Math.abs(f) < 0.2 ? 0.2 * (f < 0 ? -1 : 1) : f, 1);
+      this.prop(c, this.t, p);
+      c.restore();
+    };
+    if (this.propBehind) hold();
+    drawCat(c, p, { ...this.extras, t: this.t, f, hf: Math.cos(this.headYaw), away: aside < 0, edge: this.extras.behind ? this.edge() : undefined });
+    if (!this.propBehind) hold();
     for (const b of this.bits) this.bit(b);
     return true;
   }
 
   private bit(b: Bit) {
-    const { x: OX, y: OY } = this.area;
+    const { x: OX, y: OY, w: W, h: H } = this.area;
     const c = this.c;
     const s = this.size;
     const k = b.age / b.life;
+    const x = (b.x - this.x) / s;
+    const y = (b.y - this.y) / s;
+    // Left behind, it's gone before it gets to the edge of the canvas.
+    const room = b.kind === 'star' ? 99 : Math.min(x + OX, W - OX - x, y + OY, H - OY - y) - b.r - 5;
+    if (room <= 0) return;
     c.save();
-    c.translate((b.x - this.x) / s, (b.y - this.y) / s);
-    c.globalAlpha = k > 0.7 ? (1 - k) / 0.3 : 1;
+    c.translate(x, y);
+    c.globalAlpha = Math.min(k > 0.7 ? (1 - k) / 0.3 : 1, room / 30);
     c.lineCap = 'round';
     c.lineJoin = 'round';
     if (b.kind === 'dust') {

@@ -1,7 +1,7 @@
 import { Body, chance, clamp, pick, rnd, type Act, type Ledge, type Pace } from './body';
 import type { Pose } from './draw';
 import { Copy, Room, type Thing } from './room';
-import { TRICKS, arrive, booped, caught, feels, hurt, oops, petted, tumble, type Trick } from './acts';
+import { TRICKS, aboard, arrive, booped, caught, chase, climb, feels, hurt, judge, oops, petted, swat, tumble, type Trick } from './acts';
 
 /** How often each trick has been seen, and when, so there's always something new. */
 type Diary = Record<string, { n: number; at: number }>;
@@ -34,7 +34,14 @@ export class Cat extends Body {
   private recent: string[] = [];
   private frames = 0;
   private lost = 0;
-  private spots: { L: Ledge; l: number; r: number; y: number }[] = [];
+  private spots: { L: Ledge; y?: number }[] = [];
+  /** The popup it knows about. */
+  private popup: HTMLElement | null = null;
+  /** How fast the page goes by. */
+  private wind = 0;
+  private turned = 0;
+  /** Holds its breath: for trying things out. */
+  paused = false;
   private grip: { x: number; y: number; vx: number; vy: number; at: number; id: number; x0: number; y0: number; t0: number; on: boolean; timer: number } | null = null;
   private strokes = 0;
   boops: number[] = [];
@@ -47,7 +54,7 @@ export class Cat extends Body {
     this.room = room;
     this.root.classList.add('the-cat');
     this.hit.className = 'cat-hit';
-    this.hit.style.cssText = `width: ${60 * size}px; height: ${54 * size}px`;
+    this.grow(size);
     // On a layer of its own that never changes: a finger lets go of what's moved to another place in the page.
     room.over.append(this.hit);
     try {
@@ -62,6 +69,23 @@ export class Cat extends Body {
 
   now() {
     return performance.now() / 1000;
+  }
+  override grow(size: number) {
+    super.grow(size);
+    this.room.size = size;
+    this.hit.style.width = `${62 * size}px`;
+    this.hit.style.height = `${58 * size}px`;
+  }
+  /** The layer over everything that's open now. */
+  get sky() {
+    return this.room.popup() ? this.room.over : this.room.air;
+  }
+  /** Out of the page and on top of it, where nothing that opens or closes can hide it. */
+  private lift() {
+    this.moveTo(this.sky, this.was);
+  }
+  private get inPage() {
+    return this.host.classList.contains('cat-floor');
   }
   /** Seconds since you last did anything. */
   idle() {
@@ -133,7 +157,7 @@ export class Cat extends Body {
 
   /** One trick, now. Without a name: one you've seen least. */
   trick(name?: string): string {
-    const all = name ? TRICKS.filter((t) => t.name === name) : [...TRICKS].filter((t) => t.w > 0).sort((a, b) => (this.diary[a.name]?.n ?? 0) - (this.diary[b.name]?.n ?? 0) || Math.random() - 0.5);
+    const all = name ? TRICKS.filter((t) => t.name === name) : TRICKS.filter((t) => t.w > 0 && (t.popup || !this.room.busy())).sort((a, b) => (this.diary[a.name]?.n ?? 0) - (this.diary[b.name]?.n ?? 0) || Math.random() - 0.5);
     for (const t of all) {
       const what = t.can ? t.can(this) : true;
       if (!what) continue;
@@ -174,14 +198,27 @@ export class Cat extends Body {
 
   /** Between tricks it does what cats do: nothing much, but never quite still. */
   private *rest(): Act {
+    // Not with half of it off the screen.
+    const p = this.screen();
+    const side = 36 * this.size;
+    const inside = clamp(p.x, side, window.innerWidth - side);
+    if (Math.abs(inside - p.x) > 4 && this.ledge && this.mode === 'ground') yield* this.walk(this.x + inside - p.x);
     // Some minutes it can't sit still, others it can't be bothered.
     const secs = rnd(1.1, 4.2) * (1.35 + Math.sin(this.now() / 47) * 0.95);
     if (this.stance === 'stand' || this.stance === 'crouch') this.hold(pick(['stand', 'sit', 'sit', 'loaf'] as const));
     for (let t = 0; t < secs;) {
       const u = this.user;
-      if (this.now() - u.moved < 2 && u.mouse) this.look = { x: u.x, y: u.y };
+      // Not where you were, but where you are.
+      if (this.now() - u.moved < 2 && u.mouse) this.look = u;
       else this.look = chance(0.35) ? null : { x: rnd(0, window.innerWidth), y: this.screen().y - rnd(-60, 160) };
-      if (this.look && this.stance !== 'loaf' && chance(0.6)) this.face(this.look.x - this.host.getBoundingClientRect().left);
+      // Its eyes and head do most of the looking. It only turns around for something behind it, and not all the time.
+      if (this.look && this.now() - this.turned > 2.4) {
+        const dx = this.look.x - this.screen().x;
+        if (dx * this.dir < -50 && chance(0.7)) {
+          this.turned = this.now();
+          this.dir = dx > 0 ? 1 : -1;
+        }
+      }
       if (chance(0.2)) this.mods = { ...this.mods, tilt: pick([-13, 13]) };
       else if (chance(0.12)) this.mods = { ...this.mods, blep: 1 };
       const dt = rnd(0.5, 1.3);
@@ -198,6 +235,11 @@ export class Cat extends Body {
     if (this.root.style.visibility === 'hidden' || !this.root.isConnected || !this.host.getClientRects().length) return false;
     const p = this.screen();
     return p.x > -20 && p.x < window.innerWidth + 20 && p.y > this.room.top() + 14 && p.y - 40 < this.room.floor().y + 4;
+  }
+  /** Is any of it on the screen, whatever there is to stand on now? */
+  private get shown() {
+    const p = this.screen();
+    return this.root.style.visibility !== 'hidden' && this.pose.sink < 40 && p.x > -20 && p.x < window.innerWidth + 20 && p.y > 4 && p.y - 30 * this.size < window.innerHeight;
   }
   ledges() {
     return this.room.ledges(this.size);
@@ -228,21 +270,41 @@ export class Cat extends Body {
     const to = this.on(L, x);
     let here = this.screen();
     const up = here.y - to.y;
-    if (up < 270 * s && up > -560 && this.mode === 'ground') {
+    // It jumps, however far, as long as you can follow it.
+    if (up < 430 * s && this.mode === 'ground') {
       const near = clamp(here.x, to.x - rnd(70, 150) * s, to.x + rnd(70, 150) * s);
       if (Math.abs(near - here.x) > 6) yield* this.walk(this.x + near - here.x, pace, keep);
       here = this.screen();
-      if (Math.abs(here.x - to.x) < 330 * s && this.mode === 'ground') {
-        if (Math.abs(here.x - to.x) > 8) yield* this.turnTo(this.x + to.x - here.x);
-        yield* this.leap({ x, y: L.y, host: L.host, ledge: L });
+      const far = Math.abs(here.x - to.x);
+      if (far < 620 * s && this.mode === 'ground') {
+        if (far > 8) yield* this.turnTo(this.x + to.x - here.x);
+        yield* this.leap({ x, y: L.y, host: L.host, ledge: L }, rnd(16, 34) + far * 0.1);
         return;
       }
     }
     yield* this.duck();
     yield* this.popUp(L, x);
   }
+  /** Can it be behind this? Not where some of it would stick out into nowhere. */
+  hides(L: Ledge, x: number) {
+    if (L.kind === 'floor' || L.kind === 'corner') return true;
+    if (L.kind === 'word' || L.kind === 'step' || L.kind === 'spot' || !L.el) return false;
+    const w = 46 * this.size;
+    return x - w > L.l && x + w < L.r && L.el.getBoundingClientRect().height > 62 * this.size;
+  }
+  protected override edge() {
+    const L = this.ledge;
+    if (!L?.el || L.kind === 'floor' || L.kind === 'corner') return undefined;
+    const s = this.size;
+    return { l: (L.l - this.x) / s, r: (L.r - this.x) / s, h: L.el.getBoundingClientRect().height / s };
+  }
   /** Down behind the edge it stands on. */
   *duck(): Act {
+    if (this.ledge && !this.hides(this.ledge, this.x)) {
+      const f = this.room.floor();
+      const o = f.host.getBoundingClientRect().left;
+      yield* this.leap({ x: clamp(this.screen().x + rnd(-60, 60), f.l + 30, f.r - 30) - o, y: f.y, host: f.host, ledge: f }, 20);
+    }
     this.hold('crouch', { squash: 0.12 });
     yield 0.12;
     this.extras = { ...this.extras, behind: true };
@@ -250,6 +312,21 @@ export class Cat extends Body {
     yield 0.24;
   }
   *popUp(L: Ledge, x: number, peek = chance(0.6)): Act {
+    if (!this.hides(L, x)) {
+      // Nothing to come up from behind, so it drops in.
+      const to = this.on(L, x);
+      this.host = this.sky;
+      this.host.append(this.root);
+      this.ledge = null;
+      this.mode = 'ground';
+      this.x = to.x + pick([-1, 1]) * rnd(30, 110) * this.size;
+      this.y = -24;
+      this.extras = { ...this.extras, behind: false };
+      this.snap('leap');
+      this.root.style.removeProperty('visibility');
+      yield* this.leap({ x, y: L.y, host: L.host, ledge: L }, 3, true);
+      return;
+    }
     this.extras = { ...this.extras, behind: true };
     this.place(L, x);
     this.snap('sit', { sink: 66 });
@@ -294,23 +371,36 @@ export class Cat extends Body {
   // --- falling
 
   override drop(vx = 0, vy = 0) {
-    const host = this.host.isConnected ? this.host : this.room.air;
+    const host = this.host.isConnected ? this.host : this.sky;
     if (host !== this.host) this.moveTo(host, this.was);
-    this.spots = this.ledges().map((L) => {
-      const o = L.host.getBoundingClientRect();
-      return { L, l: o.left + L.l, r: o.left + L.r, y: o.top + L.y };
-    });
+    this.spots = this.ledges().map((L) => ({ L }));
     super.drop(vx, vy);
   }
+  /** What it comes down on. The page may well be moving meanwhile, so everything is where it is now, not where it was. */
   private catches(x: number, y0: number, y1: number, host: HTMLElement): Ledge | null {
     const o = host.getBoundingClientRect();
     const sx = o.left + x;
-    const hit = this.spots.find((q) => o.top + y0 <= q.y && o.top + y1 >= q.y && sx >= q.l - 3 && sx <= q.r + 3);
-    if (hit) return hit.L;
-    const low = this.spots[this.spots.length - 1];
-    if (!low || o.top + y1 < low.y) return null;
-    this.x = clamp(sx, low.l + 12, low.r - 12) - o.left;
-    return low.L;
+    const rects = new Map<HTMLElement, DOMRect>();
+    let hit: { L: Ledge; y: number } | null = null;
+    const low = this.spots.at(-1);
+    for (const q of this.spots) {
+      const { L } = q;
+      if (!L.host.isConnected) continue;
+      let r = rects.get(L.host);
+      if (!r) rects.set(L.host, (r = L.host.getBoundingClientRect()));
+      if (L.kind === 'sheet') L.y = L.el!.getBoundingClientRect().top;
+      const y = r.top + L.y;
+      const was = Math.max(q.y ?? y, y);
+      q.y = y;
+      // The page goes by too fast to land on.
+      if (q !== low && Math.abs(this.wind) > 700) continue;
+      const over = sx >= r.left + L.l - 3 && sx <= r.left + L.r + 3;
+      if ((over || q === low) && o.top + y0 <= was + 1 && o.top + y1 >= y && (!hit || y < hit.y)) hit = { L, y };
+    }
+    if (!hit && low && o.top + y1 > this.on(low.L).y) hit = { L: low.L, y: 0 };
+    if (!hit) return null;
+    if (hit.L === low?.L) this.x = clamp(sx, low.L.l + 34 * this.size, low.L.r - 34 * this.size) - o.left;
+    return hit.L;
   }
   private was = { left: 0, top: 0 };
 
@@ -318,6 +408,11 @@ export class Cat extends Body {
 
   override tick(dt: number) {
     this.frames++;
+    const p = this.room.popup();
+    if (p !== this.popup) {
+      this.popup = p;
+      this.popped(p);
+    }
     if (this.mode === 'held' && this.grip) this.dangle(dt);
     super.tick(dt);
     this.each?.(dt);
@@ -328,17 +423,17 @@ export class Cat extends Body {
       this.was = { left: r.left, top: r.top };
     } else if (this.mode !== 'held') {
       // The page under it closed.
-      this.moveTo(this.room.air, this.was);
+      this.moveTo(this.sky, this.was);
       if (this.here()) this.start(tumble(this), 'tumble');
       else this.start(arrive(this), 'arrive');
       return;
     }
-    if (this.frames % 5 === 0 && this.mode === 'ground' && this.ledge) this.stay(this.ledge);
-    if (this.over.shock && this.now() - this.user.scrolled > 0.5 && this.doing !== 'held') this.over = {};
+    if (this.mode === 'ground' && this.ledge && (this.ledge.kind === 'sheet' || this.frames % 4 === 0)) this.stay(this.ledge);
+    this.blow();
     // Scrolled out of sight: it comes along after a while.
     if (this.frames % 20 === 0 && this.mode === 'ground' && (this.doing === 'rest' || this.doing === 'nap')) {
       this.lost = this.here() ? 0 : this.lost + 1;
-      if (this.lost > 5 && this.now() - this.user.scrolled > 0.6) {
+      if (this.lost > 1 && this.now() - this.user.scrolled > 0.2) {
         this.lost = 0;
         this.start(arrive(this), 'arrive');
       }
@@ -354,16 +449,25 @@ export class Cat extends Body {
       this.hit.style.display = off ? 'none' : '';
     }
     const s = this.size;
-    this.hit.style.transform = `translate3d(${(this.was.left + this.x - 28 * s).toFixed(1)}px, ${(this.was.top + this.y - 54 * s).toFixed(1)}px, 0)`;
+    this.hit.style.transform = `translate3d(${(this.was.left + this.x - 31 * s + this.dir * 3 * s).toFixed(1)}px, ${(this.was.top + this.y - 57 * s).toFixed(1)}px, 0)`;
     return super.paint();
   }
 
   /** What it stands on may move, or be gone. */
   private stay(L: Ledge) {
+    if (L.kind === 'sheet') {
+      // Rides along, up as it opens and down in your hand.
+      const y = L.el!.getBoundingClientRect().top;
+      if (Math.abs(y - L.y) > 0.3) {
+        this.jolt((L.y - y) * 30);
+        this.y = L.y = y;
+      }
+      return;
+    }
     if (L.kind === 'floor') {
       const now = this.room.floor();
       if (Math.abs(now.y - L.y) > 1) {
-        L.y += (now.y - L.y) * 0.5;
+        L.y += (now.y - L.y) * 0.6;
         this.y = L.y;
       }
       Object.assign(L, { el: now.el });
@@ -387,6 +491,35 @@ export class Cat extends Body {
     }
   }
 
+  /** The page goes by: its fur blows, and it doesn't let itself be carried out of sight. */
+  private blow() {
+    if (this.wind && this.now() - this.user.scrolled > 0.09) {
+      if (this.inPage) this.jolt(-this.wind);
+      this.wind = 0;
+      this.gust = {};
+    }
+    if (!this.inPage || this.mode !== 'ground' || !this.ledge || !this.free || (this.frames % 4 && !this.wind)) return;
+    if (this.now() - this.user.scrolled > 1.2) return;
+    const y = this.was.top + this.y;
+    const f = this.room.floor();
+    if (y > f.y + 2) {
+      // The bar along the bottom picks it up.
+      this.lift();
+      this.ledge = f;
+      this.y = f.y;
+      this.bump(0.12);
+      if (this.doing !== 'rest' && this.doing !== 'nap') this.start(this.breather(), 'rest');
+    } else if (y < this.room.top() + 34 * this.size) {
+      // And at the top it hops off.
+      this.lift();
+      this.start(aboard(this, rnd(-60, 60), -rnd(150, 260)), 'hop');
+    }
+  }
+  private *breather(): Act {
+    this.hold('sit');
+    yield 0.4;
+  }
+
   // --- you
 
   private touch() {
@@ -399,8 +532,11 @@ export class Cat extends Body {
       e.stopPropagation();
       h.setPointerCapture(e.pointerId);
       const now = performance.now();
+      // It feels it straight away, whatever comes of it.
+      this.bump(0.32);
+      this.notice(e.clientX, e.clientY, 0.6);
       this.grip = { x: e.clientX, y: e.clientY, vx: 0, vy: 0, at: now, id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: now, on: false, timer: 0 };
-      this.grip.timer = window.setTimeout(() => this.grip && !this.grip.on && this.start(petted(this, () => !!this.grip && !this.grip.on), 'petted'), 340);
+      this.grip.timer = window.setTimeout(() => this.grip && !this.grip.on && this.start(petted(this, () => !!this.grip && !this.grip.on), 'petted'), 280);
     });
     h.addEventListener('pointermove', (e) => {
       const g = this.grip;
@@ -438,11 +574,11 @@ export class Cat extends Body {
       this.grip = null;
       window.clearTimeout(g.timer);
       if (!g.on) {
-        if (performance.now() - g.t0 < 340) this.poke();
+        if (performance.now() - g.t0 < 280 && !this.through(g.x, g.y)) this.poke();
         return;
       }
       const still = performance.now() - g.at > 90;
-      this.moveTo(this.room.air);
+      this.moveTo(this.sky);
       // By the scruff, it hangs under your finger: its feet are further down.
       this.y += 34 * this.size;
       this.mode = 'air';
@@ -451,10 +587,21 @@ export class Cat extends Body {
     h.addEventListener('pointerup', up);
     h.addEventListener('pointercancel', up);
   }
+  /** It sat on a button you wanted. The button gets your tap, and the cat gets out of the way. */
+  private through(x: number, y: number) {
+    const on = document.elementsFromPoint(x, y).find((e) => e !== this.hit && !this.root.contains(e));
+    const b = on?.closest<HTMLElement>('button, a, input, textarea, label, [role="button"]');
+    if (!b?.closest('.sheet, .menu, .mainbar, .tabbar, .nav, .side, .rail')) return false;
+    if (this.mode === 'ground') this.start(aboard(this, (x < window.innerWidth / 2 ? 1 : -1) * rnd(190, 300), -rnd(360, 430)), 'hop');
+    if (b.matches('input, textarea')) b.focus();
+    else b.click();
+    return true;
+  }
   private dangle(dt: number) {
     const g = this.grip!;
     const o = this.host.getBoundingClientRect();
-    const k = Math.min(1, dt * 26);
+    // At your finger, not on its way there.
+    const k = Math.min(1, dt * 60);
     this.x += (g.x - o.left - this.x) * k;
     this.y += (g.y - o.top - 6 - this.y) * k;
     if (performance.now() - g.at > 60) g.vx *= 1 - Math.min(1, dt * 9);
@@ -471,18 +618,30 @@ export class Cat extends Body {
       this.poked = true;
       return;
     }
-    if (this.mode === 'air') return;
+    if (this.mode === 'air') {
+      // Up again.
+      this.vy = -rnd(520, 700);
+      this.vx += rnd(-90, 90);
+      this.whirl(1);
+      this.puff('star', 3);
+      return;
+    }
     const now = this.now();
     this.boops = [...this.boops.filter((t) => now - t < 4), now];
     this.start(booped(this, this.boops.length), 'booped');
   }
 
-  /** You touched the page somewhere. */
-  touched(x: number, y: number) {
+  /** Nothing in its paws, and nobody else around. */
+  private get easy() {
+    return this.free && this.mode === 'ground' && !this.things.size && !this.others.size && !this.prop && this.here();
+  }
+  /** You touched the page somewhere. `blank`: where there's nothing to press. */
+  touched(x: number, y: number, blank = false) {
     const u = this.user;
     u.x = x;
     u.y = y;
     u.tapped = this.now();
+    if (this.free) this.notice(x, y, 1);
     // You want something it's playing with.
     for (const t of this.things) {
       if (!(t instanceof Copy)) continue;
@@ -495,23 +654,72 @@ export class Cat extends Body {
         return;
       }
     }
-    if (!this.free || this.mode !== 'ground') return;
+    if (!this.easy) return;
     const p = this.screen();
     const d = Math.hypot(p.x - x, p.y - 26 - y);
-    if (d < 120 && (this.doing === 'nap' || (d < 70 && this.doing === 'rest' && chance(0.5)))) this.start(hurt(this, x), 'startled');
+    if (this.doing === 'nap') {
+      if (d < 150) this.start(hurt(this, x), 'startled');
+    } else if (blank && !this.room.busy()) this.start(chase(this, x, y), 'chase');
+    else if (d < 125 * this.size) this.start(chance(0.75) ? swat(this, x, y) : hurt(this, x), 'swat');
   }
   moved(x: number, y: number, mouse: boolean) {
     // The browser also says so when it's the page that moved under your mouse.
     if (x === this.user.x && y === this.user.y) return;
     Object.assign(this.user, { x, y, mouse, moved: this.now() });
+    // It follows a finger with its eyes, wherever that goes.
+    if (!mouse && this.free) this.notice(x, y, 0.7);
   }
+  /** `speed`: how fast, and which way. */
   scrolled(speed: number) {
     this.user.scrolled = this.now();
-    if (speed > 1500 && this.mode === 'ground' && this.host !== this.room.air && this.free) this.over = { shock: 1, earL: 30, earR: 30, tail: 262, squash: 0.08 };
+    const was = this.wind;
+    this.wind = speed;
+    if (!this.free || this.mode !== 'ground' || this.calm) return;
+    const k = clamp(Math.abs(speed) / 1800, 0, 1);
+    if (k < 0.04) return;
+    if (this.inPage) {
+      // Carried along: ears back, holding on.
+      this.jolt(speed - was);
+      this.gust = { earL: 38 * k, earR: 38 * k, lookY: speed > 0 ? -0.8 : 0.9, pupil: 1, tail: speed > 0 ? 222 - 44 * k : 222 + 50 * k, ...(k > 0.9 ? { shock: 1 } : {}) };
+    } else this.gust = { lookY: speed > 0 ? -0.7 : 0.6, pupil: 0.8 };
   }
-  /** Another page opened. */
+  /** You're typing. So is it. */
+  typed(e: Element) {
+    if (!this.easy || this.calm) return;
+    const r = e.getBoundingClientRect();
+    this.notice(r.left + r.width / 2, r.top + r.height / 2, 1.2);
+    this.left = !this.left;
+    this.flick(this.left ? 'ay' : 'by', -330);
+    this.flick(this.left ? 'earL' : 'earR', 200);
+  }
+  private left = false;
+  /** You put your finger on some stars. */
+  rated(stars: number) {
+    if (this.easy) this.start(judge(this, stars), 'judge');
+  }
+  /** Another page opened, just now: the old one isn't there any more, and the new one hasn't been seen yet. */
   paged() {
-    if (this.free && (this.things.size || this.others.size)) this.start(this.mode === 'ground' && this.ledge ? oops(this) : tumble(this), 'paged');
+    this.wind = 0;
+    this.gust = {};
+    if (!this.free) return;
+    const { vx, vy } = this;
+    const up = this.mode === 'air';
+    this.lift();
+    if (!this.shown) this.start(arrive(this), 'arrive');
+    else this.start(up ? aboard(this, vx * 0.5, Math.min(vy, 200)) : aboard(this), 'hop');
+  }
+  /** A popup opened, or another one, or it's on its way out. */
+  private popped(p: HTMLElement | null) {
+    if (!this.free) return;
+    this.gust = {};
+    this.moveTo(this.room.over, this.was);
+    // Off a popup it stays up in the air until that's gone.
+    this.start(!this.shown ? arrive(this) : p ? climb(this) : aboard(this, rnd(-55, 55), -rnd(500, 580)), 'hop');
+  }
+  /** The window is another size. */
+  sized(size: number) {
+    if (size !== this.size) this.grow(size);
+    if (this.free && !this.here()) this.start(arrive(this), 'arrive');
   }
   /** Something happened in the app. */
   heard(what: string, value?: number) {
