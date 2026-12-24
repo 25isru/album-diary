@@ -36,7 +36,7 @@ const KEYS = Object.keys(STAND) as Key[];
 /** How stiff and how damped each part is. The tail and the head are looser than the rest, which is what makes it soft. */
 const SPRING: Partial<Record<Key, [number, number]>> = {
   tail: [80, 13], curl: [80, 13], wag: [60, 14], nx: [210, 19], ny: [210, 19], tilt: [150, 15], lookX: [190, 24], lookY: [190, 24],
-  earL: [520, 24], earR: [520, 24], squash: [420, 19], turn: [260, 26], open: [1400, 74], pupil: [420, 34], mouth: [500, 40], blep: [300, 28], sink: [330, 30], shock: [2000, 90], smile: [2000, 90],
+  earL: [520, 24], earR: [520, 24], squash: [420, 19], turn: [260, 26], open: [1400, 74], pupil: [420, 34], mouth: [500, 40], blep: [300, 28], sink: [330, 30], shock: [2000, 90], smile: [2000, 90], slip: [230, 9],
   ax: [760, 44], ay: [760, 44], bx: [760, 44], by: [760, 44], cx: [620, 42], cy: [620, 42], dx: [620, 42], dy: [620, 42]
 };
 
@@ -214,6 +214,7 @@ export class Body {
     if (this.glance.s <= 0) {
       this.v.earL -= 160;
       this.v.earR -= 160;
+      this.v.slip += 9;
     }
     this.glance = { x, y, s: secs };
   }
@@ -222,12 +223,14 @@ export class Body {
     this.v.squash += clamp(up * 0.009, -5, 5);
     this.v.ny += clamp(up * 0.05, -30, 30);
     this.v.tail += clamp(up * 0.5, -260, 260);
+    this.v.slip += clamp(up * 0.02, -10, 10);
   }
   face(x: number) {
     if (Math.abs(x - this.x) > 1) this.dir = x > this.x ? 1 : -1;
   }
   bump(squash: number) {
     this.v.squash += squash * 26;
+    this.v.slip += Math.abs(squash) * 34;
   }
   flick(k: Key, by: number) {
     this.v[k] += by;
@@ -409,6 +412,7 @@ export class Body {
     this.pose.turn = 0;
     this.hold('crouch', { open: 1 });
     this.v.squash += clamp(speed / 170, 1.2, 7.5);
+    this.v.slip += clamp(speed / 45, 6, 26);
     this.puff('dust', speed > 700 ? 7 : 3);
     this.onLand?.(speed);
   }
@@ -456,6 +460,9 @@ export class Body {
 
   private pose_(dt: number) {
     const want: Pose = { ...STAND, ...STANCES[this.stance], ...this.mods, ...this.over, ...this.gust };
+    // Content, its halves close up. Startled, they come apart.
+    if (want.smile > 0.5 || want.open < 0.16) want.slip *= 0.12;
+    want.slip += want.shock * 1.3;
     const m = this.mode;
     const g = this.glance;
     g.s -= dt;
@@ -538,6 +545,7 @@ export class Body {
       this.v[k] = v;
     }
     this.pose.squash = clamp(this.pose.squash, -0.35, 0.5);
+    this.pose.slip = clamp(this.pose.slip, -0.5, 7);
 
     // It blinks, and its ears twitch.
     this.blink -= dt;
@@ -629,15 +637,14 @@ export class Body {
     c.lineCap = 'round';
     c.lineJoin = 'round';
     if (b.kind === 'dust') {
+      const r = b.r * (1 - k * 0.7);
+      c.rotate(b.r * 9 + b.age * 5);
       c.fillStyle = '#a9a8ad';
-      c.beginPath();
-      c.arc(0, 0, b.r * (1 - k * 0.7), 0, 7);
-      c.fill();
+      c.fillRect(-r, -r, r * 2, r * 1.6);
     } else if (b.kind === 'crumb' || b.kind === 'sweat') {
       c.fillStyle = b.kind === 'crumb' ? AMBER : '#f4f3f1';
-      c.beginPath();
-      c.arc(0, 0, b.r, 0, 7);
-      c.fill();
+      c.rotate(b.age * 9);
+      c.fillRect(-b.r, -b.r, b.r * 2, b.r * 2);
     } else if (b.kind === 'heart') {
       c.rotate(Math.sin(b.age * 5) * 0.2);
       c.scale(Math.min(1, k * 8), Math.min(1, k * 8));

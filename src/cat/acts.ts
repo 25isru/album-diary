@@ -643,7 +643,7 @@ trick('nap', 3, function* (c) {
     c.puff('z');
     if (chance(0.12)) for (let k = 0; k < 6; k++) {
       // Dreams of running.
-      c.mods = { ax: 15 + (k % 2 ? 2.5 : 0), cx: k % 2 ? 2 : 0, earL: k % 2 ? 14 : 0 };
+      c.mods = { earL: k % 2 ? 14 : 0, tilt: k % 2 ? 9 : 6, slip: k % 2 ? 4 : 0 };
       yield 0.12;
     }
     c.mods = {};
@@ -745,6 +745,7 @@ trick('sneeze', 3, function* (c) {
     yield 0.2;
   }
   c.mods = { smile: 1, tilt: 22, nx: 9, ny: -9, mouth: 1 };
+  c.flick('slip', 46);
   const head = c.headAt();
   c.puff('sweat', 7, { x: head.x + c.dir * 16 * c.size, y: head.y });
   for (const q of near(c)) {
@@ -756,6 +757,34 @@ trick('sneeze', 3, function* (c) {
   c.hold('sit', { shock: 1 });
   yield 0.8;
 });
+trick('apart', 4, function* (c) {
+  // Half its face slides off, down to the floor.
+  c.hold('sit', { lookX: 0.2 });
+  yield 0.6;
+  for (const slip of [1.7, 1.3, 2.4]) {
+    c.mods = { slip, lookY: 0.4, pupil: 0.8 };
+    yield 0.22;
+  }
+  c.mods = { slip: 5.4, pupil: 1, earL: 12 };
+  yield 0.14;
+  c.puff('dust', 5, { x: c.x + c.dir * 8 * c.size, y: c.y - 2 });
+  for (const q of near(c, 90)) hop(q.e, 0, 3, 0, 60);
+  yield 1;
+  c.shutEyes(0.12);
+  yield 0.5;
+  // Gets it halfway up.
+  c.mods = { slip: 3.4, tilt: -8, pupil: 1 };
+  yield 0.4;
+  c.mods = { slip: 5.4, pupil: 1 };
+  yield 0.6;
+  c.hold('crouch', { slip: 4 });
+  yield 0.22;
+  yield* jump(c, 0, 20);
+  c.hold('sit', { slip: 0 });
+  c.bump(0.2);
+  yield 0.35;
+  yield* innocent(c);
+}, { popup: true });
 trick('ghost', 2, function* (c) {
   c.hold('sit', { ny: -16.5 });
   const y = c.screen().y;
@@ -1079,7 +1108,7 @@ with_('hang', 5, (c) => { const v = c.ledges().filter((L) => (L.kind === 'cover'
   yield 0.5;
   for (let i = 0; i < 12; i++) {
     const k = i % 2 ? 1 : -1;
-    c.hold('hang', { cx: 3 + 6 * k, dx: -8 - 6 * k, cy: 54 - 3 * k, turn: 4 * k, lookX: k, ...(i > 7 ? { slant: -0.6, lid: 0.2 } : {}) });
+    c.hold('hang', { cx: 3 + 6 * k, dx: -8 - 6 * k, cy: 61 - 3 * k, turn: 4 * k, lookX: k, ...(i > 7 ? { slant: -0.6, lid: 0.2 } : {}) });
     yield 0.17;
   }
   if (chance(0.5)) {

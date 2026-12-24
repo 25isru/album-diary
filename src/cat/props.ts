@@ -114,7 +114,14 @@ export const carton = (up: () => number, eyes: () => { open: number; x: number }
   const y = -up();
   c.save();
   c.translate(0, y);
-  if (y < -1) for (const x of [-11, -4, 7, 14]) shape(c, AMBER, () => c.ellipse(x, -y - 2.4, 4, 2.6, 0, 0, 7), 3.8);
+  if (y < -1) for (const x of [-11, -4, 7, 14]) shape(c, AMBER, () => {
+    c.moveTo(x - 2.6, -y);
+    c.lineTo(x - 2.2, -y - 5);
+    c.lineTo(x + 2, -y - 5);
+    c.lineTo(x + 4.4, -y - 3);
+    c.lineTo(x + 4.8, -y);
+    c.closePath();
+  }, 3.8);
   // Its flaps stand open, and one side is in the shade.
   for (const [x0, x1, out] of [[-29, -8, -13], [29, 8, 13]]) shape(c, KRAFT, () => {
     c.moveTo(x0, -40);
@@ -164,4 +171,4 @@ export const flake = () => svg(10, 10, `<circle cx="5" cy="5" r="4" fill="${CREA
 export const moth = () => svg(24, 18, `<g stroke="${BLACK}" stroke-width="1.8"><path d="M12 9C8 0 1 1 2 6C2.5 10 8 11 12 9Z" fill="${CREAM}"/><path d="M12 9C16 0 23 1 22 6C21.5 10 16 11 12 9Z" fill="${CREAM}"/><path d="M12 9C9 11 5 12 6 15C8 17.5 12 14 12 9C12 14 16 17.5 18 15C19 12 15 11 12 9Z" fill="#cfccc6"/></g>`);
 export const claws = () => svg(40, 34, [4, 14, 24].map((x) => [[6.4, BLACK], [2.6, CREAM]].map(([w, c]) => `<path d="M${x + 9} 3Q${x + 7} 18 ${x} 31" pathLength="1" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-dasharray="1" stroke-dashoffset="1"/>`).join('')).join(''));
 /** A whole arm of a much bigger cat, the paw up. */
-export const arm = (h: number) => svg(96, h, `<path d="M20 ${h + 20}V40C20 8 76 8 76 40V${h + 20}" fill="${AMBER}" stroke="${BLACK}" stroke-width="6"/><path d="M48 6C76 6 90 24 88 42C86 60 70 64 48 64S10 60 8 42C6 24 20 6 48 6Z" fill="${AMBER}" stroke="${BLACK}" stroke-width="6"/><path d="M35 10V26M61 10V26" stroke="${BLACK}" stroke-width="4.5" stroke-linecap="round"/>${[96, 128, 160].map((y) => `<path d="M24 ${y}H50" stroke="#dc8d14" stroke-width="10" stroke-linecap="round"/>`).join('')}`);
+export const arm = (h: number) => svg(96, h, `<path d="M20 ${h + 20}L26 50H70L76 ${h + 20}Z" fill="${AMBER}" stroke="${BLACK}" stroke-width="6"/><path d="M27 6H69L89 26L84 50L66 64H30L12 50L7 26Z" fill="${AMBER}" stroke="${BLACK}" stroke-width="6"/><path d="M31.5 3H38.5L35 28ZM57.5 3H64.5L61 28Z" fill="${BLACK}"/>`);
