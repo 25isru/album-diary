@@ -1,140 +1,138 @@
-import { useEffect, useRef, useState } from 'react';
-import { fmtMedium, parseStamp } from '../data/dates';
-import type { Comment } from '../data/types';
-import { addComment, isHidden, openSheet, todayKey, useStore, userName } from '../data/store';
-import { addDays } from '../data/dates';
+import { useEffect, useRef } from 'react';
+import { logWhen, parseStamp, relDay } from '../data/dates';
+import { useSize } from '../data/media';
+import { addComment, deleteComment, oneLine, openSheet, todayKey, toast, undoPoint, useData, userName } from '../data/store';
+import type { Comment, Log } from '../data/types';
 import { back } from '../router';
-import { PostCard } from '../components/PostCard';
+import { Composer } from '../components/Composer';
+import { Cover } from '../components/Cover';
 import { Icon } from '../components/Icon';
-import { Avatar, Empty } from '../components/ui';
+import { By, Heart, LogBlock, openAlbum, Opens, Rating, Said, viewOf, Who } from '../components/Log';
+import { BackBar, Page } from '../components/Page';
+import { Title } from '../components/Title';
+import { Empty, IconButton } from '../components/ui';
 
+/** One log and its comments, in the album's colour. */
 export function Post({ logId }: { logId: string }) {
-  const { state } = useStore();
-  const me = state.me;
+  const { state, ready } = useData();
+  const { bp, w, h } = useSize();
   const log = state.logs.find((l) => l.id === logId);
-  const [text, setText] = useState('');
+  // Within the same second, their ids still say which came first.
+  const comments = state.comments.filter((c) => c.logId === logId).sort((a, b) => (`${a.createdAt} ${a.id}` < `${b.createdAt} ${b.id}` ? -1 : 1));
   const end = useRef<HTMLDivElement>(null);
-  const comments = state.comments.filter((c) => c.logId === logId).sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
-  const count = useRef(comments.length);
-  const count0 = useRef(comments.length);
+  const here = useRef<Set<string> | null>(null); // the ones that were here already
+  if (ready) here.current ??= new Set(comments.map((c) => c.id));
+  const last = comments.at(-1)?.id;
+  const newest = useRef(last);
 
+  // A new comment: scroll so it sits just above the comment line.
   useEffect(() => {
-    // New message: scroll so it sits just above the comment bar.
-    if (comments.length > count.current) window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' });
-    count.current = comments.length;
-  }, [comments.length]);
-
-  const header = (
-    <header className="frost-header" style={{ paddingBottom: 8 }}>
-      <div className="top-row">
-        <div className="row-8">
-          <button type="button" className="icon-btn quiet" aria-label="Back" onClick={() => back('/feed')} style={{ marginLeft: -4 }}>
-            <Icon name="chevronLeft" size={20} stroke={2} />
-          </button>
-          <h1 className="h">{log ? (log.userId === me ? 'Your log' : `${userName(log.userId)}’s log`) : 'Post'}</h1>
-        </div>
-        {log?.userId === me && (
-          <button type="button" className="btn btn-glass btn-sm" onClick={() => openSheet({ kind: 'log', editId: log.id })}>
-            <Icon name="edit" size={16} stroke={2} />Edit
-          </button>
-        )}
-      </div>
-    </header>
-  );
+    const box = end.current?.closest('.talk-scroll, .frame-scroll') ?? document.documentElement;
+    if (last && last !== newest.current && here.current && !here.current.has(last)) box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
+    newest.current = last;
+  }, [last]);
 
   if (!log) {
+    return <Page noTabs bar={<BackBar onBack={() => back('/feed')} />}>{ready && <Empty title="This log is gone" top={200}><button type="button" className="btn" onClick={() => back('/feed')}>Back to Feed</button></Empty>}</Page>;
+  }
+
+  const v = viewOf(state, log);
+  const { a } = v;
+  const edit = v.mine && <button type="button" className="text-btn" onClick={() => openSheet({ kind: 'log', editId: log.id })}>Edit</button>;
+  const talk = (
+    <section className="coms" aria-label="Comments">
+      {comments.length ? <Comments list={comments} here={here.current} /> : <p className="soft">No comments yet</p>}
+      <div ref={end} />
+    </section>
+  );
+  const write = <Composer key={log.id} id={log.id} onSend={(t) => addComment(log.id, t)} />;
+  const goBack = () => back('/feed');
+
+  if (bp === 'phone') {
     return (
-      <>
-        <main className="page no-tabs" style={{ paddingTop: 'calc(var(--safe-top) + 72px)' }}>
-          <Empty icon="feed" title="This log is gone">
-            <a href="#/feed" className="btn btn-primary">Back to feed</a>
-          </Empty>
-        </main>
-        {header}
-      </>
+      <Page noTabs color={a.cover.bg} past={64} bar={<BackBar title={a.title} late onBack={goBack}>{edit}</BackBar>} foot={write}>
+        <LogBlock log={log} slot="post" w={w} page />
+        {talk}
+      </Page>
     );
   }
 
-  const hidden = isHidden(state, log, me);
-  const send = () => {
-    const t = text.trim();
-    if (!t) return;
-    addComment(log.id, t);
-    setText('');
-  };
+  const when = logWhen(log.createdAt, log.date, todayKey());
+  const name = (width: number, height: number, max: number, one?: number) => (
+    <Opens className="talk-name" label={`${a.title}, the album`} onClick={() => openAlbum(a.id)}>
+      <Title text={a.title} as="h1" w={width} h={height} max={max} one={one} min={22} track={-0.035} />
+      <By a={a} year />
+    </Opens>
+  );
 
+  if (bp === 'desktop') {
+    const half = Math.floor(w / 2);
+    return (
+      <Page noTabs color={a.cover.bg} className="split">
+        <div className="split-half">
+          <button type="button" className="flat" aria-label={`${a.title}, the album`} style={{ height: Math.min(half, h - 216) }} onClick={() => openAlbum(a.id)}><Cover album={a} px={half} slot="post" /></button>
+          <BackBox onBack={goBack} />
+          <div className="talk-head">
+            <div className="talk-who"><Who v={v} when={when} size={17} /><Heart v={v} size={26} /></div>
+            {name(half - 56, 56, 52)}
+            <div className="talk-stars"><Rating v={v} size={38} text={18} /></div>
+          </div>
+        </div>
+        <div className="split-half talk">
+          <div className="talk-top">{edit}</div>
+          <div className="talk-scroll"><Said v={v} size={reading(log)} className="talk-said" />{talk}</div>
+          {write}
+        </div>
+      </Page>
+    );
+  }
+
+  const cover = Math.round(Math.min(400, w * 0.55));
   return (
-    <>
-      <main className="page no-tabs" style={{ paddingTop: 'calc(var(--safe-top) + 72px)', gap: 16 }}>
-        <PostCard log={log} inThread />
-        <section aria-label="Comments" style={{ marginTop: 8 }}>
-          {comments.length === 0 ? (
-            <p className="meta" style={{ textAlign: 'center', padding: '8px 0' }}>No comments yet</p>
-          ) : hidden ? (
-            <p className="meta" style={{ textAlign: 'center', padding: '8px 0' }}>{comments.length} comment{comments.length > 1 ? 's' : ''} hidden</p>
-          ) : (
-            <Messages comments={comments} fresh={count0.current} />
-          )}
-          <div ref={end} />
-        </section>
-      </main>
-      {header}
-      {!hidden && <form className="action-bar" style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '7px 7px 7px 20px' }}
-        onSubmit={(e) => { e.preventDefault(); send(); }}>
-        <input className="grow" aria-label="Add a comment" placeholder="Add a comment" value={text} onChange={(e) => setText(e.target.value)}
-          maxLength={300} style={{ minWidth: 0, height: 48, border: 'none', background: 'transparent', outline: 'none' }} />
-        <button type="submit" className="btn btn-primary" aria-label="Send" disabled={!text.trim()} style={{ width: 48, padding: 0, flex: 'none' }}>
-          <Icon name="send" size={18} stroke={2} />
-        </button>
-      </form>}
-    </>
+    <Page noTabs color={a.cover.bg} over past={cover - 90} bar={<BackBar title={a.title} late onBack={goBack} />} foot={write}>
+      <div className="album-top">
+        <button type="button" className="flat" aria-label={`${a.title}, the album`} onClick={() => openAlbum(a.id)}><Cover album={a} size={cover} slot="post" /></button>
+        <div className="album-side">
+          <Who v={v} when={when} size={17} />
+          {name(w - cover - 44, 154, 48, 36)}
+          <div className="talk-stars"><Rating v={v} size={Math.min(40, Math.floor((w - cover - 60) / 5))} text={18} /></div>
+          <div className="to-end talk-who">{edit || <span />}<Heart v={v} size={26} /></div>
+        </div>
+      </div>
+      <Said v={v} size={reading(log) - 2} className="talk-said" />
+      {talk}
+    </Page>
   );
 }
 
-// Chat-style thread: consecutive messages from the same person within a few minutes
-// stack under one name, like a chat app. Hover shows the time of each line.
+/** Short ones are set larger. */
+const reading = (l: Log) => (l.review.length > 280 ? 21 : 26);
+
+export const BackBox = ({ onBack }: { onBack: () => void }) => <IconButton icon="left" size={25} stroke={2.3} className="ink-box back-box" label="Back" onClick={onBack} />;
+
+/** One after the other from the same person within a few minutes go under one name, as in a chat. */
 const GROUP_MS = 7 * 60 * 1000;
 
-function dayLabel(day: string, today: string) {
-  if (day === today) return 'Today';
-  if (day === addDays(today, -1)) return 'Yesterday';
-  return fmtMedium(day);
-}
-
-function Messages({ comments, fresh }: { comments: Comment[]; fresh: number }) {
-  const { state } = useStore();
-  const me = state.me;
+function Comments({ list, here }: { list: Comment[]; here: Set<string> | null }) {
+  const { state } = useData();
   const today = todayKey();
-  return (
-    <div className="msgs">
-      {comments.map((c, i) => {
-        const prev = comments[i - 1];
-        const day = c.createdAt.slice(0, 10);
-        const newDay = !prev || prev.createdAt.slice(0, 10) !== day;
-        const grouped = !newDay && prev.userId === c.userId && parseStamp(c.createdAt).getTime() - parseStamp(prev.createdAt).getTime() < GROUP_MS;
-        const time = c.createdAt.slice(11, 16);
-        const anim = i >= fresh ? ' msg-in' : '';
-        return (
-          <div key={c.id} style={{ display: 'contents' }}>
-            {newDay && <div className="day-div" role="separator">{dayLabel(day, today)}</div>}
-            {grouped ? (
-              <div className={`msg${anim}`}>
-                <span className="msg-time" aria-hidden="true">{time}</span>
-                <p className="msg-text">{c.text}</p>
-              </div>
-            ) : (
-              <div className={`msg first${anim}`}>
-                <span style={{ gridRow: 'span 2', paddingTop: 2 }}><Avatar user={c.userId} me={me} size={32} /></span>
-                <div className="msg-head">
-                  <span style={{ fontWeight: 600 }}>{c.userId === me ? 'You' : userName(c.userId)}</span>
-                  <span className="meta">{time}</span>
-                </div>
-                <p className="msg-text">{c.text}</p>
-              </div>
-            )}
-          </div>
-        );
-      })}
-    </div>
-  );
+  const remove = (id: string) => {
+    const undo = undoPoint();
+    deleteComment(id);
+    toast('Comment deleted', undo);
+  };
+  return list.map((c, i) => {
+    const prev = list[i - 1];
+    const mine = c.userId === state.me;
+    const day = c.createdAt.slice(0, 10);
+    const more = !!prev && prev.userId === c.userId && prev.createdAt.slice(0, 10) === day && parseStamp(c.createdAt).getTime() - parseStamp(prev.createdAt).getTime() < GROUP_MS;
+    return (
+      <div key={c.id} className={`com${more ? ' more' : ''}${mine ? ' mine' : ''}${!here || here.has(c.id) ? '' : ' rv'}`}>
+        {!more && <div><b>{mine ? 'You' : userName(c.userId)}</b> <span className="soft">{day === today ? '' : `${relDay(day, today)}, `}{c.createdAt.slice(11, 16)}</span></div>}
+        <p className="msg-text">{oneLine(c.text)}</p>
+        {/* Like the send button, it leaves the keyboard as it is. */}
+        {mine && <button type="button" className="com-x on-hover" aria-label="Delete comment" title="Delete" onMouseDown={(e) => e.preventDefault()} onClick={() => remove(c.id)}><Icon name="trash" size={18} stroke={1.9} /></button>}
+      </div>
+    );
+  });
 }

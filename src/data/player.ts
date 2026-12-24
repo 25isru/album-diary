@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { album } from './catalog';
+import { album } from './albums';
 import { findPreview, norm } from './music';
 import { toast } from './store';
 

@@ -1,175 +1,184 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { album, searchCatalog } from '../data/catalog';
-import { fmtShort } from '../data/dates';
-import { friendOf, laterItem, pendingRecs, todayKey, useStore, userName } from '../data/store';
-import { pickDay, toggleLater } from '../data/actions';
-import type { Album } from '../data/types';
+import { album, searchAlbums } from '../data/albums';
+import { artistsIn, nameKey, type Artist } from '../data/artists';
+import { fmtDay, fmtLong } from '../data/dates';
+import { friendOf, laterItem, pendingRecs, todayKey, useData, userName } from '../data/store';
+import { toggleLater } from '../data/actions';
+import type { Album, Log } from '../data/types';
 import { Cover } from './Cover';
-import { Icon } from './Icon';
-import { Sk, SkRow } from './ui';
+import { By, openArtist, Opens } from './Log';
+import { Icon, type IconName } from './Icon';
+import { BoneRow, IconButton } from './ui';
 
-interface Props {
-  onPick: (a: Album) => void;
-  /** Label of the pill on each row. Leave out for rows that are just tappable. */
-  action?: string;
-  autoFocus?: boolean;
-  /** Row to mark as chosen. */
-  selectedId?: string | null;
-  /** Listen later and Schedule buttons on each row. */
-  quickActions?: boolean;
+// Finding an album: the search itself, its field, and what it found. The log popup and Listen later both use it.
+
+export interface AlbumSearch {
+  q: string;
+  setQ: (q: string) => void;
+  busy: boolean;
+  /** Apple's results are in, and MusicBrainz is being asked for the album itself. */
+  asking: boolean;
+  failed: boolean;
+  results: Album[];
+  retry: () => void;
 }
 
-interface Item {
-  a: Album;
-  sub: ReactNode;
-}
-
-/** Search box plus the albums you already have lined up. Used by logging and Search. */
-export function AlbumPicker({ onPick, action, autoFocus = false, selectedId, quickActions = false }: Props) {
-  const { state, ui } = useStore();
-  const me = state.me;
-  const friend = userName(friendOf(me));
-  const today = todayKey();
-  const [q, setQ] = useState('');
+/** `typed` keeps what was typed for when you come back to it. */
+export function useAlbumSearch(typed?: { current: string }): AlbumSearch {
+  const [q, setQ] = useState(typed?.current ?? '');
+  const fresh = useRef(true);
   const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [results, setResults] = useState<Album[]>([]);
-  const input = useRef<HTMLInputElement>(null);
+  const [tries, setTries] = useState(0);
 
+  // Search once typing pauses; a newer search cancels the older one.
   useEffect(() => {
-    if (autoFocus) input.current?.focus({ preventScroll: true });
-  }, [autoFocus]);
-
-  // Fake network latency, so the searching state is real.
-  useEffect(() => {
-    if (!q.trim()) {
+    const term = q.trim();
+    const pause = fresh.current ? 0 : 350;
+    fresh.current = false;
+    if (typed) typed.current = q;
+    setFailed(false);
+    setAsking(false);
+    if (!term) {
       setResults([]);
       setBusy(false);
       return;
     }
     setBusy(true);
-    const t = window.setTimeout(() => {
-      setResults(searchCatalog(q));
+    const ctl = new AbortController();
+    const done = (r: Album[], bad = false) => {
+      if (ctl.signal.aborted) return;
+      setResults(r);
+      setFailed(bad);
       setBusy(false);
-    }, 350);
-    return () => window.clearTimeout(t);
-  }, [q]);
+      setAsking(false);
+    };
+    const t = window.setTimeout(() => {
+      const soFar = (r: Album[]) => {
+        if (ctl.signal.aborted || !r.length) return;
+        setResults(r);
+        setBusy(false);
+        setAsking(true);
+      };
+      searchAlbums(term, ctl.signal, soFar).then((r) => done(r), () => done([], true));
+    }, pause);
+    return () => {
+      window.clearTimeout(t);
+      ctl.abort();
+    };
+  }, [q, typed, tries]);
 
-  const { picks, later } = useMemo(() => {
-    const recs = pendingRecs(state, me);
-    const picks: Item[] = recs.map((r) => {
-      const a = album(r.albumId);
-      return { a, sub: <span className="blue">{r.note ? `“${r.note}”` : a.artist}</span> };
-    });
-    const later: Item[] = state.later
-      .filter((i) => i.userId === me && !recs.some((r) => r.albumId === i.albumId))
-      .sort((x, y) => (x.scheduledFor ?? 'z').localeCompare(y.scheduledFor ?? 'z') || (x.addedAt < y.addedAt ? 1 : -1))
-      .map((i) => {
-        const a = album(i.albumId);
-        const d = i.scheduledFor;
-        const sub = d === today
-          ? <>{a.artist} · <span className="amber">Today</span></>
-          : d && d > today
-            ? <>{a.artist} · {fmtShort(d)}</>
-            : i.source === 'rec'
-              ? <>{a.artist} · <span className="blue">Picked by {friend}</span></>
-              : i.source === 'feed'
-                ? <>{a.artist} · <span className="blue">Saved from {friend}’s feed</span></>
-                : a.artist;
-        return { a, sub };
-      });
-    return { picks, later };
-  }, [state, me, friend, today]);
+  return { q, setQ, busy, asking, failed, results, retry: () => setTries((n) => n + 1) };
+}
 
-  const loggedByMe = (id: string) => state.logs.some((l) => l.userId === me && l.albumId === id);
-
-  const row = ({ a, sub }: Item) => {
-    const on = a.id === selectedId;
-    if (quickActions) {
-      const saved = laterItem(state, me, a.id);
-      const day = saved?.scheduledFor && saved.scheduledFor >= today ? saved.scheduledFor : null;
-      return (
-        <div key={a.id} className="row-wrap quick">
-          <button type="button" className="row" onClick={() => onPick(a)}>
-            <Cover album={a} size={48} />
-            <span className="grow" style={{ minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-              <span className="ellipsis" style={{ fontWeight: 600 }}>{a.title}</span>
-              <span className="meta ellipsis">{sub}</span>
-            </span>
-          </button>
-          <div className="row-acts">
-            <button type="button" className={`row-icon${saved ? ' on' : ''}`} aria-pressed={!!saved} onClick={() => toggleLater(a.id)}
-              aria-label={saved ? `Remove ${a.title} from Listen later` : `Add ${a.title} to Listen later`} title={saved ? 'Remove from Listen later' : 'Add to Listen later'}>
-              <Icon name="later" size={20} filled={!!saved} />
-            </button>
-            <button type="button" className={`row-icon${day ? ' on' : ''}`} onClick={() => pickDay(a.id)}
-              aria-label={day ? `${a.title} is scheduled for ${fmtShort(day)}. Change day` : `Schedule ${a.title}`} title={day ? `Scheduled for ${fmtShort(day)}` : 'Schedule'}>
-              <Icon name={day ? 'calendarCheck' : 'calendarPlus'} size={20} />
-            </button>
-          </div>
-        </div>
-      );
-    }
-    return (
-      <button key={a.id} type="button" className={`row${on ? ' picked' : ''}`} aria-current={on || undefined} onClick={() => onPick(a)}>
-        <Cover album={a} size={48} />
-        <span className="grow" style={{ minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-          <span className="ellipsis" style={{ fontWeight: 600 }}>{a.title}</span>
-          <span className="meta ellipsis">{sub}</span>
-        </span>
-        {on ? (
-          <span className="pick-check" aria-hidden="true"><Icon name="check" size={16} stroke={2.6} /></span>
-        ) : action && <span className="btn btn-glass btn-sm" aria-hidden="true">{action}</span>}
-      </button>
-    );
-  };
-
-  const section = (label: string, items: Item[]) => items.length > 0 && (
-    <section className="section" aria-label={label}>
-      <div className="section-head"><span className="caps">{label}</span></div>
-      <div className="list">{items.map(row)}</div>
-    </section>
+/** A field to type in, with a × once there's something in it. */
+export function Field({ value, onChange, placeholder, label = placeholder, icon = 'search', autoFocus, className = '', onEnter }: {
+  value: string; onChange: (v: string) => void; placeholder: string; label?: string; icon?: IconName; autoFocus?: boolean; className?: string; onEnter?: () => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (autoFocus) input.current?.focus({ preventScroll: true });
+  }, [autoFocus]);
+  return (
+    <label className={`field ${className}`}>
+      <Icon name={icon} size={20} stroke={2.1} />
+      <input ref={input} type="search" enterKeyHint="search" placeholder={placeholder} aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => e.key === 'Enter' && !e.metaKey && !e.ctrlKey && (onEnter ? onEnter() : e.currentTarget.blur())} autoComplete="off" autoCorrect="off" spellCheck={false} />
+      {value && <IconButton icon="x" size={20} label="Clear" onClick={(e) => { e.preventDefault(); onChange(''); input.current?.focus(); }} />}
+    </label>
   );
+}
 
+/** An album in a list, on black: its cover, its name, and one line about it. */
+export function AlbumRow({ a, sub, onClick, children, on, big }: { a: Album; sub: ReactNode; onClick: () => void; children?: ReactNode; on?: boolean; big?: boolean }) {
+  return (
+    <div className={`row${on ? ' on' : ''}${big ? ' big' : ''}`}>
+      <Opens className="row-main" label={a.title} onClick={onClick}>
+        <Cover album={a} size={big ? 60 : 56} />
+        <span className="row-text"><span className="ellipsis">{a.title}</span><span className="sub ellipsis">{sub}</span></span>
+      </Opens>
+      {children}
+    </div>
+  );
+}
+
+export const byLine = (a: Album) => [a.artist, a.year].filter(Boolean).join(', ');
+
+export function MarkButton({ a }: { a: Album }) {
+  const { state } = useData();
+  const saved = !!laterItem(state, state.me, a.id);
+  return <IconButton icon="mark" className={`mark${saved ? ' on' : ''}`} filled={saved} aria-pressed={saved} label={saved ? 'Saved, tap to remove' : 'Save to Listen later'} onClick={() => toggleLater(a.id)} />;
+}
+
+/** An artist among the albums: four of their covers in the place of one. */
+function ArtistRow({ artist: { name, albums }, logged }: { artist: Artist; logged: number }) {
+  const covers = albums.filter((a) => a.art).slice(0, 4);
+  return (
+    <div className="row">
+      <Opens className="row-main" label={`${name}, artist`} onClick={() => openArtist(name)}>
+        {covers.length > 3 ? <span className="four">{covers.map((a) => <Cover key={a.id} album={a} size={28} />)}</span> : <Cover album={covers[0] ?? albums[0]} size={56} />}
+        <span className="row-text"><span className="ellipsis">{name}</span><span className="sub ellipsis">Artist{logged > 0 && <>, <b>{logged} logged</b></>}</span></span>
+        <span className="row-go"><Icon name="right" size={20} stroke={2.2} /></span>
+      </Opens>
+    </div>
+  );
+}
+
+/** What the search found. Albums you've logged say when, and go to `onLogged` (the album itself). `artists`: they have rows of their own, and names open their page. */
+export function AlbumResults({ search: s, onPick, onLogged = onPick, big, artists }: { search: AlbumSearch; onPick: (a: Album) => void; onLogged?: (a: Album, log: Log) => void; big?: boolean; artists?: boolean }) {
+  const { state } = useData();
+  const me = state.me;
+  const logged = useMemo(() => {
+    const m = new Map<string, Log>();
+    for (const l of state.logs) if (l.userId === me && !(m.get(l.albumId) && m.get(l.albumId)!.date > l.date)) m.set(l.albumId, l);
+    return m;
+  }, [state.logs, me]);
+  const { artists: who, after } = useMemo(() => (artists ? artistsIn(s.q, s.results) : { artists: [], after: 0 }), [artists, s.results]);
+  const loggedOf = (name: string) => [...logged.keys()].filter((id) => nameKey(album(id).artist) === nameKey(name)).length;
+  if (s.busy) return <div aria-busy="true" aria-label="Searching">{[170, 130, 190, 240, 150, 120].map((w, i) => <BoneRow key={i} w={w} />)}</div>;
+  if (s.failed) return <div className="sorry" role="alert"><h2>Couldn’t search</h2><button type="button" className="btn" onClick={s.retry}>Try again</button></div>;
+  if (!s.results.length) return <div className="empty" style={{ paddingTop: 80 }}><h2>Nothing called “{s.q.trim()}”</h2></div>;
+  return (
+    <div className="results" aria-busy={s.asking || undefined}>
+      {s.asking && <BoneRow />}
+      {s.results.flatMap((a, i) => {
+        const log = logged.get(a.id);
+        const day = laterItem(state, me, a.id)?.scheduledFor;
+        const kind = a.kind === 'ep' ? ', EP' : a.kind === 'single' ? ', single' : '';
+        const sub = log ? <b>Logged {fmtDay(log.date)}</b> : day && day >= todayKey() ? <b>{day === todayKey() ? 'Today' : fmtLong(day)}</b> : artists ? <By a={a} year after={kind} className="" /> : <>{byLine(a)}{kind}</>;
+        const row = <AlbumRow key={a.id} a={a} big={big} sub={sub} onClick={() => (log ? onLogged(a, log) : onPick(a))}><MarkButton a={a} /></AlbumRow>;
+        if (i !== Math.min(after, s.results.length - 1)) return row;
+        const names = who.map((x) => <ArtistRow key={`by ${x.name}`} artist={x} logged={loggedOf(x.name)} />);
+        return after > i ? [row, ...names] : [...names, row];
+      })}
+    </div>
+  );
+}
+
+/** The albums you already have lined up: your friend's picks, then Listen later. */
+export function SavedAlbums({ onPick, picksOnly, big }: { onPick: (a: Album) => void; picksOnly?: boolean; big?: boolean }) {
+  const { state, ready } = useData();
+  const me = state.me;
+  const today = todayKey();
+  if (!ready) return <div aria-busy="true">{[170, 130, 190, 140].map((w, i) => <BoneRow key={i} w={w} />)}</div>;
+  const recs = pendingRecs(state, me);
+  const later = picksOnly ? [] : state.later
+    .filter((i) => i.userId === me && !recs.some((r) => r.albumId === i.albumId))
+    // Ones without a day first, newest on top; then what's planned.
+    .sort((x, y) => (x.scheduledFor ?? '').localeCompare(y.scheduledFor ?? '') || (x.addedAt < y.addedAt ? 1 : -1));
   return (
     <>
-      <div className="search">
-        <Icon name="search" size={20} />
-        <input ref={input} className="field" type="search" enterKeyHint="search" placeholder="Search any album" aria-label="Search albums"
-          value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" autoCorrect="off" spellCheck={false} />
-        {q && (
-          <button type="button" className="icon-btn quiet" aria-label="Clear search" onClick={() => { setQ(''); input.current?.focus(); }}
-            style={{ position: 'absolute', right: 2, top: 2 }}>
-            <Icon name="close" size={16} stroke={2} />
-          </button>
-        )}
-      </div>
-
-      {q.trim() ? (
-        <section className="section" aria-label="Results" aria-busy={busy}>
-          <div className="section-head"><span className="caps">{busy ? `Searching for “${q.trim()}”…` : results.length ? 'Albums' : `No results for “${q.trim()}”`}</span></div>
-          {busy ? (
-            <div className="list">{[0, 1, 2].map((i) => <SkRow key={i} />)}</div>
-          ) : results.length > 0 && (
-            <div className="list">
-              {results.map((a) => {
-                const d = state.later.find((i) => i.userId === me && i.albumId === a.id)?.scheduledFor;
-                const when = d && d >= today ? <> · <span className={d === today ? 'amber' : undefined}>{d === today ? 'Today' : fmtShort(d)}</span></> : null;
-                return row({ a, sub: <>{a.artist} · {a.year}{loggedByMe(a.id) ? ' · Logged' : ''}{when}</> });
-              })}
-            </div>
-          )}
-        </section>
-      ) : !ui.ready ? (
-        <section className="section" aria-hidden="true">
-          <Sk w={140} h={12} />
-          <div className="list">{[0, 1, 2, 3].map((i) => <SkRow key={i} />)}</div>
-        </section>
-      ) : (
-        <>
-          {section(`Picks from ${friend}`, picks)}
-          {section('Listen later', later)}
-        </>
-      )}
+      {recs.length > 0 && <section aria-label={`From ${userName(friendOf(me))}`}><h2 className="list-head">From {userName(friendOf(me))}</h2>{recs.map((r) => {
+        const a = album(r.albumId);
+        return <AlbumRow key={r.id} a={a} big={big} sub={r.note ? `“${r.note}”` : byLine(a)} onClick={() => onPick(a)} />;
+      })}</section>}
+      {later.length > 0 && <section aria-label="Listen later"><h2 className="list-head">Listen later</h2>{later.map((i) => {
+        const a = album(i.albumId);
+        const d = i.scheduledFor;
+        return <AlbumRow key={i.id} a={a} big={big} sub={d ? <>{a.artist}, <b>{d === today ? 'today' : d < today ? fmtDay(d) : fmtLong(d)}</b></> : byLine(a)} onClick={() => onPick(a)} />;
+      })}</section>}
     </>
   );
 }

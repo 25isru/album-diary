@@ -1,233 +1,227 @@
-import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react';
-import { album } from '../data/catalog';
-import { fmtShort, parseKey, weekdayShort } from '../data/dates';
-import { friendOf, getState, openSheet, pendingRecs, pickForMe, removeFromLater, swapDays, todayKey, toast, undoPoint, useStore, userName } from '../data/store';
-import type { LaterItem } from '../data/types';
-import { useBreakpoint } from '../data/media';
-import { go } from '../router';
+import { useMemo, useState, type CSSProperties } from 'react';
+import { album, shortTitle } from '../data/albums';
+import { dayName, pickDay, removeFromDay } from '../data/actions';
+import { addDays, daysBetween, fmtDay, fmtLong, parseKey, relDay, weekdayShort, YEAR_END } from '../data/dates';
+import { useMedia, useSize } from '../data/media';
+import { friendOf, getState, hasNoDay, openSheet, passRec, pendingRecs, removeFromLater, schedule, setSkipped, skipped, swapDayItems, todayKey, toast, undoPoint, useData, userName } from '../data/store';
+import type { Album, Rec } from '../data/types';
+import { AlbumResults, Field, useAlbumSearch } from '../components/AlbumPicker';
+import { coverGrid } from '../components/Covers';
 import { Cover } from '../components/Cover';
 import { Icon } from '../components/Icon';
-import { BellButton, Empty, Sk, SkRow } from '../components/ui';
-import { UnscheduleButton } from './Today';
-import { BADGE_CAL as CAL, BADGE_CAL_X as CAL_X, useDragSwap } from '../components/useDragSwap';
-import { pickDay } from '../data/actions';
+import { By, colour, openAlbum, Opens } from '../components/Log';
+import { Page, TitleBar } from '../components/Page';
+import { Title } from '../components/Title';
+import { Bone, Empty, IconButton } from '../components/ui';
+import { useDragSwap } from '../components/useDragSwap';
+import { useGrow } from '../components/useGrow';
+import { addAlbums } from '../sheets/Sheets';
 
-/** Drop target that opens the day picker. */
-const NEW_DAY = '__new-day';
-
-
-/** Day an album in your list is planned for (today or later), or null. */
-function dayOf(albumId: string): string | null {
+// Places for the drag: `d:<day>`, `a:<album>` in the grid, `none`, the grid itself, and `any`, the plus that opens the calendar.
+const NONE = 'none';
+const ANY = 'any';
+const dayIn = (place: string) => (place.startsWith('d:') ? place.slice(2) : null);
+const plannedOn = (day: string) => {
   const s = getState();
-  const d = s.later.find((i) => i.userId === s.me && i.albumId === albumId)?.scheduledFor;
-  return d && d >= todayKey() ? d : null;
-}
+  return s.later.find((i) => i.userId === s.me && i.scheduledFor === day)?.albumId;
+};
 
-/** Drag handle hint for mouse users; the whole row drags. */
-function Grip() {
-  return <span className="drag-grip" aria-hidden="true" title="Drag to swap days"><Icon name="grip" size={16} stroke={2.4} /></span>;
+/** The days to show: from tomorrow (or today, if today has an album) to the next free one after the last that's planned. */
+function daysAhead(planned: Set<string>, today: string, week: boolean): string[] {
+  const last = [...planned].sort().at(-1);
+  const end = week ? addDays(today, 7) : today;
+  const out: string[] = [];
+  let free = 0; // in a row
+  let day = planned.has(today) ? today : addDays(today, 1);
+  for (; day <= YEAR_END; day = addDays(day, 1)) {
+    const past = (!last || day > last) && day > end;
+    if (past && !week) {
+      out.push(day);
+      break;
+    }
+    if (past) break;
+    free = planned.has(day) ? 0 : free + 1;
+    // A long gap shows as its first days only.
+    if (free <= 3 || day <= end) out.push(day);
+  }
+  return out;
 }
 
 export function Later() {
-  const { state, ui } = useStore();
+  const { state, ready } = useData();
+  const { bp, w } = useSize();
+  const mouse = useMedia('(hover: hover)');
+  const [editing, setEditing] = useState(false);
+  const search = useAlbumSearch();
   const me = state.me;
-  const friend = userName(friendOf(me));
   const today = todayKey();
-  const bp = useBreakpoint();
+  const wide = bp === 'desktop';
+  const pad = bp === 'phone' ? 16 : wide ? 28 : 24;
 
-  const mine = state.later.filter((i) => i.userId === me);
-  const scheduled = mine.filter((i) => i.scheduledFor && i.scheduledFor >= today).sort((a, b) => a.scheduledFor!.localeCompare(b.scheduledFor!));
-  const undated = mine.filter((i) => !i.scheduledFor || i.scheduledFor < today).sort((a, b) => (a.addedAt < b.addedAt ? 1 : -1));
+  const mine = useMemo(() => state.later.filter((i) => i.userId === me), [state.later, me]);
+  const planned = new Map(mine.filter((i) => i.scheduledFor && i.scheduledFor >= today).map((i) => [i.scheduledFor!, i.albumId]));
+  const logged = useMemo(() => new Set(state.logs.filter((l) => l.userId === me).map((l) => l.date)), [state.logs, me]);
+  // An album whose day went by without a log is back among the ones without a day.
+  const undated = mine.filter((i) => hasNoDay(i, today)).sort((a, b) => (a.addedAt < b.addedAt ? 1 : -1));
   const picks = pendingRecs(state, me).filter((r) => !mine.some((i) => i.albumId === r.albumId)).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+  const days = daysAhead(new Set(planned.keys()), today, wide).filter((d) => planned.has(d) || !(logged.has(d) || skipped(state).includes(d)));
 
-  // Drag a row onto a scheduled one to swap days. An album with no date takes the day; the other loses it.
+  const half = wide ? Math.floor(w / 2) : w;
+  const grid = coverGrid(bp, half, 103);
+  const { count, end } = useGrow(undated.length, grid.n * 8, grid.n * 6);
+
+  // Hold an album and drop it on a day, or a planned one on another day or back among the ones without. Whatever was on
+  // that day takes the place the first one had.
   const { drag, onPointerDown } = useDragSwap({
-    opensSomething: (to) => to === NEW_DAY,
-    canDrop: (from, to) => to === NEW_DAY || !!(dayOf(from) || dayOf(to)),
-    badge: (_from, to) => {
-      if (to === NEW_DAY) return { text: 'Pick a day', icon: CAL };
-      const d = dayOf(to);
-      return d ? { text: d === today ? 'Today' : fmtShort(d), icon: CAL } : { text: 'No date', icon: CAL_X };
-    },
+    canDrop: (from, to) => (to === NONE ? from.startsWith('d:') : to === ANY || !!dayIn(to)),
     onDrop: (from, to) => {
-      if (to === NEW_DAY) return pickDay(from);
       const undo = undoPoint();
-      const df = dayOf(from);
-      const dt = dayOf(to);
-      swapDays(from, to);
-      const a = album(from).title;
-      const b = album(to).title;
-      toast(df && dt ? `Swapped ${a} and ${b}` : dt ? `${a} scheduled for ${fmtShort(dt)}` : `${b} scheduled for ${fmtShort(df!)}`, undo);
+      const day = dayIn(to);
+      const was = dayIn(from);
+      const id = was ? plannedOn(was)! : from.slice(2);
+      if (to === ANY) {
+        pickDay(id);
+        return { mine: ANY };
+      }
+      if (!day) {
+        removeFromDay(id);
+        return { mine: `a:${id}` };
+      }
+      const other = plannedOn(day);
+      if (was) swapDayItems(was, day);
+      else schedule(id, day);
+      toast(was && other ? `Swapped ${fmtDay(was)} and ${fmtDay(day)}` : `Saved for ${dayName(day)}`, undo);
+      return { mine: to, theirs: other && (was ? from : `a:${other}`) };
     }
   });
-  const dragProps = (albumId: string) => ({
-    'data-drag-id': albumId,
-    className: `row-wrap drag-row${drag?.id === albumId ? ' drag-src' : ''}${drag?.over === albumId ? ' drop-over' : ''}`
-  });
-  const press = (albumId: string) => ({ onPointerDown: onPointerDown(albumId) as (e: ReactPointerEvent<HTMLButtonElement>) => void });
+  const over = drag?.over ?? null;
+  const overDay = over ? dayIn(over) : null;
+  const press = (place: string) => (editing ? undefined : onPointerDown(place));
 
-  const origin = (i: LaterItem) => (i.source === 'rec' ? `Recommended by ${friend}` : i.source === 'feed' ? `Saved from ${friend}’s feed` : 'Added by you');
-
-  const pick = () => {
-    const r = pickForMe();
-    if (r) toast(r.date === today ? `${album(r.albumId).title} is today’s album` : `${album(r.albumId).title} on ${fmtShort(r.date)}`);
+  const out = (a: Album) => {
+    const undo = undoPoint();
+    removeFromLater(a.id);
+    toast(`Removed ${shortTitle(a.title)}`, undo);
   };
 
-  const head = (
-    <div className="top-row">
-      <h1 className="h page-title">Listen later</h1>
-      <div className="row-8">
-        <button type="button" className="icon-btn" aria-label="Add an album" onClick={() => go('/search')}><Icon name="plus" size={22} /></button>
-        <BellButton />
-      </div>
-    </div>
+  const skip = (day: string) => {
+    const was = skipped(state);
+    setSkipped([...was, day]);
+    toast(`Removed ${fmtDay(day)}`, () => setSkipped(was));
+  };
+
+  const title = drag ? (overDay ? fmtLong(overDay) : over === NONE ? 'No day' : over === ANY ? 'Pick a day' : 'Listen later') : 'Listen later';
+  const some = planned.size + undated.length > 0;
+  const bar = (
+    <TitleBar title={title}>
+      {editing && some ? <button type="button" className="text-btn" onClick={() => setEditing(false)}>Done</button>
+        : wide ? <Field value={search.q} onChange={search.setQ} placeholder="Add an album" className="in-bar" />
+          : <>{some && <button type="button" className="text-btn" onClick={() => setEditing(true)}>Edit</button>}<IconButton icon="search" label="Add an album" onClick={addAlbums} /></>}
+    </TitleBar>
   );
 
-  if (!ui.ready) {
+  if (wide && search.q.trim()) {
+    return <Page bar={bar}><div className="two-cols" onKeyDown={(e) => e.key === 'Escape' && search.setQ('')}><AlbumResults search={search} big artists onPick={(a) => openAlbum(a.id)} /></div></Page>;
+  }
+  if (!ready) {
     return (
-      <main className="page" aria-busy="true" aria-label="Loading your list">
-        {head}
-        <div className="section"><Sk w={90} h={12} /><div className="list">{[0, 1, 2].map((i) => <SkRow key={i} />)}</div></div>
-        <div className="section"><Sk w={110} h={12} /><Sk h={64} r={16} /><div className="list">{[0, 1, 2, 3].map((i) => <SkRow key={i} />)}</div></div>
-      </main>
+      <Page bar={bar} busy label="Loading your list">
+        <h2 className="h-24 sec" style={{ paddingInline: pad }}>Coming up</h2>
+        {[140, 190, 110].map((n) => <div key={n} className="day-row" style={{ paddingLeft: pad + 56 }}><Bone w={56} h={56} /><span className="bone-lines"><Bone w={n} h={15} /><Bone w={90} h={12} /></span></div>)}
+        <h2 className="h-24 sec" style={{ paddingInline: pad }}>No day yet</h2>
+        <div className="covers" style={{ '--n': grid.n, gap: grid.gap, padding: `0 ${pad}px` } as CSSProperties}>{Array.from({ length: grid.n * 3 }, (_, i) => <Bone key={i} h="auto" style={{ aspectRatio: '1' }} />)}</div>
+      </Page>
     );
   }
+  if (!some && !picks.length) {
+    return <Page bar={bar}><Empty title="Nothing saved yet" top={bp === 'phone' ? 210 : 260}>{!wide && <button type="button" className="btn" onClick={addAlbums}>Find an album</button>}</Empty></Page>;
+  }
 
-  if (!mine.length && !picks.length) {
-    return (
-      <main className="page">
-        {head}
-        <div style={{ marginTop: 16 }}>
-          <Empty icon="later" title="Nothing saved yet" text="Albums you save show up here.">
-            <div className="row-12" style={{ alignSelf: 'stretch' }}>
-              <a href="#/feed" className="btn btn-glass grow">Browse the feed</a>
-              <a href="#/search" className="btn btn-primary grow">Add an album</a>
+  const coming = (
+    <section aria-label="Coming up">
+      <h2 className="h-24 sec" style={{ paddingInline: pad }}>Coming up</h2>
+      {days.map((d) => {
+        const id = planned.get(d);
+        const a = id ? album(id) : null;
+        const place = `d:${d}`;
+        const on = over === place;
+        const day = <span className={`day-box${on ? ' on' : d === today ? ' today' : ''}`}><span>{d === today ? 'Today' : weekdayShort(d)}</span><b>{parseKey(d).getDate()}</b></span>;
+        return (
+          <div key={d} className={`day-row${drag?.id === place ? ' src' : ''}${on ? ' over' : ''}`} data-drag-id={place} style={{ paddingInline: pad }}>
+            {a ? (
+              <>
+                <Opens className="day-main" label={`${fmtLong(d)}, ${a.title}`} onPointerDown={press(place)} onClick={() => openAlbum(a.id)}>
+                  {day}<Cover album={a} size={56} slot="later" /><span className="row-text"><span className="ellipsis">{a.title}</span><By a={a} className="sub" /></span>
+                </Opens>
+                {(editing || (mouse && !drag)) && <IconButton icon="x" size={20} label={`Take ${a.title} off ${dayName(d)}`} className={`off${editing ? '' : ' on-hover'}`} onClick={() => removeFromDay(a.id)} />}
+              </>
+            ) : (
+              <>
+                <button type="button" className="flat day-main" aria-label={`${fmtLong(d)}, pick an album`} onClick={() => openSheet({ kind: 'log', date: d })}>
+                  {day}{on ? <span className="drop-here">Drop here</span> : <span className="day-plus"><Icon name="plus" size={22} stroke={2.2} /></span>}
+                </button>
+                {(editing || (mouse && !drag)) && <IconButton icon="x" size={20} label={`Remove ${fmtDay(d)}`} className={`off${editing ? '' : ' on-hover'}`} onClick={() => skip(d)} />}
+              </>
+            )}
+          </div>
+        );
+      })}
+      {!days.length && <p className="no-days" style={{ paddingInline: pad }}>Nothing planned</p>}
+    </section>
+  );
+
+  const waiting = (
+    <section aria-label="No day yet" data-drag-id={NONE} className={`waiting${over === NONE ? ' over' : ''}`}>
+      <div className="sec" style={{ paddingInline: pad }}><h2 className="h-24">No day yet</h2>{undated.length > 1 && !editing && !drag && <button type="button" className="text-btn amber-text" onClick={() => openSheet({ kind: 'shuffle' })}>Pick for me</button>}</div>
+      <div className="covers" style={{ '--n': grid.n, gap: grid.gap, padding: `0 ${pad}px` } as CSSProperties}>
+        {undated.slice(0, count).map((i) => {
+          const a = album(i.albumId);
+          const place = `a:${a.id}`;
+          return (
+            <div key={i.id} data-drag-id={place} className={`later-cell${drag?.id === place ? ' src' : ''}`}>
+              <button type="button" className="flat" aria-label={`${a.title}, ${a.artist}`} title={`${a.title}\n${a.artist}`} onPointerDown={press(place)} onClick={() => !editing && openAlbum(a.id)}><Cover album={a} px={grid.cell} slot="later" /></button>
+              {(editing || (mouse && !drag)) && <button type="button" className={`x-box${editing ? '' : ' on-hover'}`} aria-label={`Remove ${a.title}`} title="Remove" onClick={() => out(a)}><span><Icon name="x" size={18} stroke={2.6} /></span></button>}
             </div>
-          </Empty>
-        </div>
-      </main>
-    );
-  }
-
-  const picksSec = picks.length > 0 && (
-        <section className="section rise" style={{ '--i': 0 } as CSSProperties} aria-label={`Picks from ${friend}`}>
-          <div className="section-head"><span className="caps">Picks from {friend}</span><span className="meta">{picks.length} new</span></div>
-          <div className="list">
-            {picks.map((r) => {
-              const a = album(r.albumId);
-              return (
-                <button key={r.id} type="button" className="row" onClick={() => openSheet({ kind: 'album', albumId: a.id })} style={{ background: 'rgba(125,166,255,0.06)' }}>
-                  <Cover album={a} size={48} />
-                  <span className="grow" style={{ minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-                    <span className="ellipsis" style={{ fontWeight: 600 }}>{a.title}</span>
-                    <span className="meta ellipsis">{r.note ? `“${r.note}”` : a.artist}</span>
-                  </span>
-                  <Icon name="chevronRight" size={16} stroke={2} style={{ color: 'var(--muted)', flex: 'none' }} />
-                </button>
-              );
-            })}
-          </div>
-        </section>
-  );
-
-  const schedSec = (
-      <section className="section rise" style={{ '--i': 1 } as CSSProperties} aria-label="Scheduled">
-        <div className="section-head"><span className="caps">Scheduled</span></div>
-        {scheduled.length > 0 && (
-          <div className="list">
-            {scheduled.map((i) => {
-              const a = album(i.albumId);
-              const d = i.scheduledFor!;
-              const isToday = d === today;
-              return (
-                <div key={i.id} {...dragProps(a.id)}>
-                <Grip />
-                <button type="button" className="row" {...press(a.id)} onClick={() => openSheet({ kind: 'album', albumId: a.id })}>
-                  <span aria-hidden="true" data-day style={{ width: 40, flex: 'none', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                    <span className="label" style={{ color: isToday ? 'var(--amber)' : 'var(--faint)' }}>{isToday ? 'Today' : weekdayShort(d)}</span>
-                    <span style={{ font: 'var(--head)', color: isToday ? 'var(--amber)' : 'var(--text)' }}>{parseKey(d).getDate()}</span>
-                  </span>
-                  <Cover album={a} size={48} />
-                  <span className="grow" style={{ minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-                    <span className="ellipsis" style={{ fontWeight: 600 }}>{a.title}</span>
-                    <span className={`meta ellipsis${i.source === 'rec' ? ' blue' : ''}`}>{i.source === 'rec' ? origin(i) : a.artist}</span>
-                  </span>
-                  <span className="sr-only">{fmtShort(d)}</span>
-                </button>
-                <UnscheduleButton albumId={a.id} />
-                {drag?.over === a.id && <span className="drop-swap" aria-hidden="true"><Icon name="swap" size={18} stroke={2} /></span>}
-                </div>
-              );
-            })}
-          </div>
-        )}
-        {drag ? (
-          <div data-drag-id={NEW_DAY} className={`drop-new${drag.over === NEW_DAY ? ' drop-over' : ''}`}>
-            <Icon name="plus" size={20} stroke={2} />Pick a day
-          </div>
-        ) : !scheduled.length && (
-          <div className="dash-panel" style={{ padding: '16px', textAlign: 'center' }}>
-            <span className="soft">No days planned</span>
-          </div>
-        )}
-      </section>
-  );
-
-  const undatedSec = (
-      <section className="section rise" style={{ '--i': 2 } as CSSProperties} aria-label="No date yet">
-        <div className="section-head"><span className="caps">No date yet</span>{undated.length > 1 && <span className="meta">Newest first</span>}</div>
-        {undated.length > 0 && (
-          <button type="button" className="panel row" onClick={pick} style={{ minHeight: 64, borderRadius: 16 }}>
-            <span className="empty-icon" style={{ width: 40, height: 40, flex: 'none' }}><Icon name="shuffle" size={18} stroke={2} /></span>
-            <span className="grow" style={{ display: 'flex', flexDirection: 'column' }}>
-              <span style={{ fontWeight: 600 }}>Pick for me</span>
-              <span className="meta">From {undated.length} album{undated.length === 1 ? '' : 's'}</span>
-            </span>
-            <Icon name="chevronRight" size={16} stroke={2} style={{ color: 'var(--muted)' }} />
-          </button>
-        )}
-        {undated.length ? (
-          <div className="list">
-            {undated.map((i) => {
-              const a = album(i.albumId);
-              return (
-                <div key={i.id} {...dragProps(a.id)}>
-                <Grip />
-                <button type="button" className="row" {...press(a.id)} onClick={() => openSheet({ kind: 'album', albumId: a.id })}>
-                  <Cover album={a} size={48} />
-                  <span className="grow" style={{ minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-                    <span className="ellipsis" style={{ fontWeight: 600 }}>{a.title}</span>
-                    <span className="meta ellipsis">{a.artist} · <span className={i.source !== 'self' ? 'blue' : undefined}>{origin(i)}</span></span>
-                  </span>
-                </button>
-                <button type="button" className="row-act" aria-label={`Remove ${a.title} from Listen later`} title="Remove from Listen later"
-                  onClick={() => { const undo = undoPoint(); removeFromLater(a.id); toast(`Removed ${a.title}`, undo); }}>
-                  <Icon name="trash" size={18} />
-                </button>
-                {drag?.over === a.id && <span className="drop-swap" aria-hidden="true"><Icon name="swap" size={18} stroke={2} /></span>}
-                </div>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="dash-panel" style={{ padding: '16px', textAlign: 'center' }}>
-            <span className="soft">Everything has a day</span>
-          </div>
-        )}
-      </section>
+          );
+        })}
+        {!undated.length && <button type="button" className="flat add-tile" aria-label="Add an album" onClick={() => (wide ? document.querySelector<HTMLInputElement>('.in-bar input')?.focus() : addAlbums())}><Icon name="plus" size={24} stroke={2.2} /></button>}
+      </div>
+      {end && <div ref={end} />}
+    </section>
   );
 
   return (
-    <main className="page">
-      {head}
-      {bp === 'desktop' ? (
-        <div className="later-desk">
-          <div className="flush stack-24">{picksSec}{schedSec}</div>
-          <div className="flush stack-24">{undatedSec}</div>
-        </div>
-      ) : (
-        <>{picksSec}{schedSec}{undatedSec}</>
-      )}
-    </main>
+    <Page bar={bar} className={wide ? 'later wide' : 'later'}>
+      {picks.length > 0 && <div className={wide && picks.length > 1 ? 'picks two' : 'picks'}>{picks.map((r) => <Pick key={r.id} rec={r} w={wide && picks.length > 1 ? half : w} big={bp !== 'phone'} />)}</div>}
+      {wide ? <div className="later-cols">{coming}{waiting}</div> : <>{coming}{waiting}</>}
+      {drag && <div className={`any-day${over === ANY ? ' over' : ''}`} data-drag-id={ANY} data-drag-dock=""><Icon name="plus" size={26} stroke={2.4} />Pick a day</div>}
+    </Page>
+  );
+}
+
+/** Something your friend picked for you, in its colour. */
+function Pick({ rec, w, big }: { rec: Rec; w: number; big: boolean }) {
+  const { state } = useData();
+  const a = album(rec.albumId);
+  const cover = big ? 124 : 104;
+  const friend = userName(friendOf(state.me));
+  const ago = daysBetween(rec.createdAt.slice(0, 10), todayKey());
+  const pass = () => {
+    const undo = undoPoint();
+    passRec(a.id);
+    toast(`Passed on ${shortTitle(a.title)}`, undo);
+  };
+  return (
+    <article className="pick-block tone" style={colour(a)} aria-label={`${friend} picked ${a.title}`}>
+      <Opens className="pick-open" label={a.title} onClick={() => openAlbum(a.id)}>
+        <Cover album={a} size={cover} slot="pick" />
+        <span className="pick-text">
+          <span className="who ellipsis"><b>{friend}</b> {ago > 300 ? '' : relDay(rec.createdAt.slice(0, 10), todayKey())}</span>
+          <Title text={a.title} w={w - cover - 62} h={big ? 50 : 26} max={22} min={16} one={16} lh={1.1} track={-0.02} />
+          {rec.note ? <span className="pick-note">{rec.note}</span> : <By a={a} className="soft" />}
+        </span>
+      </Opens>
+      <IconButton icon="x" size={20} label={`Pass on ${a.title}`} onClick={pass} />
+    </article>
   );
 }

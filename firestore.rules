@@ -1,0 +1,93 @@
+rules_version = '2';
+
+// Only the two of you can read or write anything. Each of you writes your own logs,
+// comments, picks and Listen later; the other can only like a log or answer a pick.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // SHA-256 of each member's lowercase email. Written by `npm run rules` from
+    // ROTATION_MEMBERS in .env.local, plus the local emulator's two test accounts.
+    function memberHashes() {
+      return [
+        // members:start
+        '3ea6ffe06acf053fd8b2f4bf0802b44b31a0a97ffe425bb26d8da9b9163ccb36',
+        '47bcb2a16eb177a152db58d190692ea7b96bf7e762e3e0823b76e017fa4013fc',
+        '6a852f76b2579c42e171ef94c25ede38cb2ed1404d83e0cd7518078ae7a48236',
+        '3deed369990c128164fca52b2502bbf2f4555872878ad23d5dd98c674d42452a'
+        // members:end
+      ];
+    }
+
+    function member() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && hashing.sha256(request.auth.token.email.lower()).toHexString().lower() in memberHashes();
+    }
+    function me() { return request.auth.uid; }
+    function data() { return request.resource.data; }
+    function onlyChanged(keys) { return data().diff(resource.data).affectedKeys().hasOnly(keys); }
+    function day(v) { return v is string && v.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'); }
+    function text(v, max) { return v is string && v.size() <= max; }
+
+    match /users/{uid} {
+      allow read: if member();
+      allow create, update: if member() && uid == me() && (!('name' in data()) || text(data().name, 40));
+    }
+
+    // Your devices' push addresses: only you (and the server, which sends the pushes) can see them.
+    match /users/{uid}/devices/{id} {
+      allow read, delete: if member() && uid == me();
+      allow create, update: if member() && uid == me() && text(data().endpoint, 1000) && data().endpoint.matches('^https://.*');
+    }
+
+    // Says the app is open in front of you, so the server doesn't push what you can already see.
+    match /users/{uid}/open/{id} {
+      allow read, delete: if member() && uid == me();
+      allow create, update: if member() && uid == me() && data().keys().hasOnly(['at']) && data().at == request.time;
+    }
+
+    match /albums/{id} {
+      allow read: if member();
+      allow create, update: if member() && text(data().title, 300) && text(data().artist, 300);
+    }
+
+    function validLog() {
+      return day(data().date) && text(data().albumId, 40)
+        && data().rating is number && data().rating >= 0 && data().rating <= 5
+        && text(data().review, 5000) && text(data().favTrack, 300)
+        && data().relisten is bool && data().likes is list;
+    }
+    match /logs/{id} {
+      allow read: if member();
+      allow create: if member() && data().userId == me() && validLog();
+      allow update: if member() && (
+        (resource.data.userId == me() && data().userId == me() && validLog())
+        || (resource.data.userId != me() && onlyChanged(['likes']) && data().likes is list));
+      allow delete: if member() && resource.data.userId == me();
+    }
+
+    match /comments/{id} {
+      allow read: if member();
+      allow create: if member() && data().userId == me() && text(data().text, 2000);
+      allow update: if member() && resource.data.userId == me() && data().userId == me() && text(data().text, 2000);
+      allow delete: if member() && resource.data.userId == me();
+    }
+
+    match /recs/{id} {
+      allow read: if member();
+      // The recipient is whichever of you didn't send it, so a pick can go out before the other's first sign-in.
+      allow create: if member() && data().from == me() && data().to != me() && text(data().note, 500);
+      allow update: if member() && (
+        (resource.data.from == me() && data().from == me())
+        || (resource.data.from != me() && onlyChanged(['status']) && data().status in ['pending', 'saved', 'logged', 'passed']));
+      allow delete: if member() && resource.data.from == me();
+    }
+
+    match /later/{id} {
+      allow read: if member();
+      allow create: if member() && data().userId == me();
+      allow update: if member() && resource.data.userId == me() && data().userId == me();
+      allow delete: if member() && resource.data.userId == me();
+    }
+  }
+}

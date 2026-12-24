@@ -1,68 +1,47 @@
-import { openSheet, unreadCount, useStore, userName } from '../data/store';
+import { openInbox, openSheet, unreadCount, useData, userName } from '../data/store';
 import { useRoute } from '../router';
 import { Icon } from './Icon';
-import { Avatar, onTabClick, TABS } from './ui';
+import { Avatar, BellButton, fills, onTabClick, TABS, useTab } from './ui';
 
-const MARK = `${import.meta.env.BASE_URL}icon.svg`;
-
-/** Desktop sidebar (full) or tablet rail (compact). Phones use the tab bar instead. */
+/** Beside the page on computers (with words) and tablets (narrow). Phones use the tab bar instead. */
 export function SideNav({ compact }: { compact: boolean }) {
   const { path } = useRoute();
-  const { state } = useStore();
-  const me = state.me;
-  const n = unreadCount(state, me);
+  const { state, ready } = useData();
+  const tab = useTab();
+  const n = ready ? unreadCount(state, state.me) : 0;
   const openLog = () => openSheet({ kind: 'log' });
-  const openInbox = () => openSheet({ kind: 'notifications', since: state.lastSeen[me] });
-  const inboxLabel = n ? `Notifications, ${n} new` : 'Notifications';
+  const tabs = TABS.map((t) => {
+    const on = tab.is(t.path);
+    return (
+      <a key={t.path} href={`#${tab.to(t.path)}`} className={compact ? 'rail-item' : 'side-item'} aria-current={on ? 'page' : undefined} onClick={(e) => onTabClick(e, on && path === tab.to(t.path))}>
+        <Icon name={t.icon} size={compact ? 25 : 23} filled={fills(t.icon, on)} stroke={on && t.icon === 'library' ? 0.7 : 2} />{t.label}
+      </a>
+    );
+  });
 
   if (compact) {
     return (
       <nav className="rail" aria-label="Main">
-        <img className="mark" src={MARK} alt="Rotation" width={32} height={32} />
-        <button type="button" className="rail-log" aria-label="Log an album" title="Log an album (L)" onClick={openLog}>
-          <Icon name="plus" size={26} stroke={2.2} />
-        </button>
-        {TABS.map((t) => {
-          const on = path === t.path;
-          return (
-            <a key={t.path} href={`#${t.path}`} className="rail-item" aria-current={on ? 'page' : undefined} onClick={(e) => onTabClick(e, on)}>
-              <span className="ind"><Icon name={t.icon} size={22} filled={on && t.icon === 'later'} /></span>
-              {t.short}
-            </a>
-          );
-        })}
+        <button type="button" className="rail-log" aria-label="Log an album" title="Log an album (L)" onClick={openLog}><Icon name="plus" size={27} stroke={2.5} /></button>
+        {tabs}
         <span className="grow" />
-        <button type="button" className="rail-item" aria-label={inboxLabel} title="Notifications" onClick={openInbox}>
-          <span className="ind"><Icon name="bell" size={22} />{n > 0 && <span className="badge" aria-hidden="true">{n}</span>}</span>
-        </button>
-        <a href="#/settings" className="rail-me" aria-label="Settings" aria-current={path === '/settings' ? 'page' : undefined}>
-          <Avatar user={me} me={me} size={32} />
-        </a>
+        <BellButton />
+        <a href="#/settings" className="ib" aria-label="Settings" aria-current={path === '/settings' ? 'page' : undefined}><Avatar /></a>
       </nav>
     );
   }
 
   return (
-    <nav className="sidebar" aria-label="Main">
-      <div className="brand"><img src={MARK} alt="" width={32} height={32} />Rotation</div>
-      <button type="button" className="btn btn-primary side-log" onClick={openLog}>
-        <Icon name="plus" size={20} stroke={2.2} />Log an album<kbd aria-hidden="true">L</kbd>
+    <nav className="side" aria-label="Main">
+      <a href="#/today" className="brand">Rotation</a>
+      {tabs}
+      <button type="button" className="btn side-log" title="Log an album (L)" onClick={openLog}><Icon name="plus" size={20} stroke={2.6} />Log an album</button>
+      <span className="grow" />
+      <button type="button" className="side-item" aria-label={n ? `Notifications, ${n} new` : 'Notifications'} onClick={openInbox}>
+        <Icon name="bell" size={23} />Notifications{n > 0 && <i className="new" aria-hidden="true" />}
       </button>
-      {TABS.map((t) => {
-        const on = path === t.path;
-        return (
-          <a key={t.path} href={`#${t.path}`} className="side-item" aria-current={on ? 'page' : undefined} onClick={(e) => onTabClick(e, on)}>
-            <Icon name={t.icon} size={22} filled={on && t.icon === 'later'} />{t.label}
-          </a>
-        );
-      })}
-      <button type="button" className="side-item" aria-label={inboxLabel} onClick={openInbox}>
-        <Icon name="bell" size={22} />Notifications{n > 0 && <span className="count" aria-hidden="true">{n}</span>}
-      </button>
-      <a href="#/settings" className="side-me" aria-current={path === '/settings' ? 'page' : undefined}>
-        <Avatar user={me} me={me} size={32} />
-        <span className="grow ellipsis" style={{ fontWeight: 600 }}>{userName(me)}</span>
-        <Icon name="gear" size={20} />
+      <a href="#/settings" className="side-item" aria-current={path === '/settings' ? 'page' : undefined}>
+        <Avatar size={26} /><span className="ellipsis">{userName(state.me)}</span>
       </a>
     </nav>
   );

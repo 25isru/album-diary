@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
+import { coverReady, markCover, moveCover, opens, returns, unmarkCover } from './vt';
 
 // Hash routes (#/feed, #/log?album=x) work on any static host, including Firebase Hosting.
 // Each history entry gets an index, so we can tell back from forward, animate in the
@@ -10,7 +11,9 @@ export interface Route {
   params: URLSearchParams;
 }
 
-export const TAB_PATHS = ['/today', '/feed', '/later', '/stats'];
+export const TAB_PATHS = ['/today', '/feed', '/library', '/stats', '/later'];
+/** Tabs with more than one screen: the library is your albums and your stats. */
+export const TAB_GROUPS: Record<string, string[]> = { '/library': ['/library', '/stats'] };
 
 function read(): Route {
   const raw = window.location.hash.replace(/^#/, '') || '/today';
@@ -18,13 +21,27 @@ function read(): Route {
   return { path: path || '/today', params: new URLSearchParams(query) };
 }
 
-type Dir = 'forward' | 'back' | 'tab-left' | 'tab-right' | 'none';
+type Dir = 'forward' | 'back' | 'none';
 
 let current = read();
 const listeners = new Set<() => void>();
 const entryScroll = new Map<number, number>();
 const tabScroll = new Map<string, number>();
 let replacing = false;
+/** Back while a popup is open closes that instead, like in any app. Says whether there was one (see Sheet.tsx). */
+let closePopup: () => boolean = () => false;
+export const backCloses = (close: () => boolean) => { closePopup = close; };
+let returning = false;
+// Swiping back from the edge on an iPhone already slides the page, so ours mustn't play on top of it.
+let edgeTouch = -Infinity;
+let swiped = false;
+window.addEventListener('touchstart', (e) => {
+  const x = e.touches[0]?.clientX ?? 100;
+  if (x < 24 || x > window.innerWidth - 24) edgeTouch = performance.now();
+}, { passive: true });
+window.addEventListener('popstate', (e) => {
+  swiped = (e as PopStateEvent & { hasUAVisualTransition?: boolean }).hasUAVisualTransition === true || performance.now() - edgeTouch < 1500;
+});
 
 history.scrollRestoration = 'manual';
 const idxOf = () => (history.state && typeof history.state.idx === 'number' ? (history.state.idx as number) : null);
@@ -40,6 +57,16 @@ window.addEventListener('scroll', () => {
 window.addEventListener('hashchange', () => {
   const next = read();
   let nextIdx = idxOf();
+  if (returning) {
+    // Back where it was, after a Back that closed a popup.
+    returning = swiped = false;
+    return;
+  }
+  if (!replacing && nextIdx !== null && nextIdx < idx && closePopup()) {
+    returning = true;
+    window.history.go(idx - nextIdx);
+    return;
+  }
   let dir: Dir;
   let y = 0;
   if (replacing) {
@@ -51,14 +78,18 @@ window.addEventListener('hashchange', () => {
     nextIdx = ++maxIdx;
     history.replaceState({ ...(history.state ?? {}), idx: nextIdx }, '');
     dir = 'forward';
+    opens(nextIdx);
     if (TAB_PATHS.includes(next.path) && TAB_PATHS.includes(current.path)) y = tabScroll.get(next.path) ?? 0;
   } else {
     dir = nextIdx < idx ? 'back' : 'forward';
+    returns(Math.max(nextIdx, idx));
     y = entryScroll.get(nextIdx) ?? 0;
   }
-  const from = TAB_PATHS.indexOf(current.path);
-  const to = TAB_PATHS.indexOf(next.path);
-  if (from >= 0 && to >= 0) dir = to > from ? 'tab-right' : to < from ? 'tab-left' : 'none';
+  // Tabs switch on the spot, like tabs in any app. Only opening and closing a page slides.
+  if (TAB_PATHS.includes(current.path) && TAB_PATHS.includes(next.path)) dir = 'none';
+
+  if (swiped) dir = 'none';
+  swiped = false;
 
   const apply = () => {
     current = next;
@@ -69,7 +100,7 @@ window.addEventListener('hashchange', () => {
   animate(dir, apply);
 });
 
-type VTDocument = Document & { startViewTransition?: (cb: () => void) => { ready: Promise<void>; finished: Promise<void> } };
+type VTDocument = Document & { startViewTransition?: (cb: () => void | Promise<void>) => { ready: Promise<void>; finished: Promise<void>; skipTransition: () => void } };
 
 function animate(dir: Dir, apply: () => void) {
   const doc = document as VTDocument;
@@ -80,13 +111,54 @@ function animate(dir: Dir, apply: () => void) {
   }
   const root = document.documentElement;
   root.dataset.nav = dir;
-  const t = doc.startViewTransition(apply);
+  moving = true;
+  const from = markCover(dir === 'back');
+  let to: DOMRect | null = null;
+  const t = doc.startViewTransition(() => {
+    apply();
+    to = markCover(dir === 'forward');
+    if (from && to) root.dataset.morph = '';
+    else unmarkCover();
+    // The old page stays on screen until this is done.
+    if (dir === 'forward') return coverReady();
+  });
   // The browser skips the animation (but still applies the change) if, say, the window resizes mid-way.
-  t.ready.catch(() => {});
+  t.ready.then(() => from && to && moveCover(from, to)).catch(() => {});
+  const mine = ++moves;
+  settleNow = () => t.skipTransition();
   t.finished.catch(() => {}).finally(() => {
-    if (root.dataset.nav === dir) delete root.dataset.nav;
+    if (mine !== moves) return; // another one has started
+    delete root.dataset.nav;
+    delete root.dataset.morph;
+    delete root.dataset.cut;
+    unmarkCover();
+    moving = false;
+    stills.forEach((f) => f());
   });
 }
+
+let moving = false;
+let moves = 0;
+let settleNow = () => {};
+// While a page moves, the browser lets nothing on it be pressed. That's fine for the page itself (a double click shouldn't
+// press something on the next one), but Undo and the menu shouldn't have to wait, so clicks on those are passed on.
+window.addEventListener('click', (e) => {
+  if (!moving || e.target !== document.documentElement) return;
+  const on = [...document.querySelectorAll<HTMLElement>('.toast button, nav a, nav button')].find((el) => {
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+  });
+  if (!on) return;
+  settleNow();
+  on.click();
+});
+const stills = new Set<() => void>();
+const watchStill = (f: () => void) => {
+  stills.add(f);
+  return () => stills.delete(f);
+};
+/** False while a page opens or closes: anything heavy that can wait half a second should. */
+export const useStill = () => useSyncExternalStore(watchStill, () => !moving);
 
 export function useRoute(): Route {
   return useSyncExternalStore(
@@ -112,5 +184,5 @@ export function replace(to: string) {
 
 export function back(fallback = '/today') {
   if (idx > 0) window.history.back();
-  else go(fallback);
+  else replace(fallback);
 }

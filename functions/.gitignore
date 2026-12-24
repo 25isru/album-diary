@@ -1,0 +1,4 @@
+node_modules
+lib
+# Secrets for the local emulator. The deployed functions read them from Secret Manager.
+.secret.local

@@ -1,69 +1,125 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { album } from '../data/catalog';
-import { fmtShort } from '../data/dates';
-import { useBreakpoint } from '../data/media';
-import { closeSheet, deleteLog, logOn, missedDays, saveLog, todayKey, toast, undoPoint, useStore, type Sheet as SheetSpec } from '../data/store';
+import { flushSync } from 'react-dom';
+import { album, shortTitle } from '../data/albums';
+import { fmtDay, fmtShort } from '../data/dates';
+import { genresOf } from '../data/genres';
+import { useSize } from '../data/media';
+import { pushStatus } from '../data/push';
+import { toneVars } from '../data/tone';
+import { demo } from '../data/demo';
+import {
+  closeSheet, deleteLog, friendJoined, laterItem, logOn, logsOf, missedDays, openSheet, saveLog, schedule, scheduledOn, todayKey, toast, undoPoint, useData, type Sheet as SheetSpec
+} from '../data/store';
 import { back } from '../router';
-import { AlbumPicker } from '../components/AlbumPicker';
+import { AlbumResults, Field, SavedAlbums, useAlbumSearch } from '../components/AlbumPicker';
+import { openAlbum } from '../components/Log';
 import { Cover } from '../components/Cover';
-import { DayGrid } from '../components/DayGrid';
+import { DayPicker } from '../components/Month';
 import { Icon } from '../components/Icon';
-import { TrackField } from '../components/Tracks';
-import { Sheet, StarInput } from '../components/ui';
+import { Title } from '../components/Title';
+import { TrackPicker } from '../components/Tracks';
+import { CTRL_ENTER, Menu, OnTop, Sheet, useCtrlEnter } from '../components/Sheet';
+import { IconButton, StarInput } from '../components/ui';
+import { AskSheet } from './AskSheet';
 
 type Spec = Extract<SheetSpec, { kind: 'log' }>;
+type Layer = 'day' | 'track' | 'discard' | 'delete' | null;
 
 /**
- * Logging, in two steps: choose an album, then rate it.
- * Phones and tablets show one step at a time; desktop shows both side by side.
- * Opening it with an album (from Today, a popup or a calendar day) starts on step two.
+ * Logging: find an album, then rate it. Any day works. A past day needs a rating. Today and later days can be rated now,
+ * or just get the album and be rated when the day comes. A rating can be cleared: on today or a later day that leaves the
+ * album planned there, even for a saved log. One album a day: days holding another album are taken.
  */
 export function LogSheet({ spec }: { spec: Spec }) {
-  const { state } = useStore();
+  const { state } = useData();
   const me = state.me;
   const today = todayKey();
-  const two = useBreakpoint() === 'desktop';
+  const { bp, w, h } = useSize();
+  const phone = bp === 'phone';
   const editing = spec.editId ? state.logs.find((l) => l.id === spec.editId && l.userId === me) : undefined;
 
   const [albumId, setAlbumId] = useState<string | null>(editing?.albumId ?? spec.albumId ?? null);
-  const [step, setStep] = useState<'choose' | 'rate'>(albumId ? 'rate' : 'choose');
-  const [dir, setDir] = useState<'fwd' | 'back' | null>(null);
+  const typed = useRef('');
 
-  // Day choices are worked out once, when the popup opens.
-  const [days] = useState(() => {
-    const loggedToday = !!logOn(state, me, today);
-    const lastMissed = missedDays(state, me, today)[0] ?? null;
-    const preset = spec.date && !logOn(state, me, spec.date) ? spec.date : null;
-    return { loggedToday, lastMissed, initial: editing?.date ?? preset ?? (!loggedToday ? today : lastMissed) };
-  });
-  const [day, setDay] = useState<string | null>(days.initial);
-  const [cal, setCal] = useState(false);
-  const [rating, setRating] = useState(editing?.rating ?? 0);
-  const [review, setReview] = useState(editing?.review ?? '');
-  const [fav, setFav] = useState(editing?.favTrack ?? '');
+  // The latest day with nothing on it, worked out once, when the popup opens.
+  const [lastMissed] = useState(() => missedDays(state, me, today)[0] ?? null);
+  /** The day an album is planned for, if any. */
+  const ownDay = (id: string | null) => (id ? laterItem(state, me, id)?.scheduledFor ?? null : null);
+  /** Is something else on this day? */
+  const taken = (key: string, id: string | null): boolean => {
+    if (editing && key === editing.date) return false;
+    const planned = scheduledOn(state, me, key);
+    return !!logOn(state, me, key) || (!!planned && planned.albumId !== id);
+  };
+  /** The day to start on: the one asked for, the album's own day if it has come, today, the album's later day, the latest missed day. */
+  const defaultDay = (id: string | null): string | null => {
+    const own = ownDay(id);
+    return [spec.date, own && own <= today ? own : null, today, own, lastMissed].find((k): k is string => !!k && !taken(k, id)) ?? null;
+  };
+  const [day, setDay] = useState<string | null>(() => editing?.date ?? defaultDay(albumId));
   const heardBefore = (id: string | null) => !!id && state.logs.some((l) => l.userId === me && l.albumId === id && l.id !== editing?.id);
-  const [relisten, setRelisten] = useState(editing?.relisten ?? heardBefore(albumId));
+  const start = useRef({ rating: editing?.rating ?? 0, review: editing?.review ?? '', fav: editing?.favTrack ?? '', relisten: editing?.relisten ?? heardBefore(albumId), day: editing?.date });
+  const [rating, setRating] = useState(spec.rating ?? start.current.rating);
+  const [review, setReview] = useState(start.current.review);
+  const [fav, setFav] = useState(start.current.fav);
+  const [relisten, setRelisten] = useState(start.current.relisten);
+  const [layer, setLayer] = useState<Layer>(null);
+  const [menu, setMenu] = useState({ x: 0, y: 0 });
+  const [writing, setWriting] = useState(false);
+  const area = useRef<HTMLTextAreaElement>(null);
 
   const a = albumId ? album(albumId) : null;
+  // Asked for as soon as an album is chosen, so its genres are there by the time it's logged.
+  useEffect(() => { if (albumId) genresOf(album(albumId)); }, [albumId]);
 
   const choose = (id: string) => {
     setAlbumId(id);
-    setRelisten(heardBefore(id));
-    setDir('fwd');
-    setStep('rate');
-  };
-  const backToChoose = () => {
-    setDir('back');
-    setStep('choose');
+    if (!day || taken(day, id)) setDay(defaultDay(id));
+    start.current.relisten = heardBefore(id);
+    setRelisten(start.current.relisten);
   };
 
-  const canSave = !!a && !!day && rating > 0;
+  const s0 = start.current;
+  const changed = editing
+    ? rating !== s0.rating || review !== s0.review || fav !== s0.fav || relisten !== s0.relisten || day !== s0.day
+    : rating > 0 || !!review.trim() || !!fav;
+  /** Leaves what you were writing, unless you say to keep it. */
+  const leave = (to: () => void) => {
+    if (!changed) return to();
+    setLayer('discard');
+    return false;
+  };
+  const toFind = () => {
+    setAlbumId(null);
+    setRating(0);
+    setReview('');
+    setFav('');
+    setLayer(null);
+  };
+  /** Back to the search if that's where the album came from. */
+  const canGoBack = !editing && !spec.albumId;
+  const close = () => leave(canGoBack && phone ? toFind : closeSheet);
+
+  /** A review or favourite track needs a rating to go with it. */
+  const notesOnly = !rating && (!!review.trim() || !!fav);
+  const plan = !!day && day >= today && !rating && !notesOnly && ownDay(albumId) !== day;
+  const canSave = !!a && !!day && (rating > 0 || plan);
   const save = () => {
-    if (!a || !day || !rating) return;
+    if (!a || !day || !canSave) return;
     const undo = undoPoint();
-    saveLog({ albumId: a.id, date: day, rating, review: review.trim(), favTrack: fav.trim(), relisten }, editing?.id);
+    if (!rating) {
+      // Not rated: the album goes on its day, and is rated when the day comes.
+      if (editing) deleteLog(editing.id);
+      schedule(a.id, day);
+      closeSheet();
+      toast(`Saved for ${day === today ? 'today' : fmtDay(day)}`, undo);
+      return;
+    }
+    const first = !logsOf(state, me).length;
+    saveLog({ albumId: a.id, date: day, rating, review: review.trim(), favTrack: fav, relisten }, editing?.id);
     closeSheet();
-    toast(editing ? 'Saved' : day === today ? `Logged ${a.title}` : `Logged for ${fmtShort(day)}`, undo);
+    toast(editing ? 'Saved' : day === today ? `Logged ${shortTitle(a.title)}` : `Logged for ${fmtDay(day)}`, undo);
+    if (first && !editing && friendJoined() && !demo) void pushStatus().then((p) => p === 'off' && window.setTimeout(() => openSheet({ kind: 'know' }), 900));
   };
   const remove = () => {
     if (!editing) return;
@@ -74,155 +130,142 @@ export function LogSheet({ spec }: { spec: Spec }) {
     if (onPost) back('/feed');
     toast('Log deleted', undo);
   };
-  const saveRef = useRef(save);
-  saveRef.current = save;
-  useEffect(() => {
-    // Ctrl/Cmd + Enter saves from anywhere in the form.
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-        e.preventDefault();
-        saveRef.current();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  useCtrlEnter(() => !layer && save());
 
-  const saveText = !a ? 'Choose an album' : !day ? 'Pick a day' : !rating ? 'Rate it to save' : editing ? 'Save changes' : day === today ? 'Save' : `Save for ${fmtShort(day)}`;
-  const otherDay = day && day !== today && day !== days.lastMissed ? day : null;
-  const title = editing ? 'Edit log' : 'Log an album';
+  const dayText = !day ? 'Which day?' : day === today ? 'Today' : fmtShort(day);
+  const dayShort = day ? fmtDay(day) : '';
+  const saveText = editing ? 'Save'
+    : !day ? 'Pick a day'
+    : plan ? `Save for ${day === today ? 'today' : dayShort}`
+    : day === today ? 'Log it' : `Log for ${dayShort}`;
 
-  const picker = (
+  // --- finding the album
+
+  const find = !a && <Finder typed={typed} focus={!!spec.search} onPick={choose} big={!phone} />;
+  if (find) return <Sheet label="Log an album" size="full" className="finder">{find}</Sheet>;
+  if (!a) return null;
+
+  // --- what goes on top of it
+
+  const openDay = (e: { currentTarget: HTMLElement }) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    setMenu({ x: phone || bp === 'desktop' ? r.left : r.right - 378, y: r.bottom + 6 });
+    setLayer('day');
+  };
+  const openTrack = (e: { currentTarget: HTMLElement }) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    setMenu({ x: bp === 'desktop' ? r.left : r.left + 40, y: r.top - 6 });
+    setLayer('track');
+  };
+  const none = () => setLayer(null);
+  const popup = (what: 'day' | 'track', title: string, body: ReactNode, size: 'normal' | 'tall', width: number) => layer === what && (
+    phone ? <Sheet key={what} label={title} title={title} size={size} onClose={none}><div className="sheet-scroll">{body}</div></Sheet>
+      : <Menu key={what} label={title} x={menu.x} y={menu.y} up={what === 'track'} width={width} onClose={none}>{body}</Menu>
+  );
+  const layers = (
     <>
-      <h2 className="h" style={{ paddingRight: two ? 0 : 52 }}>{title}</h2>
-      <div className="stack-0" style={{ marginTop: 16 }}>
-        <AlbumPicker onPick={(x) => choose(x.id)} autoFocus={!!spec.search} selectedId={two ? albumId : null} />
-      </div>
+      <OnTop>{popup('day', 'Which day?', <DayPicker mode="any" albumId={a.id} allow={editing?.date ?? ownDay(a.id) ?? undefined} selected={day ?? undefined} onPick={(k) => { setDay(k); none(); }} />, 'normal', 378) || null}</OnTop>
+      <OnTop>{popup('track', 'Favourite track', <TrackPicker album={a} value={fav} onPick={(v) => { setFav(v); none(); }} />, 'tall', 392) || null}</OnTop>
+      <OnTop>{layer === 'discard' ? <AskSheet key="x" title={editing ? 'Discard your changes?' : 'Discard this log?'} yes="Discard" no="Keep it" danger onNo={none} onYes={canGoBack && phone ? toFind : closeSheet} />
+        : layer === 'delete' ? <AskSheet key="d" title="Delete this log?" yes="Delete" no="Keep it" danger onNo={none} onYes={remove} /> : null}</OnTop>
     </>
   );
 
-  const fields = a && (
+  // --- the log itself, in the album's colour
+
+  const small = phone && h < 720;
+  const W = phone ? w : bp === 'desktop' ? 400 : 468;
+  const stars = Math.min(small ? 62 : 66, Math.floor((W - 26) / 5));
+  const dayBox = <button type="button" className="ink-box day-box" aria-label={`${dayText}, change the day`} onClick={openDay}>{dayText}<Icon name="down" size={16} stroke={2.6} /></button>;
+  const xBox = <IconButton icon="x" className="ink-box" size={24} stroke={2.3} label="Close" onClick={() => void close()} />;
+  const heads = (
     <>
-      <div className="row-12" style={{ paddingRight: 52 }}>
-        {!two && !editing && (
-          <button type="button" className="icon-btn quiet" aria-label="Choose a different album" onClick={backToChoose}>
-            <Icon name="chevronLeft" size={20} stroke={2} />
-          </button>
-        )}
-        <Cover album={a} size={two ? 88 : 56} glow={two} />
-        <span className="grow" style={{ minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-          <span className={two ? 'h ellipsis' : 'ellipsis'} style={two ? undefined : { fontWeight: 700, fontSize: 17, lineHeight: '24px' }}>{a.title}</span>
-          <span className="meta ellipsis">{a.artist} · {a.year}</span>
+      <Title text={a.title} as="h1" w={W - (phone ? 32 : 40)} h={phone ? (small ? 32 : 36) : 92} max={phone ? (small ? 30 : 34) : 44} min={phone ? 17 : 24} />
+      <div className="log-by">{[a.artist, a.year].filter(Boolean).join(', ')}</div>
+    </>
+  );
+  const rows = (
+    <div className="log-rows">
+      <button type="button" className="log-row" onClick={openTrack}><Icon name="note" size={21} />Favourite track<span className="value ellipsis">{fav || 'None'}</span></button>
+      <div className="log-row"><Icon name="again" size={21} />Listened before
+        <span className="yesno" role="group" aria-label="Listened before">
+          <button type="button" aria-pressed={!relisten} onClick={() => setRelisten(false)}><span>No</span></button>
+          <button type="button" aria-pressed={relisten} onClick={() => setRelisten(true)}><span>Yes</span></button>
         </span>
       </div>
-
-      {editing ? (
-        <div className="row-8"><span className="caps">For</span><span>{fmtShort(editing.date)}</span></div>
-      ) : (
-        <div className="stack-8">
-          <span className="caps" id="log-day">Day</span>
-          <div role="radiogroup" aria-labelledby="log-day" className="day-chips">
-            <button type="button" role="radio" className="choice" aria-checked={day === today && !cal} disabled={days.loggedToday} onClick={() => { setDay(today); setCal(false); }}>
-              <span style={{ fontWeight: 600 }}>Today</span>
-              <span className="label">{days.loggedToday ? 'Logged' : fmtShort(today)}</span>
-            </button>
-            <button type="button" role="radio" className="choice missed" aria-checked={!!days.lastMissed && day === days.lastMissed && !cal} disabled={!days.lastMissed}
-              onClick={() => { if (days.lastMissed) setDay(days.lastMissed); setCal(false); }}>
-              <span style={{ fontWeight: 600 }}>Missed day</span>
-              <span className="label">{days.lastMissed ? fmtShort(days.lastMissed) : 'None'}</span>
-            </button>
-            <button type="button" role="radio" className="choice" aria-checked={!!otherDay || cal} aria-expanded={cal} onClick={() => setCal(!cal)}>
-              <span style={{ fontWeight: 600 }}>Pick a date</span>
-              <span className="label">{otherDay ? fmtShort(otherDay) : 'Calendar'}</span>
-            </button>
-          </div>
-          {cal && (
-            <div className="panel day-pop">
-              <DayGrid mode="past" selected={day ?? undefined} onPick={(k) => { setDay(k); setCal(false); }} />
-            </div>
-          )}
-        </div>
-      )}
-
-      <div className="stack-8">
-        <div className="section-head">
-          <span className="caps">Rating</span>
-          <span className="label" style={{ color: rating ? 'var(--amber)' : 'var(--faint)', fontVariantNumeric: 'tabular-nums' }}>{rating ? `${rating.toFixed(1)} / 5` : 'Not rated'}</span>
-        </div>
-        <StarInput value={rating} onChange={setRating} />
-      </div>
-
-      <div className="stack-8">
-        <label htmlFor="log-review" className="caps">Review</label>
-        <textarea id="log-review" className="field" rows={3} value={review} onChange={(e) => setReview(e.target.value)} placeholder="What stuck with you?" maxLength={600} />
-      </div>
-
-      <div className="log-pair">
-        <div className="stack-8 grow">
-          <label htmlFor="log-fav" className="caps">Favourite track</label>
-          <TrackField id="log-fav" album={a} value={fav} onChange={setFav} />
-        </div>
-        <div className="seg" role="radiogroup" aria-label="Listen">
-          <button type="button" role="radio" aria-checked={!relisten} aria-pressed={!relisten} onClick={() => setRelisten(false)}>First listen</button>
-          <button type="button" role="radio" aria-checked={relisten} aria-pressed={relisten} onClick={() => setRelisten(true)}>Relisten</button>
-        </div>
-      </div>
-
-    </>
-  );
-
-  const del = editing && (
-    <button type="button" className={`ghost danger${two ? '' : ' btn-block'}`} onClick={remove}>
-      <Icon name="trash" size={18} />Delete log
-    </button>
-  );
-
-  // Desktop: the buttons stay pinned to the bottom while the form scrolls.
-  const pinned = (body: ReactNode) => (
-    <div className="log-right">
-      <div className="log-right-scroll"><div className="log-form">{body}</div></div>
-      <div className="log-foot">
-        {del}
-        <span className="grow" />
-        <button type="button" className="ghost" onClick={closeSheet}>Cancel</button>
-        <button type="button" className="btn btn-primary" style={{ minWidth: 140 }} disabled={!canSave} onClick={save}>{saveText}</button>
-      </div>
+      {editing && <button type="button" className="log-row" onClick={() => setLayer('delete')}><Icon name="trash" size={21} />Delete log</button>}
     </div>
   );
+  const bar = <button type="button" className="mainbar" title={CTRL_ENTER} disabled={!canSave} onClick={save}>{saveText}</button>;
 
-  if (two) {
-    return editing ? (
-      <Sheet label={title} bare>{pinned(fields)}</Sheet>
-    ) : (
-      <Sheet label={title} size="wide" bare>
-        <div className="log-two">
-          <div className="log-pane log-left">{picker}</div>
-          {fields ? pinned(fields) : (
-            <div className="log-pane log-right-empty">
-              <div className="empty log-none">
-                <span className="empty-icon"><Icon name="disc" size={26} stroke={1.6} /></span>
-                <p className="soft">Choose an album</p>
-              </div>
-            </div>
-          )}
+  if (phone) {
+    // Writing has the page to itself: the field is at the top, where the keyboard can't reach it.
+    const write = () => {
+      flushSync(() => setWriting(true));
+      const el = area.current;
+      el?.focus({ preventScroll: true });
+      el?.setSelectionRange(el.value.length, el.value.length);
+    };
+    return (
+      <Sheet label={`Log ${a.title}`} size="full" className="tone log-page" style={toneVars(a.cover.bg)} onClose={() => (writing ? (setWriting(false), false) : close())} onBack={writing ? () => setWriting(false) : canGoBack ? () => void close() : undefined}>
+        <div className="log-step log-fill" inert={writing || undefined}>
+          <div className="log-cover"><Cover album={a} px={w} />{xBox}{dayBox}</div>
+          <div className="log-main">
+            {heads}
+            <StarInput value={rating} onChange={setRating} size={stars} className="spread" />
+            <button type="button" className="log-text" onClick={write} aria-label={review ? 'Change what you wrote' : undefined}><span className={review ? undefined : 'none'}>{review || 'Write something'}</span></button>
+            {rows}
+          </div>
+          {bar}
         </div>
+        {writing && (
+          <div className="write">
+            <div className="write-top">
+              <Cover album={a} size={48} />
+              <span className="row-text"><Title text={a.title} w={w - 160} h={24} max={20} /><span className="by ellipsis">{a.artist}</span></span>
+              <button type="button" className="text-btn" onClick={() => setWriting(false)}>Done</button>
+            </div>
+            <StarInput value={rating} onChange={setRating} size={40} />
+            <textarea ref={area} aria-label="Review" placeholder="Write something" value={review} onChange={(e) => setReview(e.target.value)} maxLength={600} />
+          </div>
+        )}
+        {layers}
       </Sheet>
     );
   }
 
-  const form = fields && (
-    <div className="log-form">
-      {fields}
-      <button type="button" className="btn btn-primary btn-block" style={{ height: 52, borderRadius: 26 }} disabled={!canSave} onClick={save}>{saveText}</button>
-      {del}
-    </div>
-  );
-
+  const text = <textarea className="log-area" aria-label="Review" placeholder="Write something" value={review} onChange={(e) => setReview(e.target.value)} maxLength={600} autoFocus={bp === 'desktop' && !!rating} />;
+  const starRow = <StarInput value={rating} onChange={setRating} size={bp === 'desktop' ? 62 : 80} />;
   return (
-    <Sheet label={title} size={step === 'choose' ? 'tall' : 'normal'}>
-      <div key={step} className={`log-step${dir ? ` step-${dir}` : ''}`}>
-        {step === 'rate' && form ? form : picker}
+    <Sheet label={`Log ${a.title}`} size="full" className={`tone log-dialog ${bp}`} style={toneVars(a.cover.bg)} onClose={() => leave(closeSheet)}>
+      <div className="log-cover"><Cover album={a} px={600} />{bp === 'tablet' && <>{xBox}{dayBox}</>}</div>
+      <div className="log-main">
+        {bp === 'desktop' && <div className="log-boxes">{dayBox}{xBox}</div>}
+        {heads}
+        {starRow}
+        {text}
+        {rows}
+        {bar}
       </div>
+      {layers}
     </Sheet>
+  );
+}
+
+function Finder({ typed, focus, onPick, big }: { typed: { current: string }; focus: boolean; onPick: (id: string) => void; big: boolean }) {
+  const search = useAlbumSearch(typed);
+  const [auto] = useState(big || (focus && !typed.current));
+  const open = search.q.trim();
+  return (
+    <>
+      <div className="find-top amber">
+        <div className="find-title"><h1>Log an album</h1><IconButton icon="x" size={26} stroke={2.3} label="Close" onClick={closeSheet} /></div>
+        <Field value={search.q} onChange={search.setQ} placeholder="Search any album" autoFocus={auto} className="dark" />
+      </div>
+      <div className="sheet-scroll find-list">
+        {open && <AlbumResults search={search} big={big} onPick={(a) => onPick(a.id)} onLogged={(a) => { closeSheet(); openAlbum(a.id); }} />}
+        {(!open || search.failed) && <SavedAlbums big={big} onPick={(a) => onPick(a.id)} />}
+      </div>
+    </>
   );
 }

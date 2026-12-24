@@ -1,0 +1,144 @@
+import { album, knownAlbum, shortTitle } from '../data/albums';
+import { fmtLong, fmtTiny, relDay } from '../data/dates';
+import { yearAndGenres } from '../data/genres';
+import { albumLyrics } from '../data/lyrics';
+import { useSize } from '../data/media';
+import { dayName, pickDay, removeFromDay, toggleLater } from '../data/actions';
+import { friendJoined, friendName, friendOf, laterItem, openSheet, passRec, pendingRecs, todayKey, toast, undoPoint, useData, userName } from '../data/store';
+import type { Album, Log } from '../data/types';
+import { back } from '../router';
+import { Cover } from '../components/Cover';
+import { Icon, PlayIcon } from '../components/Icon';
+import { openArtist, openLog, Rating, viewOf } from '../components/Log';
+import { BackBar, Page } from '../components/Page';
+import { PlayLink } from '../components/PlayLink';
+import { Title } from '../components/Title';
+import { AlbumTracks } from '../components/Tracks';
+import { Bone } from '../components/ui';
+import { BackBox } from './Post';
+
+/** One album: play it, keep it, send it, log it; what you both thought of it; its tracks. */
+export function AlbumScreen({ id }: { id: string }) {
+  const { state } = useData();
+  const { bp, w, h } = useSize();
+  const a = album(id);
+  const known = !!knownAlbum(id);
+  const me = state.me;
+  const mine = state.logs.filter((l) => l.albumId === id && l.userId === me).sort(newest);
+  const theirs = state.logs.filter((l) => l.albumId === id && l.userId === friendOf(me)).sort(newest);
+
+  const goBack = () => back('/library');
+  const log = <button type="button" className="mainbar" disabled={!known} onClick={() => openSheet({ kind: 'log', albumId: id })}>{mine.length ? 'Log again' : 'Log it'}</button>;
+  const by = known ? (
+    <>
+      <button type="button" className="flat artist-link" onClick={() => openArtist(a.artist)}>{a.artist}</button>
+      <span className="soft">{yearAndGenres(a)}</span>
+    </>
+  ) : <Bone on w={160} h={16} />;
+  const about = <><OnDay a={a} />{[...mine, ...theirs].map((l) => <Heard key={l.id} log={l} big={bp !== 'phone'} />)}</>;
+  const title = (width: number, height: number, max: number, one: number) => (known ? <Title text={a.title} as="h1" w={width} h={height} max={max} one={one} min={20} lh={1.02} track={-0.038} /> : <h1 className="sr-only">Album</h1>);
+
+  if (bp === 'desktop') {
+    const half = Math.floor(w / 2);
+    return (
+      <Page noTabs color={a.cover.bg} className="split">
+        <div className="split-half scrolls">
+          <div style={{ height: Math.min(half, h - 120) }}><Cover album={a} px={half} slot="post" /></div>
+          <BackBox onBack={goBack} />
+          {about}
+        </div>
+        <div className="split-half talk">
+          <div className="album-head">{title(half - 56, 150, 72, 48)}<div className="album-by">{by}</div><Actions a={a} known={known} size={22} /></div>
+          <div className="talk-scroll">{known && <AlbumTracks album={a} />}</div>
+          {log}
+        </div>
+      </Page>
+    );
+  }
+  if (bp === 'tablet') {
+    const cover = Math.round(Math.min(400, w * 0.55));
+    return (
+      <Page noTabs color={a.cover.bg} over past={cover - 90} bar={<BackBar title={a.title} late onBack={goBack} />} foot={log}>
+        <div className="album-top">
+          <Cover album={a} size={cover} slot="post" />
+          <div className="album-side">{title(w - cover - 40, Math.max(80, cover - 256), 56, 40)}<div className="album-by stacked">{by}</div><div className="to-end"><Actions a={a} known={known} size={22} /></div></div>
+        </div>
+        {about}
+        {known && <AlbumTracks album={a} />}
+      </Page>
+    );
+  }
+  return (
+    <Page noTabs color={a.cover.bg} over past={w - 60} bar={<BackBar title={a.title} late onBack={goBack} />} foot={log}>
+      <div style={{ height: w }}><Cover album={a} px={w} slot="post" /></div>
+      <div className="album-head">{title(w - 32, 124, 40, 32)}<div className="album-by">{by}</div></div>
+      <Actions a={a} known={known} size={20} />
+      {about}
+      {known && <AlbumTracks album={a} />}
+    </Page>
+  );
+}
+
+const newest = (x: Log, y: Log) => (x.date < y.date ? 1 : -1);
+
+function Actions({ a, known, size }: { a: Album; known: boolean; size: number }) {
+  const { state } = useData();
+  const me = state.me;
+  const saved = !!laterItem(state, me, a.id);
+  const sent = state.recs.some((r) => r.from === me && r.albumId === a.id && r.status === 'pending');
+  const pick = pendingRecs(state, me).some((r) => r.albumId === a.id);
+  const phone = useSize().bp === 'phone';
+  const to = `Send to ${friendJoined() ? friendName() : 'a friend'}`;
+  return (
+    <div className="album-acts" inert={!known || undefined}>
+      <PlayLink a={a} className="album-act"><span><PlayIcon size={15} /></span>Play</PlayLink>
+      <a className="album-act" href={albumLyrics(a)} target="_blank" rel="noreferrer" title="Opens Genius"><span><Icon name="mic" size={size} stroke={2.1} /></span>Lyrics</a>
+      <button type="button" className="album-act" aria-pressed={saved} onClick={() => toggleLater(a.id)}><span><Icon name="mark" size={size} stroke={2.1} filled={saved} /></span>{saved ? 'Saved' : 'Later'}</button>
+      {!pick && <button type="button" className="album-act" disabled={sent} aria-label={sent ? undefined : to} onClick={() => openSheet({ kind: 'recommend', albumId: a.id })}><span><Icon name={sent ? 'check' : 'send'} size={size} stroke={2.1} /></span>{sent ? 'Sent' : phone ? 'Send' : to}</button>}
+    </div>
+  );
+}
+
+/** Its day, if it has one, and your friend's note if they picked it for you. */
+function OnDay({ a }: { a: Album }) {
+  const { state } = useData();
+  const me = state.me;
+  const today = todayKey();
+  const day = laterItem(state, me, a.id)?.scheduledFor;
+  const rec = pendingRecs(state, me).find((r) => r.albumId === a.id);
+  const pass = () => {
+    const undo = undoPoint();
+    passRec(a.id);
+    toast(`Passed on ${shortTitle(a.title)}`, undo);
+  };
+  return (
+    <>
+      {rec && (
+        <div className="ver pick-row-in">
+          <div className="grow"><div><b>{userName(rec.from)} picked this</b> <span className="soft">{relDay(rec.createdAt.slice(0, 10), today)}</span></div>{rec.note && <p className="said">{rec.note}</p>}</div>
+          <button type="button" className="text-btn" onClick={pass}>Pass</button>
+        </div>
+      )}
+      {day && (
+        <div className="ver on-day">
+          <span className="grow ellipsis"><b>You</b> <span className="soft">{day === today ? 'today' : day < today ? dayName(day) : fmtLong(day)}</span></span>
+          <button type="button" className="text-btn" onClick={() => pickDay(a.id)}>Change</button>
+          <button type="button" className="text-btn" onClick={() => removeFromDay(a.id)}>Remove</button>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** What one of you thought of it. Opens that log. */
+function Heard({ log, big }: { log: Log; big: boolean }) {
+  const { state } = useData();
+  const v = viewOf(state, log);
+  return (
+    <div className="ver">
+      <button type="button" className="ver-open" aria-label={`${v.who === 'You' ? 'Your' : `${v.who}’s`} log, ${fmtTiny(log.date)}`} onClick={() => openLog(log.id)} />
+      <div className="ver-top"><b>{v.who}</b><Rating v={v} size={big ? 20 : 18} text={16} /><span className="soft to-right">{fmtTiny(log.date)}{log.date.slice(0, 4) === '2027' ? '' : ` ${log.date.slice(0, 4)}`}</span></div>
+      {!v.hidden && log.review && <p className="said">{log.review}</p>}
+    </div>
+  );
+}

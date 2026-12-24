@@ -1,0 +1,152 @@
+import { useState, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react';
+import { album } from '../data/albums';
+import { logWhen } from '../data/dates';
+import { isHidden, reveal, todayKey, toggleLike, useData, userName } from '../data/store';
+import { toneVars } from '../data/tone';
+import type { Album, Log, State } from '../data/types';
+import { go } from '../router';
+import { Cover } from './Cover';
+import { Icon } from './Icon';
+import { Title } from './Title';
+import { TrackLine } from './Tracks';
+import { Stars } from './ui';
+
+// One log, as a block in its album's colour. Here are the parts; the phone's block, and the wide ones for the feed.
+
+export interface LogView {
+  log: Log;
+  a: Album;
+  mine: boolean;
+  who: string;
+  /** Their rating, until you've chosen to see it. */
+  hidden: boolean;
+  comments: number;
+  /** You like it, or (on your own) they do. */
+  liked: boolean;
+}
+
+export function viewOf(state: State, log: Log): LogView {
+  const mine = log.userId === state.me;
+  return {
+    log, mine, a: album(log.albumId), who: mine ? 'You' : userName(log.userId), hidden: isHidden(state, log, state.me),
+    comments: state.comments.reduce((n, c) => n + (c.logId === log.id ? 1 : 0), 0),
+    liked: log.likes.some((l) => mine || l.userId === state.me)
+  };
+}
+
+/** Shown while the app is open. The feed keeps those the size they were, so showing a rating never moves anything else. */
+export const shownNow = new Set<string>();
+export const show = (logId: string) => {
+  shownNow.add(logId);
+  reveal(logId);
+};
+
+export const openLog = (logId: string) => go(`/post/${logId}`);
+export const openAlbum = (albumId: string) => go(`/album/${encodeURIComponent(albumId)}`);
+export const openArtist = (name: string) => go(`/artist/${encodeURIComponent(name)}`);
+
+/** Words that open something together. Only the artist's name among them goes its own way. */
+export function Opens({ label, onClick, children, className = '', ...rest }: { label: string; onClick: () => void; children: ReactNode } & Omit<HTMLAttributes<HTMLDivElement>, 'onClick'>) {
+  return <div className={`opens ${className}`} {...rest}><button type="button" className="opens-it" aria-label={label} onClick={onClick} />{children}</div>;
+}
+
+/** Who made it, and when. Their name opens their page. */
+export function By({ a, year, after = '', className = 'by', style }: { a: Album; year?: boolean; after?: string; className?: string; style?: CSSProperties }) {
+  return (
+    <span className={`by-line ${className}`} style={style}>
+      {a.artist && <button type="button" className="flat artist" onClick={() => openArtist(a.artist)}><span className="ellipsis">{a.artist}</span></button>}
+      {year && a.year ? <span>{a.artist && <>,&nbsp;</>}{a.year}{after}</span> : null}
+    </span>
+  );
+}
+
+export function ShowRating({ v, size = 15 }: { v: LogView; size?: number }) {
+  return <button type="button" className="show" style={{ fontSize: size }} aria-label={`Show ${v.who}’s rating of ${v.a.title}`} onClick={() => show(v.log.id)}><Icon name="eye" size={19} />Show rating</button>;
+}
+
+export function Rating({ v, size, text }: { v: LogView; size: number; text?: number }) {
+  return v.hidden ? <ShowRating v={v} size={text} /> : <span className={shownNow.has(v.log.id) ? 'rv' : undefined}><Stars rating={v.log.rating} size={size} /></span>;
+}
+
+/** On theirs, your like. On your own there's no button: only their name, once they like it. */
+export function Heart({ v, size }: { v: LogView; size: number }) {
+  const [bump, setBump] = useState(0);
+  if (v.mine) {
+    if (!v.liked) return null;
+    const who = userName(v.log.likes[0].userId);
+    return <span className="act from" role="img" aria-label={`${who} liked this`} title={`${who} liked this`} style={{ fontSize: Math.round(size * 0.68) }}><Icon name="heart" size={Math.round(size * 0.78)} filled /><span className="ellipsis">{who}</span></span>;
+  }
+  return (
+    <button type="button" className="act" aria-pressed={v.liked} aria-label={v.liked ? 'Unlike' : 'Like'} onClick={() => { toggleLike(v.log.id); setBump((n) => n + 1); }}>
+      <span key={bump} className={bump && v.liked ? 'pop' : undefined}><Icon name="heart" size={size} filled={v.liked} /></span>
+    </button>
+  );
+}
+
+export function Acts({ v, size }: { v: LogView; size: number }) {
+  return (
+    <span className="acts">
+      <Heart v={v} size={size} />
+      <button type="button" className="act" aria-label={v.comments ? `${v.comments} comment${v.comments > 1 ? 's' : ''}` : 'Comment'} onClick={() => openLog(v.log.id)}>
+        <Icon name="chat" size={size} />{v.comments > 0 && v.comments}
+      </button>
+    </span>
+  );
+}
+
+export const Who = ({ v, when, size = 14 }: { v: LogView; when: string; size?: number }) => (
+  <span className="who ellipsis" style={{ fontSize: size, lineHeight: `${Math.round(size * 1.3)}px` }}><b>{v.who}</b> {when}</span>
+);
+
+/** What was said about it, once it can be seen: the review and the favourite track. */
+export function Said({ v, size = 17, className = '' }: { v: LogView; size?: number; className?: string }) {
+  if (v.hidden || (!v.log.review && !v.log.favTrack)) return null;
+  return (
+    <div className={`said-in ${className}${shownNow.has(v.log.id) ? ' rv' : ''}`}>
+      {v.log.review && <p className="said" style={{ fontSize: size, lineHeight: `${Math.round(size * 1.43)}px` }}>{v.log.review}</p>}
+      {v.log.favTrack && <TrackLine albumId={v.a.id} name={v.log.favTrack} size={size > 20 ? 18 : Math.max(16, size - 2)} />}
+    </div>
+  );
+}
+
+/** The phone's block: cover, who and what, the rating; the review and track below. `page` is the log's own page. */
+export function LogBlock({ log, slot, when, w, cover: most = 132, title = 24, acts = true, page }: {
+  log: Log; slot: string; when?: string; w: number; cover?: number; title?: number; acts?: boolean; page?: boolean;
+}) {
+  const { state } = useData();
+  const v = viewOf(state, log);
+  const { a } = v;
+  const cover = w < 375 ? Math.min(most, Math.round(w * 0.35)) : most;
+  const open = () => (page ? openAlbum(a.id) : openLog(log.id));
+  const text = (
+    <>
+      <Who v={v} when={when ?? logWhen(log.createdAt, log.date, todayKey())} />
+      <Title text={a.title} as={page ? 'h1' : 'span'} w={w - cover - 28} h={cover - 98 + (cover > 140 ? 6 : 2)} max={title} min={15} track={-0.02} />
+      <By a={a} />
+    </>
+  );
+  return (
+    <article className="block tone" style={toneVars(a.cover.bg)} aria-label={`${v.who}: ${a.title}`}>
+      <div className="block-head">
+        <button type="button" className="flat" tabIndex={-1} aria-hidden="true" onClick={open}>
+          <Cover album={a} size={cover} slot={slot} />
+        </button>
+        <div className="block-body" style={{ height: cover }}>
+          <Opens className="block-text" label={page ? `${a.title}, the album` : a.title} onClick={open}>{text}</Opens>
+          <div className="block-foot"><Rating v={v} size={w < 340 ? 15 : 17} />{acts && (page ? <span className="acts"><Heart v={v} size={21} /></span> : <Acts v={v} size={21} />)}</div>
+        </div>
+      </div>
+      <Said v={v} className="block-said" />
+    </article>
+  );
+}
+
+/** Something about someone with no album to show: their name and a few words, in grey. */
+export function Quiet({ who, text, children, big }: { who: string; text: string; children?: ReactNode; big?: { h: number; size: number } }) {
+  if (big) {
+    return <section className="quiet-big" aria-label={who} style={{ height: big.h }}><b>{who}</b><p className="title" style={{ fontSize: big.size, lineHeight: 1.02 }}>{text[0].toUpperCase() + text.slice(1)}</p>{children}</section>;
+  }
+  return <section className="quiet" aria-label={who}><span><b>{who}</b> {text}</span>{children}</section>;
+}
+
+export const colour = (a: Album): CSSProperties => toneVars(a.cover.bg);

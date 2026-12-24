@@ -2,31 +2,37 @@ import { useSyncExternalStore } from 'react';
 import {
   getRedirectResult, GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signInWithPopup, signInWithRedirect, signOut as fbSignOut
 } from 'firebase/auth';
+import { refreshPush, releaseDevice } from './push';
 import { auth, usingEmulator } from '../firebase';
 import { replace } from '../router';
-import { signIn as enterAs, signOut as leave } from './store';
-import type { UserId } from './types';
+import { clearSaved, markSignedIn, readSaved, wasSignedIn } from './saved';
+import { showSaved, startSession, stopSession } from './store';
 
 /** The emulator's Google test accounts (see scripts/seed-auth.mjs). */
-export const TEST_ACCOUNTS: { id: UserId; name: string; email: string }[] = [
+export const TEST_ACCOUNTS: { id: string; name: string; email: string }[] = [
   { id: 'deandra', name: 'Deandra', email: 'deandra@rotation.test' },
   { id: 'alex', name: 'Alex', email: 'alex@rotation.test' }
 ];
 
-/** Who a signed-in Google account is in the app, or undefined if it isn't one of the two. */
-async function memberFor(email: string | null): Promise<UserId | undefined> {
-  if (!email) return undefined;
+/** Is this Google account one of the two? (Firestore's rules check the same thing.) */
+async function isMember(email: string | null): Promise<boolean> {
+  if (!email) return false;
   const e = email.toLowerCase();
-  if (usingEmulator) return TEST_ACCOUNTS.find((a) => a.email === e)?.id;
+  if (usingEmulator) return TEST_ACCOUNTS.some((a) => a.email === e);
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(e));
   const hex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
-  return __MEMBERS__[hex];
+  return __MEMBERS__.includes(hex);
 }
+
+/** "Ada Lovelace" → "Ada". */
+const firstName = (name: string | null, email: string | null) => (name?.trim() || email?.split('@')[0] || 'Friend').split(/\s+/)[0];
 
 export interface AuthState {
   status: 'loading' | 'out' | 'busy' | 'in';
   email?: string;
   error?: string;
+  /** The account that just tried isn't one of the two. */
+  other?: boolean;
 }
 
 let current: AuthState = { status: 'loading' };
@@ -44,33 +50,51 @@ export const useAuth = () => useSyncExternalStore(subscribe, () => current);
 
 /** Set when this tab just signed in on purpose, so it lands on Today rather than wherever it was. */
 let fresh = false;
-/** Kept across the sign-out that follows a refused account. */
-let refused: string | undefined;
+/** Kept across the sign-out that follows an account that isn't one of the two. */
+let refused = false;
+
+// Signed in last time: open on what was here, and let Firebase confirm it in the background.
+const saved = readSaved();
+export const openedFromSaved = !!saved;
+if (saved) {
+  showSaved(saved);
+  current = { status: 'in', email: saved.email };
+}
 
 onAuthStateChanged(auth, async (user) => {
   if (!user) {
-    leave();
-    set({ status: 'out', error: refused });
-    refused = undefined;
+    stopSession();
+    clearSaved();
+    // This page started without Google's sign-in (see firebase.ts), so start again with it.
+    if (wasSignedIn) {
+      window.location.reload();
+      return;
+    }
+    set({ status: 'out', other: refused, error: refused ? 'This Rotation is for two other people.' : undefined });
+    refused = false;
     return;
   }
-  const member = await memberFor(user.email);
+  const member = await isMember(user.email);
   if (auth.currentUser?.uid !== user.uid) return; // signed out meanwhile
   if (!member) {
-    refused = `${user.email ?? 'That account'} isn’t part of Rotation`;
+    refused = true;
     void fbSignOut(auth);
     return;
   }
-  enterAs(member);
+  startSession({ uid: user.uid, name: firstName(user.displayName, user.email), photo: user.photoURL, email: user.email ?? undefined });
+  markSignedIn();
+  void refreshPush(user.uid);
   if (fresh) replace('/today');
   fresh = false;
   set({ status: 'in', email: user.email ?? undefined });
 });
 
 // Coming back from a redirect sign-in (home-screen app, or when popups are blocked).
-getRedirectResult(auth)
-  .then((r) => { if (r) fresh = true; })
-  .catch((e) => set({ status: 'out', error: messageFor(e) }));
+if (!wasSignedIn) {
+  getRedirectResult(auth)
+    .then((r) => { if (r) fresh = true; })
+    .catch((e) => set({ status: 'out', error: messageFor(e) }));
+}
 
 function messageFor(e: unknown): string {
   const code = (e as { code?: string }).code ?? '';
@@ -119,5 +143,10 @@ export async function signInAsTestAccount(a: (typeof TEST_ACCOUNTS)[number]) {
 
 export async function signOutOfGoogle() {
   replace('/today');
+  // Offline, the write would wait for a connection: don't let it hold up signing out.
+  if (auth.currentUser) await Promise.race([releaseDevice(auth.currentUser.uid), new Promise((r) => setTimeout(r, 2500))]);
   await fbSignOut(auth);
 }
+
+// In development, editing this file reloads the page rather than running two copies of the sync side by side.
+if (import.meta.hot) import.meta.hot.accept(() => window.location.reload());

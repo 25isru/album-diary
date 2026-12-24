@@ -1,28 +1,58 @@
 import { useSyncExternalStore } from 'react';
-import { CATALOG } from './catalog';
-import { addDays, parseStamp, toKey, toStamp, YEAR_START } from './dates';
-import { DEMO_NOW, seed, USERS } from './seed';
-import type { Dataset, LaterSource, Log, Notification, Settings, State, UserId } from './types';
+import { collection, doc, onSnapshot, setDoc, writeBatch, type Unsubscribe, type WriteBatch } from 'firebase/firestore';
+import { db } from '../firebase';
+import { cleanTitle, freshTone, knownAlbum, NEUTRAL, onAlbumsChange, rememberAlbums } from './albums';
+import { addDays, toKey, toStamp, YEAR_START } from './dates';
+import { clock, demo, setDemo } from './demo';
+import { inbox, newer } from './inbox';
+import { writeSaved, type Saved } from './saved';
+import type { Album, Comment, LaterItem, LaterSource, Log, Notification, Profile, Rec, Settings, State, UserId } from './types';
 
 // ---------------------------------------------------------------------------
-// A tiny in-memory store saved to localStorage. Every write goes through the
-// actions below, so swapping this for Firestore later only touches this file.
+// The app's data, kept in sync with Firestore.
+//
+// Screens read one State object and change it only through the actions below.
+// An action updates the State right away (so the UI never waits on the network),
+// then `push` writes exactly the documents that changed. Snapshot listeners bring
+// in everyone's changes, including your own once Firestore has them.
 // ---------------------------------------------------------------------------
 
-const KEY = 'rotation-demo-v1';
+/** What a message or a choice can do. */
+export interface Action {
+  label: string;
+  run: () => void;
+}
+export interface Option extends Action {
+  /** Said instead of the label by screen readers, when the label is a picture of stars. */
+  stars?: number;
+  /** How many there are, on the right. */
+  note?: string | number;
+  on?: boolean;
+}
 
 export type Sheet =
-  | { kind: 'album'; albumId: string }
   | { kind: 'notifications'; since: string }
-  | { kind: 'date'; title: string; mode: 'past' | 'future'; albumId?: string; selected?: string; onPick: (key: string) => void }
+  | { kind: 'date'; title: string; mode: 'any' | 'future'; albumId?: string; selected?: string; onPick: (key: string) => void }
   | { kind: 'recommend'; albumId: string }
-  // Logging: choose an album, then rate it. Any field can be filled in up front.
-  | { kind: 'log'; albumId?: string; date?: string; editId?: string; search?: boolean };
+  // Where to play albums: asked the first time you tap Play (then it plays `albumId`), and changed in Settings.
+  | { kind: 'play'; albumId?: string }
+  // A few options to choose from, like how the library is sorted.
+  | { kind: 'choose'; title: string; options: Option[]; at?: { x: number; y: number } }
+  // A question with two answers. The first is the safe one.
+  | { kind: 'ask'; title: string; yes: string; no: string; danger?: boolean; onYes: () => void }
+  // Your friend just got interesting: offered once, after your first log.
+  | { kind: 'know' }
+  | { kind: 'shuffle' }
+  // Logging: choose an album and a day, then rate it (or, for a later day, just plan it). Any field can be filled in up front.
+  | { kind: 'log'; albumId?: string; date?: string; rating?: number; editId?: string; search?: boolean };
 
 interface UI {
   ready: boolean;
   sheet: Sheet | null;
-  toast: { id: number; text: string; undo?: () => void; leaving?: boolean } | null;
+  toast: { id: number; text: string; action?: Action; leaving?: boolean } | null;
+  offline: boolean;
+  /** Nothing saved here, and Firestore said no. */
+  failed: boolean;
 }
 
 export interface Snapshot {
@@ -30,56 +60,37 @@ export interface Snapshot {
   ui: UI;
 }
 
-function load(): State {
-  try {
-    const raw = localStorage.getItem(KEY);
-    if (raw) {
-      const s = JSON.parse(raw) as State;
-      if (s.version === 1) return s;
-    }
-  } catch {
-    /* storage unavailable or corrupt: start over */
-  }
-  return seed('full');
-}
+const emptyState = (me: UserId = ''): State => ({ me, users: {}, logs: [], comments: [], recs: [], later: [], revealed: [], lastSeen: {}, settings: {} });
 
-let state: State = load();
+let state: State = emptyState();
 export const getState = (): State => state;
-let ui: UI = { ready: false, sheet: null, toast: null };
+let ui: UI = { ready: false, sheet: null, toast: null, offline: !navigator.onLine && !demo, failed: false };
 let snapshot: Snapshot = { state, ui };
+let data: { state: State; ready: boolean; failed: boolean } = { state, ready: ui.ready, failed: false };
 const listeners = new Set<() => void>();
 
-// Demo clock: time moves forward from the saved fake "now" at real speed.
-let clockBase = parseStamp(state.clock).getTime();
-let realStart = Date.now();
-
-export function now(): Date {
-  return new Date(clockBase + (Date.now() - realStart));
-}
-export function nowStamp(): string {
-  return toStamp(now());
-}
-export function todayKey(): string {
-  return toKey(now());
-}
+export const now = clock;
+export const nowStamp = (): string => toStamp(clock());
+export const todayKey = (): string => toKey(clock());
 
 function emit() {
+  if (data.state !== state || data.ready !== ui.ready || data.failed !== ui.failed) data = { state, ready: ui.ready, failed: ui.failed };
   snapshot = { state, ui };
   listeners.forEach((l) => l());
+  saveSoon();
 }
 
-let saveTimer: number | undefined;
+/** Re-render everything (the date changed, or album details came in). */
+function refresh() {
+  state = { ...state };
+  emit();
+}
+
 function commit(next: State) {
+  const prev = state;
   state = next;
   emit();
-  window.clearTimeout(saveTimer);
-  saveTimer = window.setTimeout(() => {
-    try {
-      localStorage.setItem(KEY, JSON.stringify({ ...state, clock: nowStamp() }));
-    } catch {
-      /* private mode etc. — the demo still works in memory */
-    }
-  }, 150);
+  push(prev, next);
 }
 
 function setUI(patch: Partial<UI>) {
@@ -87,25 +98,405 @@ function setUI(patch: Partial<UI>) {
   emit();
 }
 
-export function useStore(): Snapshot {
-  return useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
-    () => snapshot
-  );
+const subscribe = (l: () => void) => {
+  listeners.add(l);
+  return () => listeners.delete(l);
+};
+
+/** Everything, popups and toasts included. Screens want useData, which doesn't redraw them when a popup opens. */
+export const useStore = (): Snapshot => useSyncExternalStore(subscribe, () => snapshot);
+/** The logs, lists and people, and whether they've loaded. */
+export const useData = () => useSyncExternalStore(subscribe, () => data);
+export const sheetOpen = (): boolean => !!ui.sheet;
+
+// Keep a copy on this device for the next launch: a moment after things settle, and when you leave the app.
+let email: string | undefined;
+let savedState: State | null = null;
+let saveTimer = 0;
+function saveNow() {
+  window.clearTimeout(saveTimer);
+  saveTimer = 0;
+  // Only while live, so a half-loaded state never replaces a good copy.
+  if (!live || !ui.ready || state === savedState) return;
+  savedState = state;
+  writeSaved({ email, state, albums: [...stored.values()] });
+}
+function saveSoon() {
+  if (!saveTimer && live && ui.ready && state !== savedState) saveTimer = window.setTimeout(saveNow, 2000);
+}
+document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && saveNow());
+
+// "Today" moves at midnight, and when the phone wakes the app up on a new day.
+function atMidnight() {
+  const n = new Date();
+  const next = new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1, 0, 0, 5);
+  window.setTimeout(() => {
+    refresh();
+    atMidnight();
+  }, next.getTime() - n.getTime());
+}
+atMidnight();
+let shownDay = todayKey();
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && todayKey() !== shownDay) {
+    shownDay = todayKey();
+    refresh();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Firestore
+// ---------------------------------------------------------------------------
+
+type Coll = 'logs' | 'comments' | 'recs' | 'later';
+const COLLS: Coll[] = ['logs', 'comments', 'recs', 'later'];
+type Item = Log | Comment | Rec | LaterItem;
+
+export const defaultSettings = (): Settings => ({
+  morning: '09:00', morningOn: true, evening: '21:00', eveningOn: true, notifyLogs: true, notifyPicks: true, notifySocial: true, playIn: ''
+});
+
+/** Settings as saved, without fields that are no longer used (the single daily reminder became morning and evening). */
+function readSettings(x: unknown): Settings {
+  const { reminder: _old, ...rest } = (x ?? {}) as Record<string, unknown>;
+  return { ...defaultSettings(), ...rest } as Settings;
 }
 
-// Pretend the first load comes over the network, so loading states show.
-window.setTimeout(() => setUI({ ready: true }), 700);
+const DEFAULTS: Record<Coll, Record<string, unknown>> = {
+  logs: { review: '', favTrack: '', relisten: false, likes: [] },
+  comments: { text: '' },
+  recs: { note: '', status: 'pending' },
+  later: { source: 'self', scheduledFor: null }
+};
+
+const ALBUM_DEFAULTS: Omit<Album, 'id'> = {
+  title: 'Unknown album', artist: '', year: 0, genre: '', art: '', cover: NEUTRAL, toned: false, itunesId: 0, tracks: 0, url: '', kind: 'album'
+};
+
+/** Who may write a document: its author. */
+function owns(c: Coll, x: Item, me: UserId): boolean {
+  return c === 'recs' ? (x as Rec).from === me : (x as Log | Comment | LaterItem).userId === me;
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+function strip<T extends { id: string }>(x: T): Omit<T, 'id'> {
+  const { id: _id, ...rest } = x;
+  return rest;
+}
+
+let unsubs: Unsubscribe[] = [];
+/** Has everything arrived from Firestore since the app opened? */
+let live = false;
+/** Signed in, so changes can be written. */
+let connected = false;
+/** Changed something before that, on the saved copy: how things were, so it's written once connected. */
+let waiting: State | null = null;
+/** Albums as saved in Firestore. */
+const stored = new Map<string, Album>();
+/** When the server was last asked for an album's genres (see askServer). */
+const wanted = new Map<string, string>();
+/** Album writes sent but not back from Firestore yet. */
+const sending = new Set<string>();
+
+function failed(e: unknown) {
+  console.error(e);
+  toast('Couldn’t save that. Try again.');
+}
+
+/**
+ * Save any album your items point at that Firestore doesn't have yet (or has without colours or genres).
+ * Returns what went into the batch; pass it to `unsend` if the batch fails, so it's tried again.
+ */
+function albumWrites(batch: WriteBatch, s: State): string[] {
+  const keys: string[] = [];
+  const ids = new Set<string>([...s.logs, ...s.later, ...s.recs].map((x) => x.albumId));
+  for (const id of ids) {
+    const a = knownAlbum(id);
+    const have = stored.get(id);
+    if (!a || (have && (have.toned || !a.toned) && (have.genres || !a.genres))) continue;
+    const key = `${id}:${a.toned}:${!!a.genres}`;
+    if (sending.has(key)) continue;
+    sending.add(key);
+    batch.set(doc(db, 'albums', id), strip(a), { merge: true });
+    keys.push(key);
+  }
+  return keys;
+}
+
+/**
+ * The server looks up a saved album's genres and its link to Spotify (functions/src/genres.ts) when it's saved. If that
+ * never worked out, touching the album asks again, at most every few hours. False for an album that isn't saved.
+ */
+export function askServer(id: string): boolean {
+  if (!connected || !stored.has(id)) return false;
+  const now = new Date();
+  if (now.getTime() - (Date.parse(wanted.get(id) ?? '') || 0) > 6 * 3600_000) {
+    wanted.set(id, now.toISOString());
+    setDoc(doc(db, 'albums', id), { wanted: now.toISOString() }, { merge: true }).catch(console.error);
+  }
+  return true;
+}
+const unsend = (keys: string[]) => keys.forEach((k) => sending.delete(k));
+
+const mineOf = (s: State, me: UserId) => ({
+  name: s.users[me]?.name || undefined,
+  settings: s.settings[me],
+  lastSeen: s.lastSeen[me],
+  revealed: s.revealed.filter((k) => k.startsWith(`${me}:`)).map((k) => k.slice(me.length + 1))
+});
+
+/** Write what an action changed: your own documents, plus likes and pick statuses you're allowed to set. */
+function push(prev: State, next: State) {
+  const me = next.me;
+  if (!me || demo) return; // nothing done in the demo is ever saved
+  if (!connected) {
+    waiting ??= prev;
+    return;
+  }
+  const batch = writeBatch(db);
+  let n = 0;
+  for (const c of COLLS) {
+    const before = new Map<string, Item>(prev[c].map((x) => [x.id, x]));
+    const after = new Map<string, Item>(next[c].map((x) => [x.id, x]));
+    for (const [id, x] of after) {
+      const old = before.get(id);
+      if (old && same(old, x)) continue;
+      const ref = doc(db, c, id);
+      if (owns(c, x, me)) {
+        batch.set(ref, strip(x));
+        n++;
+      } else if (old && c === 'logs' && same({ ...old, likes: (x as Log).likes }, x)) {
+        batch.update(ref, { likes: (x as Log).likes });
+        n++;
+      } else if (old && c === 'recs' && (x as Rec).from !== me && same({ ...old, status: (x as Rec).status }, x)) {
+        batch.update(ref, { status: (x as Rec).status });
+        n++;
+      }
+    }
+    for (const [id, old] of before) {
+      if (after.has(id) || !owns(c, old, me)) continue;
+      batch.delete(doc(db, c, id));
+      n++;
+    }
+  }
+  const a = mineOf(prev, me);
+  const b = mineOf(next, me);
+  if (!same(a, b)) {
+    batch.set(doc(db, 'users', me), b, { merge: true });
+    n++;
+  }
+  const albums = albumWrites(batch, next);
+  if (n || albums.length) batch.commit().catch((e) => {
+    unsend(albums);
+    failed(e);
+  });
+}
+
+// Album details or colours came in: re-render, and save colours worked out here.
+onAlbumsChange(() => {
+  refresh();
+  if (!unsubs.length) return;
+  const batch = writeBatch(db);
+  const albums = albumWrites(batch, state);
+  if (albums.length) batch.commit().catch((e) => {
+    unsend(albums);
+    console.error(e);
+  });
+});
+
+export interface SessionUser {
+  uid: string;
+  name: string;
+  photo: string | null;
+  email?: string;
+}
+
+/** The demo (see demo.ts) takes the place of your data: only names and settings are yours. Never connected, never saved. */
+async function showDemo(me: UserId, base: State) {
+  const { demoAlbums, demoState } = await import('./demoData');
+  const friend = Object.keys(base.users).find((id) => id !== me) ?? 'demo-friend';
+  const users = { ...base.users, [friend]: base.users[friend] ?? { id: friend, name: 'Alex', photo: null, joined: YEAR_START } };
+  rememberAlbums(demoAlbums());
+  state = demoState({ ...base, me, users }, friend);
+  setUI({ ready: true });
+}
+
+/** Opening the app: show what was here last time, until startSession brings the live data. */
+export function showSaved(s: Saved) {
+  if (demo) {
+    state = emptyState(s.state.me);
+    showDemo(s.state.me, { ...emptyState(), users: s.state.users, settings: s.state.settings }).catch(() => setDemo(false));
+    return;
+  }
+  const albums = s.albums.map(freshTone);
+  albums.forEach((a) => stored.set(a.id, a));
+  state = { ...emptyState(), ...s.state };
+  ui = { ...ui, ready: true };
+  rememberAlbums(albums);
+  emit();
+}
+
+/** Signed in: load everything and keep it in sync. */
+export function startSession(user: SessionUser) {
+  if (demo) {
+    if (state.me === user.uid) return; // already on its way
+    state = emptyState(user.uid);
+    showDemo(user.uid, { ...emptyState(), users: { [user.uid]: { id: user.uid, name: user.name, photo: user.photo, joined: YEAR_START } } }).catch(() => setDemo(false));
+    return;
+  }
+  // Already showing this person's saved copy: leave it up while the live data loads behind it.
+  const keep = ui.ready && state.me === user.uid && !unsubs.length;
+  if (!keep) {
+    stopSession();
+    state = emptyState(user.uid);
+    emit();
+  }
+  email = user.email;
+  connected = true;
+  // Before listening, so the first data to arrive already includes these.
+  if (waiting) push(waiting, state);
+  waiting = null;
+
+  const loaded = new Set<string>();
+  const done = (k: string) => {
+    loaded.add(k);
+    if (live || loaded.size < COLLS.length + 2) return;
+    live = true;
+    if (!ui.ready) setUI({ ready: true });
+    else saveSoon();
+  };
+  // Offline with nothing saved on this device: show what there is rather than load forever.
+  const fallback = window.setTimeout(() => !ui.ready && setUI({ ready: true }), 6000);
+  unsubs.push(() => window.clearTimeout(fallback));
+  // Firestore treats an unreachable server as offline and quietly queues changes on this device.
+  // Say so, rather than look like everything saved.
+  let reached = false;
+  const offline = window.setTimeout(() => !reached && setOffline(true), 8000);
+  unsubs.push(() => window.clearTimeout(offline));
+  const loadFailed = (e: unknown) => {
+    console.error(e);
+    if (!ui.ready) setUI({ failed: true });
+  };
+
+  for (const c of COLLS) {
+    unsubs.push(onSnapshot(collection(db, c), { includeMetadataChanges: false }, (snap) => {
+      if (keep && !live && snap.metadata.fromCache && !snap.size) return; // nothing kept by Firestore yet: the saved copy is better
+      const items = snap.docs.map((d) => ({ ...DEFAULTS[c], ...d.data(), id: d.id }) as unknown as Item);
+      // The same as the saved copy: nothing to redraw.
+      if (!same(state[c], items)) {
+        state = { ...state, [c]: items };
+        emit();
+      }
+      if (!snap.metadata.fromCache || snap.size) done(c);
+    }, loadFailed));
+  }
+
+  let caughtUp = false;
+  unsubs.push(onSnapshot(collection(db, 'albums'), (snap) => {
+    if (keep && !live && snap.metadata.fromCache && !snap.size) return;
+    const list = snap.docs.map((d) => {
+      const { wanted: asked, ...saved } = d.data();
+      if (typeof asked === 'string') wanted.set(d.id, asked);
+      const a = { ...ALBUM_DEFAULTS, ...saved, id: d.id } as Album;
+      // Saved before edition tags were dropped from titles: "Abbey Road (2019 Mix)" shows as "Abbey Road".
+      return freshTone({ ...a, title: cleanTitle(a.title) });
+    });
+    stored.clear();
+    list.forEach((a) => stored.set(a.id, a));
+    rememberAlbums(list);
+    if (!snap.metadata.fromCache && !caughtUp) {
+      caughtUp = true;
+      // Saved before their links were looked up.
+      list.filter((a) => a.spotify === undefined).forEach((a) => askServer(a.id));
+    }
+    if (!snap.metadata.fromCache || snap.size) done('albums');
+  }, loadFailed));
+
+  let creating = false;
+  // With metadata changes, so the server confirming what's already on this device still counts as reaching it.
+  unsubs.push(onSnapshot(collection(db, 'users'), { includeMetadataChanges: true }, (snap) => {
+    const users: Record<UserId, Profile> = {};
+    const settings: Record<UserId, Settings> = {};
+    const lastSeen: Record<UserId, string> = {};
+    const revealed: string[] = [];
+    const raw: Record<UserId, Record<string, unknown>> = {};
+    for (const d of snap.docs) {
+      const x = d.data();
+      raw[d.id] = x;
+      const joined = typeof x.joined === 'string' ? x.joined : nowStamp();
+      // No stand-in name here: it would be saved back as your real name. userName() shows "Friend" instead.
+      users[d.id] = { id: d.id, name: typeof x.name === 'string' ? x.name : '', photo: x.photo ?? null, joined };
+      settings[d.id] = readSettings(x.settings);
+      if (typeof x.lastSeen === 'string') lastSeen[d.id] = x.lastSeen; // none yet: everything is new
+      for (const logId of (x.revealed ?? []) as string[]) revealed.push(`${d.id}:${logId}`);
+    }
+    if (!snap.metadata.fromCache) {
+      reached = true;
+      setOffline(false);
+    }
+    if (keep && !live && snap.metadata.fromCache && !snap.size) return;
+    if (!same([state.users, state.settings, state.lastSeen, state.revealed], [users, settings, lastSeen, revealed])) {
+      state = { ...state, users, settings, lastSeen, revealed };
+      emit();
+    }
+    const mine = users[user.uid];
+    const stored = raw[user.uid];
+    if (!mine && !snap.metadata.fromCache && !creating) {
+      // First sign-in: create your profile. No lastSeen yet, so picks and logs waiting for you show as new.
+      creating = true;
+      const stamp = nowStamp();
+      setDoc(doc(db, 'users', user.uid), { name: user.name, photo: user.photo, joined: stamp, settings: defaultSettings(), revealed: [] })
+        .catch(loadFailed);
+    } else if (mine && !snap.metadata.fromCache && !creating && (!stored.name || stored.name === 'Friend' || typeof stored.joined !== 'string')) {
+      // A profile saved before it was set up properly (something you did got saved first, or the old
+      // "Friend" stand-in was saved as your name): fill in what's missing from your Google account.
+      creating = true;
+      const fix: Record<string, unknown> = {};
+      if (!stored.name || stored.name === 'Friend') fix.name = user.name;
+      if (typeof stored.joined !== 'string') fix.joined = nowStamp();
+      setDoc(doc(db, 'users', user.uid), fix, { merge: true }).catch(loadFailed);
+    } else if (mine && user.photo && mine.photo !== user.photo) {
+      setDoc(doc(db, 'users', user.uid), { photo: user.photo }, { merge: true }).catch(() => undefined);
+    }
+    if (mine) done('users');
+  }, loadFailed));
+}
+
+/** Signed out: stop listening and forget everything. */
+export function stopSession() {
+  unsubs.forEach((u) => u());
+  unsubs = [];
+  live = connected = false;
+  waiting = null;
+  email = undefined;
+  window.clearTimeout(saveTimer);
+  saveTimer = 0;
+  stored.clear();
+  sending.clear();
+  state = emptyState();
+  ui = { ...ui, ready: false, sheet: null, failed: false };
+  emit();
+}
 
 // ---------------------------------------------------------------------------
 // UI helpers
 // ---------------------------------------------------------------------------
 
+/** No connection: said above the tab bar for as long as it lasts. */
+function setOffline(on: boolean) {
+  if (ui.offline !== on && !demo) setUI({ offline: on });
+}
+window.addEventListener('offline', () => setOffline(true));
+window.addEventListener('online', () => setOffline(false));
+
 export function openSheet(sheet: Sheet) {
   setUI({ sheet });
+}
+export const inboxReady = (): boolean => ui.ready && !!state.me;
+/** What's under the bell. A log you're in the middle of stays open instead. */
+export function openInbox() {
+  if (ui.sheet?.kind === 'log' || ui.sheet?.kind === 'notifications') return;
+  openSheet({ kind: 'notifications', since: state.lastSeen[state.me] ?? '' });
 }
 export function closeSheet() {
   if (ui.sheet?.kind === 'notifications') markSeen();
@@ -114,12 +505,20 @@ export function closeSheet() {
 
 let toastTimer: number | undefined;
 let toastGone: number | undefined;
-export function toast(text: string, undo?: () => void) {
+/** A message at the bottom, with something you can still do about it: undo it, or `act` (see Action). */
+export function toast(text: string, act?: (() => void) | Action) {
   window.clearTimeout(toastTimer);
   window.clearTimeout(toastGone);
   const id = Date.now();
-  setUI({ toast: { id, text, undo } });
-  toastTimer = window.setTimeout(() => dismissToast(id), undo ? 4500 : 2600);
+  const action = typeof act === 'function' ? { label: 'Undo', run: act } : act;
+  setUI({ toast: { id, text, action } });
+  toastTimer = window.setTimeout(() => dismissToast(id), action ? 5000 : 2600);
+}
+/** A message stays while a finger is on it, and a moment after it's let go. */
+export function holdToast(on = true) {
+  window.clearTimeout(toastTimer);
+  const id = ui.toast?.id;
+  if (!on && id !== undefined) toastTimer = window.setTimeout(() => dismissToast(id), 2500);
 }
 export function dismissToast(id?: number) {
   if (!ui.toast || (id !== undefined && ui.toast.id !== id)) return;
@@ -127,37 +526,107 @@ export function dismissToast(id?: number) {
   toastGone = window.setTimeout(() => setUI({ toast: null }), 200);
 }
 
-/** Capture the shared data so an action can be undone from its toast. */
+/**
+ * Call this right before an action: what it returns undoes that action, from its toast. Only what the action itself changed
+ * goes back. Whatever either of you has done since stays.
+ */
 export function undoPoint() {
-  const { logs, comments, recs, later, revealed } = state;
-  return () => commit({ ...state, logs, comments, recs, later, revealed });
+  const before = state;
+  let after = state;
+  queueMicrotask(() => { after = state; }); // the action is done by then
+  return () => {
+    const restore = <T extends Item>(cur: T[], old: T[], done: T[]): T[] => {
+      const was = new Map(old.map((x) => [x.id, x]));
+      const did = new Map(done.map((x) => [x.id, x]));
+      const out: T[] = [];
+      for (const x of cur) {
+        const o = was.get(x.id);
+        const d = did.get(x.id);
+        if (d && !o) continue; // the action made it
+        if (!o || !d || same(o, d)) {
+          out.push(x);
+          continue;
+        }
+        // The action changed it: only the fields it touched go back.
+        const back = { ...x } as Record<string, unknown>;
+        for (const k of new Set([...Object.keys(o), ...Object.keys(d)])) {
+          const a = (o as unknown as Record<string, unknown>)[k];
+          if (!same(a, (d as unknown as Record<string, unknown>)[k])) back[k] = a;
+        }
+        out.push(back as unknown as T);
+      }
+      for (const o of old) if (!did.has(o.id) && !cur.some((x) => x.id === o.id)) out.push(o); // the action took it away
+      return out;
+    };
+    commit({
+      ...state,
+      logs: restore(state.logs, before.logs, after.logs),
+      comments: restore(state.comments, before.comments, after.comments),
+      recs: restore(state.recs, before.recs, after.recs),
+      later: restore(state.later, before.later, after.later)
+    });
+  };
 }
 
 // ---------------------------------------------------------------------------
 // Selectors
 // ---------------------------------------------------------------------------
 
-export const friendOf = (u: UserId): UserId => (u === 'deandra' ? 'alex' : 'deandra');
-export const userName = (u: UserId) => USERS[u].name;
+/** Stands in for your friend until they've signed in for the first time. */
+export const NOBODY = 'nobody';
+
+export const friendOf = (u: UserId): UserId => Object.keys(state.users).find((id) => id !== u) ?? NOBODY;
+export const friendJoined = (): boolean => friendOf(state.me) !== NOBODY;
+export const userName = (u: UserId): string => state.users[u]?.name || 'Friend';
+/** Your friend's name for sentences: "Recommend to Alex", or "your friend" before they've signed in. */
+export const friendName = (): string => (friendJoined() ? userName(friendOf(state.me)) : 'your friend');
+export const initialOf = (u: UserId): string => (userName(u).trim()[0] ?? '?').toUpperCase();
+
+/** The first day that counts: 1 January 2027, or the day you joined if that was earlier. */
+export function startDay(s: State, u: UserId): string {
+  const j = s.users[u]?.joined?.slice(0, 10);
+  return j && j < YEAR_START ? j : YEAR_START;
+}
 
 export function logsOf(s: State, u: UserId): Log[] {
   return s.logs.filter((l) => l.userId === u);
 }
 
+/** Look-up tables per list, built once each time the list changes: calendars ask about hundreds of days at a time. */
+function indexed<T extends object, I>(build: (list: T[]) => I): (list: T[]) => I {
+  const made = new WeakMap<T[], I>();
+  return (list) => {
+    let i = made.get(list);
+    if (!i) made.set(list, (i = build(list)));
+    return i;
+  };
+}
+const logsByDay = indexed((logs: Log[]) => {
+  const m = new Map<string, Log>();
+  for (const l of logs) if (!m.has(`${l.userId}|${l.date}`)) m.set(`${l.userId}|${l.date}`, l);
+  return m;
+});
+const loggedAlbums = indexed((logs: Log[]) => new Set(logs.map((l) => `${l.userId}|${l.albumId}`)));
+
 export function logOn(s: State, u: UserId, date: string): Log | undefined {
-  return s.logs.find((l) => l.userId === u && l.date === date);
+  return logsByDay(s.logs).get(`${u}|${date}`);
 }
 
+/** The album planned for a day (not rated yet; a rated day has a log instead). */
 export function scheduledOn(s: State, u: UserId, date: string) {
   return s.later.find((i) => i.userId === u && i.scheduledFor === date);
 }
+
+/** In Listen later without a day to come: it never had one, or that day went by without a rating. */
+export const hasNoDay = (i: LaterItem, today: string): boolean => !i.scheduledFor || i.scheduledFor < today;
 
 export function laterItem(s: State, u: UserId, albumId: string) {
   return s.later.find((i) => i.userId === u && i.albumId === albumId);
 }
 
-export function isLate(log: Log): boolean {
-  return log.createdAt.slice(0, 10) > log.date;
+/** Logged on a different day than the one it's for: filled in late, or rated ahead of a busy day. */
+export function otherDay(log: Log): boolean {
+  return log.createdAt.slice(0, 10) !== log.date;
 }
 
 /** Is this log's rating hidden from the viewer? */
@@ -165,9 +634,10 @@ export function isHidden(s: State, log: Log, viewer: UserId): boolean {
   if (log.userId === viewer) return false;
   if (s.revealed.includes(`${viewer}:${log.id}`)) return false;
   // Once you've logged the same album yourself, theirs is no longer a spoiler.
-  return !s.logs.some((l) => l.userId === viewer && l.albumId === log.albumId);
+  return !loggedAlbums(s.logs).has(`${viewer}|${log.albumId}`);
 }
 
+// Streaks and stats count rated days only: a planned album isn't a listen until it's rated.
 export function streak(s: State, u: UserId, today: string): number {
   const days = new Set(logsOf(s, u).map((l) => l.date));
   let d = days.has(today) ? today : addDays(today, -1);
@@ -192,37 +662,21 @@ export function longestStreak(s: State, u: UserId): number {
   return best;
 }
 
-/** Past days this year (before today) with no log, newest first. */
+/** Past days (before today, from your first day) with nothing on them, newest first. */
 export function missedDays(s: State, u: UserId, today: string): string[] {
-  const days = new Set(logsOf(s, u).map((l) => l.date));
+  const days = new Set([...logsOf(s, u).map((l) => l.date), ...s.later.filter((i) => i.userId === u && i.scheduledFor).map((i) => i.scheduledFor!)]);
+  const from = startDay(s, u);
   const out: string[] = [];
-  for (let d = addDays(today, -1); d >= YEAR_START; d = addDays(d, -1)) if (!days.has(d)) out.push(d);
+  for (let d = addDays(today, -1); d >= from; d = addDays(d, -1)) if (!days.has(d)) out.push(d);
   return out;
 }
 
 export function pendingRecs(s: State, u: UserId) {
-  return s.recs.filter((r) => r.to === u && r.status === 'pending');
+  return s.recs.filter((r) => r.from !== u && r.status === 'pending');
 }
 
-export function notifications(s: State, me: UserId): Notification[] {
-  const friend = friendOf(me);
-  const out: Notification[] = [];
-  for (const r of s.recs) if (r.to === me) out.push({ id: `n-${r.id}`, kind: 'rec', at: r.createdAt, albumId: r.albumId, recId: r.id, text: r.note });
-  for (const l of s.logs) {
-    if (l.userId === friend) out.push({ id: `n-${l.id}`, kind: 'log', at: l.createdAt, albumId: l.albumId, logId: l.id });
-    if (l.userId === me) for (const lk of l.likes) if (lk.userId === friend) out.push({ id: `n-like-${l.id}`, kind: 'like', at: lk.at, albumId: l.albumId, logId: l.id });
-  }
-  for (const c of s.comments) {
-    if (c.userId !== friend) continue;
-    const l = s.logs.find((x) => x.id === c.logId);
-    if (l && l.userId === me) out.push({ id: `n-${c.id}`, kind: 'comment', at: c.createdAt, albumId: l.albumId, logId: l.id, text: c.text });
-  }
-  return out.sort((a, b) => (a.at < b.at ? 1 : -1));
-}
-
-export function unreadCount(s: State, me: UserId): number {
-  return notifications(s, me).filter((x) => x.at > s.lastSeen[me]).length;
-}
+export const notifications = (s: State, me: UserId): Notification[] => inbox(s, me, friendOf(me));
+export const unreadCount = (s: State, me: UserId): number => newer(notifications(s, me), s.lastSeen[me]);
 
 // ---------------------------------------------------------------------------
 // Actions
@@ -230,29 +684,23 @@ export function unreadCount(s: State, me: UserId): number {
 
 const uid = (p: string) => `${p}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 
-export function signIn(u: UserId) {
-  commit({ ...state, signedIn: true, me: u });
-}
-export function signOut() {
-  commit({ ...state, signedIn: false });
-}
-export function switchUser(u: UserId) {
-  commit({ ...state, me: u });
-}
-
-export function resetDemo(dataset: Dataset) {
-  const next = seed(dataset);
-  next.me = state.me;
-  clockBase = parseStamp(DEMO_NOW[dataset]).getTime();
-  realStart = Date.now();
-  ui = { ...ui, sheet: null, ready: false };
-  commit(next);
-  window.setTimeout(() => setUI({ ready: true }), 700);
-}
-
 export function setSetting<K extends keyof Settings>(key: K, value: Settings[K]) {
   const me = state.me;
-  commit({ ...state, settings: { ...state.settings, [me]: { ...state.settings[me], [key]: value } } });
+  commit({ ...state, settings: { ...state.settings, [me]: { ...defaultSettings(), ...state.settings[me], [key]: value } } });
+}
+
+export const skipped = (s: State): string[] => s.settings[s.me]?.skip ?? [];
+/** Takes free days off Coming up, or puts them back. Days gone by don't have to be kept. */
+export function setSkipped(days: string[]) {
+  const today = todayKey();
+  setSetting('skip', [...new Set(days)].filter((d) => d >= today).sort());
+}
+
+export function setName(name: string) {
+  const me = state.me;
+  const p = state.users[me];
+  if (!p || !name.trim() || p.name === name.trim()) return;
+  commit({ ...state, users: { ...state.users, [me]: { ...p, name: name.trim() } } });
 }
 
 export interface LogInput {
@@ -276,14 +724,14 @@ export function saveLog(input: LogInput, editId?: string): string {
     logs: [...state.logs, log],
     // Logged albums leave Listen later; a pick becomes "logged".
     later: state.later.filter((i) => !(i.userId === me && i.albumId === input.albumId)),
-    recs: state.recs.map((r) => (r.to === me && r.albumId === input.albumId && r.status !== 'passed' ? { ...r, status: 'logged' } : r))
+    recs: state.recs.map((r) => (r.from !== me && r.albumId === input.albumId && r.status !== 'passed' ? { ...r, status: 'logged' } : r))
   });
   return log.id;
 }
 
-/** Delete one of your logs, with its comments. */
+/** Delete one of your logs. Its comments stay behind (unseen), so undo brings them back too. */
 export function deleteLog(logId: string) {
-  commit({ ...state, logs: state.logs.filter((l) => l.id !== logId), comments: state.comments.filter((c) => c.logId !== logId) });
+  commit({ ...state, logs: state.logs.filter((l) => l.id !== logId) });
 }
 
 export function reveal(logId: string) {
@@ -303,8 +751,14 @@ export function toggleLike(logId: string) {
   });
 }
 
-export function addComment(logId: string, text: string) {
+/** Comments are one line, also when what's pasted has more. */
+export const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
+export function addComment(logId: string, words: string) {
+  const text = oneLine(words);
   commit({ ...state, comments: [...state.comments, { id: uid('c'), logId, userId: state.me, text, createdAt: nowStamp() }] });
+}
+export function deleteComment(id: string) {
+  commit({ ...state, comments: state.comments.filter((c) => c.id !== id) });
 }
 
 export function addToLater(albumId: string, source: LaterSource = 'self') {
@@ -313,7 +767,7 @@ export function addToLater(albumId: string, source: LaterSource = 'self') {
   commit({
     ...state,
     later: [...state.later, { id: uid('later'), userId: me, albumId, addedAt: nowStamp(), source, scheduledFor: null }],
-    recs: state.recs.map((r) => (r.to === me && r.albumId === albumId && r.status === 'pending' ? { ...r, status: 'saved' } : r))
+    recs: state.recs.map((r) => (r.from !== me && r.albumId === albumId && r.status === 'pending' ? { ...r, status: 'saved' } : r))
   });
 }
 
@@ -322,11 +776,12 @@ export function removeFromLater(albumId: string) {
   commit({ ...state, later: state.later.filter((i) => !(i.userId === me && i.albumId === albumId)) });
 }
 
-/** Schedule an album for a day (or clear the date). Adds it to Listen later if needed. */
+/** Plan an album for a day (or clear its day). Adds it to Listen later if needed. */
 export function schedule(albumId: string, date: string | null) {
   const me = state.me;
-  const pending = state.recs.some((r) => r.to === me && r.albumId === albumId && r.status === 'pending');
+  const pending = state.recs.some((r) => r.from !== me && r.albumId === albumId && r.status === 'pending');
   if (!laterItem(state, me, albumId)) addToLater(albumId, pending ? 'rec' : 'self');
+  if (date && skipped(state).includes(date)) setSkipped(skipped(state).filter((d) => d !== date));
   commit({
     ...state,
     later: state.later.map((i) => {
@@ -339,12 +794,17 @@ export function schedule(albumId: string, date: string | null) {
   });
 }
 
-/** Swap the days of your logs on two dates. If only one of them has a log, it moves to the other date. */
-export function swapLogDates(a: string, b: string) {
+/**
+ * Swap whatever is on two of your days: a log or a planned album. If only one of them holds
+ * something, it moves to the other day.
+ */
+export function swapDayItems(a: string, b: string) {
   const me = state.me;
+  const flip = (d: string | null) => (d === a ? b : d === b ? a : d);
   commit({
     ...state,
-    logs: state.logs.map((l) => (l.userId !== me ? l : l.date === a ? { ...l, date: b } : l.date === b ? { ...l, date: a } : l))
+    logs: state.logs.map((l) => (l.userId === me ? { ...l, date: flip(l.date)! } : l)),
+    later: state.later.map((i) => (i.userId === me && i.scheduledFor ? { ...i, scheduledFor: flip(i.scheduledFor) } : i))
   });
 }
 
@@ -369,33 +829,24 @@ export function swapDays(a: string, b: string) {
   });
 }
 
-/** Choose a random unscheduled album and put it on the first free day from today. */
-export function pickForMe(): { albumId: string; date: string } | null {
-  const me = state.me;
-  const pool = state.later.filter((i) => i.userId === me && !i.scheduledFor);
-  if (!pool.length) return null;
-  const choice = pool[Math.floor(Math.random() * pool.length)];
-  let d = todayKey();
-  while (logOn(state, me, d) || scheduledOn(state, me, d)) d = addDays(d, 1);
-  schedule(choice.albumId, d);
-  return { albumId: choice.albumId, date: d };
-}
-
 export function recommend(albumId: string, note: string) {
   const me = state.me;
   commit({
     ...state,
-    recs: [...state.recs, { id: uid('rec'), from: me, to: friendOf(me), albumId, note, createdAt: nowStamp(), status: 'pending' }]
+    // Before your friend's first sign-in their id isn't known yet; the pick is theirs either way.
+    recs: [...state.recs, { id: uid('rec'), from: me, to: friendJoined() ? friendOf(me) : '', albumId, note, createdAt: nowStamp(), status: 'pending' }]
   });
 }
 
 export function passRec(albumId: string) {
   const me = state.me;
-  commit({ ...state, recs: state.recs.map((r) => (r.to === me && r.albumId === albumId && r.status === 'pending' ? { ...r, status: 'passed' } : r)) });
+  commit({ ...state, recs: state.recs.map((r) => (r.from !== me && r.albumId === albumId && r.status === 'pending' ? { ...r, status: 'passed' } : r)) });
 }
 
 export function markSeen() {
   commit({ ...state, lastSeen: { ...state.lastSeen, [state.me]: nowStamp() } });
 }
 
-export const ALBUM_COUNT = CATALOG.length;
+
+// In development, editing this file reloads the page rather than running two copies of the sync side by side.
+if (import.meta.hot) import.meta.hot.accept(() => window.location.reload());

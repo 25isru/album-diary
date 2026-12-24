@@ -1,20 +1,37 @@
-export type UserId = 'deandra' | 'alex';
+/** Firebase Auth uid. */
+export type UserId = string;
 
-export interface User {
+export interface Profile {
   id: UserId;
   name: string;
-  initial: string;
+  photo: string | null;
+  /** First sign-in (local stamp). Days before it don't count as missed. */
+  joined: string;
 }
 
-export type Shape = 'circle' | 'bar' | 'arch' | 'inset' | 'half' | 'dot' | 'stripes' | 'ring' | 'diag';
-
 export interface Album {
+  /** "it" + Apple's collection id, or "mb" + MusicBrainz's release group id. */
   id: string;
   title: string;
   artist: string;
   year: number;
+  /** Apple's genre, for when MusicBrainz has none (see genres.ts). */
   genre: string;
-  cover: { bg: string; fg: string; shape: Shape };
+  /** Up to two exact genres from MusicBrainz, best first. Missing until looked up, empty if it has none. */
+  genres?: string[];
+  /** Its id on Spotify, from MusicBrainz. Missing until looked up, empty if it has none. */
+  spotify?: string;
+  /** Artwork URL (other sizes can be asked for, see artUrl). Empty if there is none. */
+  art: string;
+  /** Its colour, from the artwork, and which way of working it out it came from (see tone.ts). */
+  cover: { bg: string; v?: number };
+  /** Whether `cover` has been worked out from the artwork yet. */
+  toned: boolean;
+  itunesId: number;
+  tracks: number;
+  /** Apple Music page. */
+  url: string;
+  kind: 'album' | 'ep' | 'single';
 }
 
 export interface Like {
@@ -50,6 +67,7 @@ export type RecStatus = 'pending' | 'saved' | 'logged' | 'passed';
 export interface Rec {
   id: string;
   from: UserId;
+  /** Empty when sent before the friend's first sign-in. The recipient is always whoever didn't send it. */
   to: UserId;
   albumId: string;
   note: string;
@@ -59,6 +77,10 @@ export interface Rec {
 
 export type LaterSource = 'self' | 'feed' | 'rec';
 
+/**
+ * An album in your Listen later list. With a day it's planned: it shows on that day, and becomes a
+ * log when you rate it. A planned day that passes stays on its day, not rated yet.
+ */
 export interface LaterItem {
   id: string;
   userId: UserId;
@@ -69,21 +91,24 @@ export interface LaterItem {
 }
 
 export interface Settings {
-  reminder: string;
+  /** Morning push: today's planned album, or a nudge to pick one. "HH:MM". */
+  morning: string;
+  morningOn: boolean;
+  /** Evening push, only if today still isn't rated. "HH:MM". */
+  evening: string;
+  eveningOn: boolean;
   notifyLogs: boolean;
   notifyPicks: boolean;
   notifySocial: boolean;
+  /** Where Play opens albums. Empty until you've chosen. */
+  playIn: '' | 'Apple Music' | 'Spotify' | 'YouTube Music';
+  /** Free days you've taken off Coming up. */
+  skip?: string[];
 }
 
-export type Dataset = 'full' | 'empty';
-
 export interface State {
-  version: 1;
-  signedIn: boolean;
   me: UserId;
-  dataset: Dataset;
-  /** Demo clock: the fake "now" when the data was last saved. */
-  clock: string;
+  users: Record<UserId, Profile>;
   logs: Log[];
   comments: Comment[];
   recs: Rec[];

@@ -1,77 +1,96 @@
-import { resetDemo, setSetting, toast, useStore, userName } from '../data/store';
+import { useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { signOutOfGoogle, useAuth } from '../data/auth';
-import type { Settings } from '../data/types';
-import { back, replace } from '../router';
-import { resetPrefs } from '../data/prefs';
+import { demo, setDemo } from '../data/demo';
+import { fitTitle } from '../data/fit';
+import { deviceName, useSize } from '../data/media';
+import { usePush } from '../data/push';
+import { defaultSettings, friendName, openSheet, setName, setSetting, useData, userName } from '../data/store';
+import { AMBER, toneVars } from '../data/tone';
+import { back } from '../router';
 import { Icon } from '../components/Icon';
-import { Avatar } from '../components/ui';
+import { BackBar, Page } from '../components/Page';
+import { Switch } from '../components/ui';
 
 export function SettingsScreen() {
-  const { state } = useStore();
+  const { state } = useData();
   const { email } = useAuth();
+  const { bp, w } = useSize();
   const me = state.me;
-  const s = state.settings[me];
+  const s = state.settings[me] ?? defaultSettings();
+  const push = usePush(me);
+  const [typing, setTyping] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const name = typing ?? userName(me);
 
-  const Toggle = ({ k, label }: { k: 'notifyLogs' | 'notifyPicks' | 'notifySocial'; label: string }) => (
-    <div className="row compact" style={{ cursor: 'default' }}>
-      <span className="grow" id={`t-${k}`}>{label}</span>
-      <button type="button" role="switch" className="toggle" aria-labelledby={`t-${k}`} aria-checked={s[k]} onClick={() => setSetting(k, !s[k] as Settings[typeof k])} />
+  const edit = () => {
+    flushSync(() => setTyping(userName(me)));
+    input.current!.focus();
+    input.current!.select();
+  };
+  const done = () => {
+    if (typing?.trim()) setName(typing.trim());
+    setTyping(null);
+  };
+  const signOut = () => openSheet({ kind: 'ask', title: 'Sign out?', yes: 'Sign out', no: 'Stay', danger: true, onYes: () => void signOutOfGoogle() });
+
+  // Plain functions, not components: one made in here would be new on every render, and its field would lose focus.
+  const row = (label: string, end: ReactNode, sub?: ReactNode) => (
+    <div className="set-row"><span>{label}{sub && <span className="sub">{sub}</span>}</span><span className="set-end">{end}</span></div>
+  );
+  const toggle = (k: 'notifyLogs' | 'notifyPicks' | 'notifySocial', label: string) => row(label, <Switch label={label} on={s[k]} onChange={() => setSetting(k, !s[k])} />);
+  const reminder = (time: 'morning' | 'evening', on: 'morningOn' | 'eveningOn', label: string, fallback: string, sub?: string) => row(label, (
+    <>
+      <input type="time" className="time" aria-label={`${label}, time`} value={s[time]} disabled={!s[on]} onChange={(e) => setSetting(time, e.target.value || fallback)} />
+      <Switch label={label} on={s[on]} onChange={() => setSetting(on, !s[on])} />
+    </>
+  ), sub);
+  const why = { install: 'Add Rotation to your Home Screen first', unsupported: 'Not available in this browser', blocked: 'Turned off in your settings', loading: '' }[push.status as 'install' | 'unsupported' | 'blocked' | 'loading'];
+  const friend = friendName();
+  const rows = (
+    <div className="set-rows">
+      {row(`On this ${deviceName()}`, (push.status === 'on' || push.status === 'off') && <Switch label={`Notifications on this ${deviceName()}`} on={push.status === 'on'} busy={push.busy} onChange={push.toggle} />, why)}
+      {toggle('notifyLogs', `When ${friend} logs`)}
+      {toggle('notifyPicks', `Picks from ${friend}`)}
+      {toggle('notifySocial', 'Likes and comments')}
+      {reminder('morning', 'morningOn', 'Morning reminder', '09:00')}
+      {reminder('evening', 'eveningOn', 'Evening reminder', '21:00', 'Only if you haven’t logged')}
+      <button type="button" className="set-row" onClick={() => openSheet({ kind: 'play' })}><span>Play in</span><span className="set-end soft">{s.playIn || 'Choose'}<Icon name="down" size={15} stroke={2.4} /></span></button>
+      {row('Demo', <Switch label="Demo" on={demo} onChange={() => setDemo(!demo)} />, 'Half a year of made-up logs')}
+      {bp !== 'desktop' && <button type="button" className="set-row danger" onClick={signOut}>Sign out</button>}
     </div>
   );
 
+  // The name fits on one line, also while it's being typed.
+  const big = (width: number, max: number) => {
+    const { size, line } = fitTitle(name || ' ', width, Math.round(max * 1.04), max, { min: 20, lh: 1.04, track: -0.04 });
+    const style = { fontSize: size, lineHeight: `${line}px`, height: Math.round(max * 1.04) };
+    return typing === null ? <h1 className="title set-name" style={style}>{name}</h1>
+      : <input ref={input} className="title set-name" style={style} aria-label="Your name" value={typing} maxLength={40} autoComplete="given-name" enterKeyHint="done" onChange={(e) => setTyping(e.target.value)} onBlur={done} onKeyDown={(e) => (e.key === 'Enter' ? e.currentTarget.blur() : e.key === 'Escape' && setTyping(null))} />;
+  };
+  // Tapping Done takes the focus from the field first, which saves it.
+  const change = <button type="button" className="text-btn" onPointerDown={(e) => typing !== null && e.preventDefault()} onClick={() => (typing === null ? edit() : done())}>{typing === null ? 'Edit' : 'Done'}</button>;
+
+  if (bp === 'desktop') {
+    return (
+      <Page noTabs className="set-wide">
+        <section className="set-me tone" style={toneVars(AMBER)}>{big(384, 92)}<p>{email}</p><div className="set-acts">{change}<button type="button" className="text-btn" onClick={signOut}>Sign out</button></div></section>
+        {rows}
+      </Page>
+    );
+  }
+  if (bp === 'tablet') {
+    return (
+      <Page noTabs barColor={AMBER}>
+        <section className="set-me tone" style={toneVars(AMBER)}>{big(w - 52, 92)}<div className="set-acts"><p>{email}</p>{change}</div></section>
+        {rows}
+      </Page>
+    );
+  }
   return (
-    <>
-      <main className="page no-tabs" style={{ paddingTop: 'calc(var(--safe-top) + 60px)' }}>
-        <div className="row-12" style={{ marginTop: 8 }}>
-          <Avatar user={me} me={me} size={56} />
-          <div className="stack-4" style={{ gap: 0 }}>
-            <span className="h">{userName(me)}</span>
-            <span className="meta">{email}</span>
-          </div>
-        </div>
-
-        <section className="section" aria-label="Notifications">
-          <span className="caps">Notifications</span>
-          <div className="list">
-            <label className="row compact" style={{ cursor: 'default' }}>
-              <span className="grow">Daily reminder</span>
-              <input type="time" className="field" value={s.reminder} onChange={(e) => setSetting('reminder', e.target.value || '19:00')}
-                style={{ width: 'auto', height: 36, padding: '0 12px', borderRadius: 12 }} />
-            </label>
-            <Toggle k="notifyLogs" label={`When ${userName(me === 'deandra' ? 'alex' : 'deandra')} logs`} />
-            <Toggle k="notifyPicks" label="Picks for you" />
-            <Toggle k="notifySocial" label="Likes and comments" />
-          </div>
-        </section>
-
-        <section className="section" aria-label="Demo">
-          <span className="caps">Demo</span>
-          <div className="list">
-            <button type="button" className="row compact" onClick={() => { resetDemo('full'); resetPrefs(); toast('Demo reset to 12 January'); replace('/today'); }}>
-              <Icon name="undo" size={20} /><span className="grow">Reset demo data</span>
-            </button>
-            <button type="button" className="row compact" onClick={() => { resetDemo('empty'); resetPrefs(); toast('Starting fresh on 1 January'); replace('/today'); }}>
-              <Icon name="calendar" size={20} /><span className="grow">Start from day one</span>
-            </button>
-          </div>
-        </section>
-
-        <section className="section">
-          <div className="list">
-            <button type="button" className="row compact" onClick={() => void signOutOfGoogle()} style={{ color: '#FF8A80' }}>
-              <span className="grow">Sign out</span>
-            </button>
-          </div>
-        </section>
-      </main>
-      <header className="frost-header" style={{ paddingBottom: 8 }}>
-        <div className="top-row" style={{ justifyContent: 'flex-start' }}>
-          <button type="button" className="icon-btn quiet" aria-label="Back" onClick={() => back()} style={{ marginLeft: -4 }}>
-            <Icon name="chevronLeft" size={20} stroke={2} />
-          </button>
-          <h1 className="h">Settings</h1>
-        </div>
-      </header>
-    </>
+    <Page noTabs barColor={AMBER} past={70} bar={<BackBar title={userName(me)} late onBack={() => back()}>{change}</BackBar>}>
+      <section className="set-me tone" style={toneVars(AMBER)}>{big(w - 32, 60)}<p>{email}</p></section>
+      {rows}
+    </Page>
   );
 }

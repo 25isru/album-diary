@@ -5,3 +5,4 @@ dist
 *-debug.log
 firebase-export-*
 .claude/
+.firebase/

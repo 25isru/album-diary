@@ -2,12 +2,16 @@
   "name": "Rotation",
   "short_name": "Rotation",
   "description": "One album a day, for two.",
+  "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#09090B",
-  "theme_color": "#09090B",
+  "background_color": "#0b0b0c",
+  "theme_color": "#0b0b0c",
   "icons": [
-    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+    { "src": "halves-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "halves-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "halves-mask-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "halves.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
   ]
 }

@@ -7,10 +7,10 @@ interface ImportMetaEnv {
   readonly VITE_FIREBASE_APP_ID?: string;
   /** "true" to use the local emulators even when a real project is configured. */
   readonly VITE_USE_EMULATORS?: string;
-  readonly VITE_AUTH_EMULATOR_HOST?: string;
+  readonly VITE_EMULATOR_HOST?: string;
 }
-/** SHA-256 of each member's email (lowercase) → who they are. Built from ROTATION_MEMBERS. */
-declare const __MEMBERS__: Record<string, 'alex' | 'deandra'>;
+/** SHA-256 (hex) of each member's lowercase email. Built from ROTATION_MEMBERS. */
+declare const __MEMBERS__: string[];
 
 interface ImportMeta {
   readonly env: ImportMetaEnv;

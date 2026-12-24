@@ -1,42 +1,48 @@
-// Album actions shared by the album popup, search rows and lists, each with its toast.
-import { album } from './catalog';
-import { fmtShort } from './dates';
+// Album actions shared by the album page, search rows and lists, each with its message.
+import { album, shortTitle } from './albums';
+import { fmtDay } from './dates';
 import { addToLater, getState, laterItem, openSheet, removeFromLater, schedule, todayKey, toast, undoPoint } from './store';
 
+/** Saves an album to Listen later, or takes it out again. */
 export function toggleLater(albumId: string) {
   const s = getState();
   const undo = undoPoint();
   if (laterItem(s, s.me, albumId)) {
     removeFromLater(albumId);
-    toast(`Removed ${album(albumId).title}`, undo);
+    toast(`Removed ${shortTitle(album(albumId).title)}`, undo);
   } else {
-    const pick = s.recs.some((r) => r.to === s.me && r.albumId === albumId && r.status === 'pending');
+    const pick = s.recs.some((r) => r.from !== s.me && r.albumId === albumId && r.status === 'pending');
     addToLater(albumId, pick ? 'rec' : 'self');
-    toast(`Added ${album(albumId).title} to Listen later`, undo);
+    toast('In Listen later', { label: 'Pick a day', run: () => pickDay(albumId) });
   }
 }
 
-/** The day this album is scheduled for, if it's today or later. */
+/** The day this album is planned for, if it's today or later. */
 export function scheduledFor(albumId: string): string | null {
   const s = getState();
   const d = laterItem(s, s.me, albumId)?.scheduledFor;
   return d && d >= todayKey() ? d : null;
 }
 
-export function pickDay(albumId: string) {
-  const a = album(albumId);
-  openSheet({
-    kind: 'date', title: 'Pick a day', mode: 'future', albumId, selected: scheduledFor(albumId) ?? undefined,
-    onPick: (key) => {
-      const undo = undoPoint();
-      schedule(albumId, key);
-      toast(key === todayKey() ? `${a.title} is today’s album` : `${a.title} scheduled for ${fmtShort(key)}`, undo);
-    }
-  });
+/** "today" or "3 July". */
+export const dayName = (key: string) => (key === todayKey() ? 'today' : fmtDay(key));
+
+export function saveForDay(albumId: string, day: string) {
+  const undo = undoPoint();
+  schedule(albumId, day);
+  toast(`Saved for ${dayName(day)}`, undo);
 }
 
-export function unschedule(albumId: string) {
+export function pickDay(albumId: string) {
+  openSheet({ kind: 'date', title: 'Which day?', mode: 'future', albumId, selected: scheduledFor(albumId) ?? undefined, onPick: (key) => saveForDay(albumId, key) });
+}
+
+/** Take an album off its day. It stays in Listen later, with no day. */
+export function removeFromDay(albumId: string) {
+  const s = getState();
+  const d = laterItem(s, s.me, albumId)?.scheduledFor;
+  if (!d) return;
   const undo = undoPoint();
   schedule(albumId, null);
-  toast(`${album(albumId).title} unscheduled`, undo);
+  toast(d === todayKey() ? `Removed ${shortTitle(album(albumId).title)}` : `No longer on ${fmtDay(d)}`, undo);
 }

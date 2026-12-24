@@ -1,4 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react';
+import { COUNTRY } from './albums';
+import { musicBrainzTracks } from './musicbrainz';
 import type { Album } from './types';
 
 // Tracklists and 30-second previews from Apple's free iTunes Search API (no key needed).
@@ -14,7 +16,7 @@ export interface Track {
 
 export type Tracks = { status: 'loading' } | { status: 'ok'; tracks: Track[] } | { status: 'none' };
 
-const KEY = 'rotation.tracks.v3';
+const KEY = 'rotation.tracks.v4';
 const cache = new Map<string, Tracks>();
 try {
   const saved = JSON.parse(localStorage.getItem(KEY) || '{}') as Record<string, Track[]>;
@@ -44,9 +46,7 @@ export function norm(s: string, loose = false): string {
   return t.replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
 }
 
-interface ITunesAlbum { collectionId: number; collectionName: string; artistName: string; trackCount?: number }
 interface ITunesTrack { wrapperType: string; kind?: string; artistName?: string; trackNumber?: number; discNumber?: number; trackName?: string; trackTimeMillis?: number; previewUrl?: string }
-interface ITunesArtist { artistId: number; artistName: string }
 
 // One request at a time, so a feed full of albums doesn't trip the API's rate limit.
 let queue: Promise<unknown> = Promise.resolve();
@@ -60,58 +60,15 @@ function get<T>(url: string): Promise<T> {
   return next;
 }
 
-// Bracketed bits that only describe an edition, so "Revolver (Remastered)" still counts as Revolver.
-// Anything else in brackets ("(II)") makes it a different album.
-const EDITION = /remaster|deluxe|edition|version|anniversary|expanded|bonus|mono|stereo|explicit|clean|reissue|special|mix|\b(19|20)\d\d\b/i;
-const onlyEditionTags = (s: string) => [...s.matchAll(/\((.*?)\)|\[(.*?)\]/g)].every((m) => EDITION.test(m[1] ?? m[2] ?? ''));
-
-function score(c: ITunesAlbum, a: Album): number {
-  const title = norm(a.title);
-  const name = norm(c.collectionName);
-  const artist = norm(a.artist);
-  const by = norm(c.artistName);
-  let s = 0;
-  if (name === title) s += 5;
-  else if (norm(c.collectionName, true) === norm(a.title, true) && onlyEditionTags(c.collectionName) && onlyEditionTags(a.title)) s += 4;
-  else if (name.length >= 3 && title.endsWith(` ${name}`) && by === artist) s += 2; // "(III)" for "Crystal Castles (III)"
-  else if (name.startsWith(title) || title.startsWith(name)) s += 1;
-  if (by === artist) s += 3;
-  else if (by.includes(artist) || artist.includes(by)) s += 1;
-  if (/\b(live|karaoke|tribute|instrumental)\b/.test(name) && !/\b(live|karaoke|tribute|instrumental)\b/.test(title)) s -= 2;
-  return s;
-}
-
 const API = 'https://itunes.apple.com';
 
-const size = (c: ITunesAlbum) => ((c.trackCount ?? 0) < 4 ? 1000 : c.trackCount ?? 0);
-
-function pickAlbum(list: ITunesAlbum[], a: Album): ITunesAlbum | undefined {
-  return list
-    .filter((c) => c.collectionId && c.collectionName)
-    .map((c) => ({ c, s: score(c, a) }))
-    .filter((x) => x.s >= 5)
-    // Same score: the standard edition (fewest tracks, but not a single) over deluxe box sets.
-    .sort((x, y) => y.s - x.s || size(x.c) - size(y.c))[0]?.c;
-}
-
-async function findAlbum(a: Album): Promise<ITunesAlbum | undefined> {
-  // 1. Search for "artist title".
-  const q = new URLSearchParams({ term: `${a.artist} ${a.title}`, entity: 'album', media: 'music', limit: '15' });
-  const hit = pickAlbum((await get<{ results: ITunesAlbum[] }>(`${API}/search?${q}`)).results, a);
-  if (hit) return hit;
-  // 2. The search misses some albums (numbers, lowercase titles), so look through the artist's albums.
-  const qa = new URLSearchParams({ term: a.artist, entity: 'musicArtist', media: 'music', limit: '5' });
-  const artists = (await get<{ results: ITunesArtist[] }>(`${API}/search?${qa}`)).results;
-  const artist = artists.find((x) => norm(x.artistName) === norm(a.artist)) ?? artists[0];
-  if (!artist) return undefined;
-  const albums = (await get<{ results: ITunesAlbum[] }>(`${API}/lookup?id=${artist.artistId}&entity=album&limit=200`)).results;
-  return pickAlbum(albums, a);
-}
-
 async function fetchTracks(a: Album): Promise<Track[] | null> {
-  const best = await findAlbum(a);
-  if (!best) return null;
-  const songs = await get<{ results: ITunesTrack[] }>(`${API}/lookup?id=${best.collectionId}&entity=song&limit=200`);
+  if (a.id.startsWith('mb')) {
+    const list = await musicBrainzTracks(a.id);
+    return list.length ? list.map((t) => ({ ...t, preview: null })) : null;
+  }
+  if (!a.itunesId) return null;
+  const songs = await get<{ results: ITunesTrack[] }>(`${API}/lookup?id=${a.itunesId}&entity=song&limit=200&country=${COUNTRY}&lang=en_us`);
   const tracks = songs.results
     .filter((t) => t.wrapperType === 'track' && t.trackName)
     .map((t) => ({ n: t.trackNumber ?? 0, disc: t.discNumber ?? 1, name: t.trackName!, ms: t.trackTimeMillis ?? 0, preview: t.previewUrl ?? null }))
@@ -121,7 +78,7 @@ async function fetchTracks(a: Album): Promise<Track[] | null> {
 
 const inflight = new Map<string, Promise<Track[] | null>>();
 
-/** Look up an album's tracks (cached). Resolves to null when Apple doesn't have it. */
+/** Look up an album's tracks (cached). Resolves to null when there isn't one. */
 export function loadTracks(a: Album): Promise<Track[] | null> {
   const hit = cache.get(a.id);
   if (hit?.status === 'ok') return Promise.resolve(hit.tracks);
@@ -178,7 +135,7 @@ export async function findPreview(a: Album, name: string): Promise<{ url: string
   const t = tracks ? findTrack(tracks, name) : undefined;
   if (t?.preview) return { url: t.preview, albumFound: true };
   try {
-    const q = new URLSearchParams({ term: `${a.artist} ${name}`, entity: 'song', media: 'music', limit: '10' });
+    const q = new URLSearchParams({ term: `${a.artist} ${name}`, entity: 'song', limit: '10', country: COUNTRY });
     const songs = (await get<{ results: ITunesTrack[] }>(`${API}/search?${q}`)).results;
     const artist = norm(a.artist);
     const song = songs.find((s) => s.previewUrl && s.trackName && norm(s.artistName ?? '').includes(artist) && findTrack([{ n: 0, disc: 1, name: s.trackName, ms: 0, preview: null }], name));

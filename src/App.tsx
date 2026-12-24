@@ -1,81 +1,178 @@
-import { useEffect, useRef, type CSSProperties } from 'react';
-import { openSheet, useStore } from './data/store';
+import { Activity, memo, useEffect, useState, type ComponentType, type ReactNode } from 'react';
+import { demo, setDemo } from './data/demo';
+import { openInbox, openSheet, sheetOpen, unreadCount, useData } from './data/store';
+import { showUnread, stayQuiet } from './data/push';
 import { useBreakpoint } from './data/media';
 import { replace, TAB_PATHS, useRoute } from './router';
-import { TabBar, Toast } from './components/ui';
+import { Strip, TabBar, Toast, useStrip } from './components/ui';
 import { SideNav } from './components/Nav';
 import { SheetHost } from './sheets/Sheets';
-import { Today } from './screens/Today';
+import { AlbumScreen } from './screens/Album';
+import { Artist } from './screens/Artist';
 import { Feed } from './screens/Feed';
 import { Later } from './screens/Later';
-import { Stats } from './screens/Stats';
-import { Search } from './screens/Search';
+import { Library } from './screens/Library';
+import { MonthScreen } from './screens/Month';
 import { Post } from './screens/Post';
+import { Search } from './screens/Search';
 import { SettingsScreen } from './screens/Settings';
 import { SignIn } from './screens/SignIn';
-import { useAuth } from './data/auth';
+import { Stats } from './screens/Stats';
+import { Today } from './screens/Today';
+import { Year } from './screens/Year';
+import { openedFromSaved, useAuth } from './data/auth';
 
-// Content width per page on tablet and desktop.
-const WIDE = ['/today', '/stats', '/later'];
+// Memoised: they redraw for their own data, not for every page change.
+const TABS: { path: string; Screen: ComponentType }[] = [
+  { path: '/today', Screen: memo(Today) },
+  { path: '/feed', Screen: memo(Feed) },
+  { path: '/library', Screen: memo(Library) },
+  { path: '/stats', Screen: memo(Stats) },
+  { path: '/later', Screen: memo(Later) }
+];
+
+/** The page a path opens on top of the tabs, if it's one of those. */
+function pageFor(path: string): ReactNode {
+  const [, page, ...rest] = path.split('/');
+  let id = rest.join('/');
+  try {
+    id = decodeURIComponent(id);
+  } catch { /* as it is */ }
+  switch (page) {
+    case 'post': return id && <Post key={id} logId={id} />;
+    case 'album': return id && <AlbumScreen key={id} id={id} />;
+    case 'artist': return id && <Artist key={id} name={id} />;
+    case 'year': return <Year />;
+    case 'month': return <MonthScreen id={id} />;
+    case 'settings': return <SettingsScreen />;
+    case 'search': return <Search />;
+    default: return null;
+  }
+}
+/** These send you on to another page as soon as they open. */
+const passing = (path: string, id: string | null) => path === '/notifications' || path === '/log' || (path === '/album' && !!id);
+
+/** Moving to another page draws it at once, which React can't do in the middle of an effect. */
+function soon(run: () => void): () => void {
+  let on = true;
+  queueMicrotask(() => on && run());
+  return () => {
+    on = false;
+  };
+}
 
 export function App() {
-  const { state, ui } = useStore();
+  const { state, ready } = useData();
   const { path, params } = useRoute();
   const bp = useBreakpoint();
   const { status } = useAuth();
-  const sheetOpen = useRef(false);
-  sheetOpen.current = !!ui.sheet;
+  const strip = useStrip();
+  const signedIn = status === 'in' && !!state.me;
 
-  // Old #/log links (reminders, bookmarks) open the log popup over Today.
+  // #/notifications (the app was opened from a push) opens what's under the bell, over Today.
   useEffect(() => {
-    if (path !== '/log' || !state.signedIn) return;
+    if (path !== '/notifications' || !signedIn || !ready) return;
+    if (demo) return setDemo(false, '#/notifications'); // it's about something real
+    return soon(() => {
+      replace('/today');
+      openInbox();
+    });
+  }, [path, signedIn, ready]);
+
+  // The number on the app's icon is the one on the bell.
+  const unread = signedIn && ready && !demo ? unreadCount(state, state.me) : null;
+  useEffect(() => {
+    if (unread !== null) void showUnread(unread);
+  }, [unread]);
+  // In the demo you can't see what your friend really does, so pushes come as if the app were closed.
+  useEffect(() => (signedIn && !demo ? stayQuiet(state.me) : undefined), [signedIn, state.me]);
+
+  // Links from before albums had a page of their own.
+  useEffect(() => {
+    const id = params.get('id');
+    if (path === '/album' && id && signedIn) return soon(() => replace(`/album/${encodeURIComponent(id)}`));
+  }, [path, params, signedIn]);
+
+  // #/log links (reminders, bookmarks) open the log popup over Today.
+  useEffect(() => {
+    if (path !== '/log' || !signedIn) return;
     const spec = {
       kind: 'log' as const,
       albumId: params.get('album') ?? undefined,
       date: params.get('date') ?? undefined,
       editId: params.get('edit') ?? undefined
     };
-    replace('/today');
-    openSheet(spec);
-  }, [path, params, state.signedIn]);
+    return soon(() => {
+      replace('/today');
+      openSheet(spec);
+    });
+  }, [path, params, signedIn]);
 
   // L opens the log popup from anywhere, unless you're typing.
   useEffect(() => {
-    if (!state.signedIn) return;
+    if (!signedIn) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key.toLowerCase() !== 'l' || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
       const t = e.target as HTMLElement | null;
-      if (t?.closest('input, textarea, select, [contenteditable="true"]') || sheetOpen.current) return;
+      if (t?.closest('input, textarea, select, [contenteditable="true"]') || sheetOpen()) return;
       e.preventDefault();
       openSheet({ kind: 'log' });
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [state.signedIn]);
+  }, [signedIn]);
 
   // Until Firebase says who this is (a moment on load), show nothing rather than flash the sign-in screen.
   if (status === 'loading') return <div className="app" />;
-  if (status !== 'in' || !state.signedIn) return <div className="app"><SignIn /></div>;
+  if (!signedIn) return <div className="app"><SignIn /></div>;
 
-  let screen;
-  if (path === '/today') screen = <Today />;
-  else if (path === '/feed') screen = <Feed />;
-  else if (path === '/later') screen = <Later />;
-  else if (path === '/stats') screen = <Stats />;
-  else if (path === '/search') screen = <Search />;
-  else if (path.startsWith('/post/')) screen = <Post key={path} logId={path.slice(6)} />;
-  else if (path === '/settings') screen = <SettingsScreen />;
-  else screen = <Today />;
-
-  const pageMax = path === '/feed' ? 1020 : WIDE.includes(path) ? 1112 : 640;
+  const page = pageFor(path);
+  const tab = page || passing(path, params.get('id')) ? null : TAB_PATHS.includes(path) ? path : '/today';
+  const phone = bp === 'phone';
 
   return (
-    <div className={`app ${bp}`} key={state.me} style={{ '--page-max': `${pageMax}px` } as CSSProperties}>
-      {bp !== 'phone' && <SideNav compact={bp === 'tablet'} />}
-      {screen}
-      {bp === 'phone' && TAB_PATHS.includes(path) && <TabBar />}
+    <div className={`app ${bp}${strip ? ' has-strip' : ''}${phone && tab ? ' has-tabs' : ''}`} key={state.me}>
+      {!phone && <SideNav compact={bp === 'tablet'} />}
+      <Tabs show={tab} />
+      {page && <div className="screen">{page}</div>}
+      <Strip />
+      {phone && tab && <TabBar />}
       <SheetHost />
-      <Toast />
+      <Toast dark={/^\/(album|post)\//.test(path)} />
     </div>
   );
 }
+
+/**
+ * The tabs stay loaded once built, covers included, and only the one you're on is shown. The others are
+ * built in the background shortly after the app opens, so the first visit is quick too. While hidden
+ * they're idle: no effects, no redraws until you come back.
+ */
+function Tabs({ show }: { show: string | null }) {
+  const { ready } = useData();
+  const [built, setBuilt] = useState<string[]>([]);
+  // Opening onto what was here last time: it's simply there, without an entrance.
+  const [still] = useState(openedFromSaved ? show : null);
+  if (show && !built.includes(show)) setBuilt([...built, show]);
+  useEffect(() => {
+    if (!ready) return;
+    const t = window.setTimeout(() => setBuilt(TAB_PATHS), 700);
+    return () => window.clearTimeout(t);
+  }, [ready]);
+
+  return TABS.map(({ path, Screen }) => (path === show || built.includes(path)) && (
+    <Activity key={path} mode={path === show ? 'visible' : 'hidden'}>
+      <div className={path === still ? 'screen still' : 'screen'}><Screen /></div>
+    </Activity>
+  ));
+}
+
+// Kept tabs are hidden with display: none, which would replay their entrance animations on every visit.
+// Each one plays once: when it ends, or is cut short by leaving, its element is marked as done.
+const ONCE = new Set(['rv', 'pop']);
+const played = (e: AnimationEvent) => {
+  const el = e.target as HTMLElement;
+  if (ONCE.has(e.animationName) && el.closest('.screen')) el.dataset.played = '';
+};
+document.addEventListener('animationend', played);
+document.addEventListener('animationcancel', played);
