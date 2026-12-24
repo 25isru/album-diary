@@ -8,8 +8,9 @@ import './styles.css';
 
 // One address for the app: Google sign-in from the Home Screen only works on the sign-in domain, and push
 // is set up per address. Hosting also answers on <project>.web.app, which goes to <project>.firebaseapp.com.
+// Test links (<project>--<name>.web.app) stay where they are.
 const home = import.meta.env.VITE_FIREBASE_AUTH_DOMAIN;
-if (import.meta.env.PROD && home && location.hostname.endsWith('.web.app') && location.hostname !== home) {
+if (import.meta.env.PROD && home && location.hostname.endsWith('.web.app') && !location.hostname.includes('--') && location.hostname !== home) {
   location.replace(`https://${home}${location.pathname}${location.search}${location.hash}`);
 }
 
