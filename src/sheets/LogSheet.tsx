@@ -83,9 +83,12 @@ export function LogSheet({ spec }: { spec: Spec }) {
   const changed = editing
     ? rating !== s0.rating || review !== s0.review || fav !== s0.fav || relisten !== s0.relisten || day !== s0.day
     : rating > 0 || !!review.trim() || !!fav;
+  /** Where you were going when it asked. */
+  const onward = useRef<() => void>(closeSheet);
   /** Leaves what you were writing, unless you say to keep it. */
   const leave = (to: () => void) => {
     if (!changed) return to();
+    onward.current = to;
     setLayer('discard');
     return false;
   };
@@ -166,7 +169,7 @@ export function LogSheet({ spec }: { spec: Spec }) {
     <>
       <OnTop>{popup('day', 'Which day?', <DayPicker mode="any" albumId={a.id} allow={editing?.date ?? ownDay(a.id) ?? undefined} selected={day ?? undefined} onPick={(k) => { setDay(k); none(); }} />, 'normal', 378) || null}</OnTop>
       <OnTop>{popup('track', 'Favourite track', <TrackPicker album={a} value={fav} onPick={(v) => { setFav(v); none(); }} />, 'tall', 392) || null}</OnTop>
-      <OnTop>{layer === 'discard' ? <AskSheet key="x" title={editing ? 'Discard your changes?' : 'Discard this log?'} yes="Discard" no="Keep it" danger onNo={none} onYes={canGoBack && phone ? toFind : closeSheet} />
+      <OnTop>{layer === 'discard' ? <AskSheet key="x" title={editing ? 'Discard your changes?' : 'Discard this log?'} yes="Discard" no="Keep it" danger onNo={none} onYes={() => onward.current()} />
         : layer === 'delete' ? <AskSheet key="d" title="Delete this log?" yes="Delete" no="Keep it" danger onNo={none} onYes={remove} /> : null}</OnTop>
     </>
   );
@@ -178,6 +181,9 @@ export function LogSheet({ spec }: { spec: Spec }) {
   const stars = Math.min(small ? 62 : 66, Math.floor((W - 26) / 5));
   const dayBox = <button type="button" className="ink-box day-box" aria-label={`${dayText}, change the day`} onClick={openDay}>{dayText}<Icon name="down" size={16} stroke={2.6} /></button>;
   const xBox = <IconButton icon="x" className="ink-box" size={24} stroke={2.3} label="Close" onClick={() => void close()} />;
+  const cover = (px: number) => (
+    <button type="button" className="flat log-art" aria-label={`${a.title}, the album`} onClick={() => void leave(() => { closeSheet(); openAlbum(a.id); })}><Cover album={a} px={px} /></button>
+  );
   const heads = (
     <>
       <Title text={a.title} as="h1" w={W - (phone ? 32 : 40)} h={phone ? (small ? 32 : 36) : 92} max={phone ? (small ? 30 : 34) : 44} min={phone ? 17 : 24} />
@@ -209,7 +215,7 @@ export function LogSheet({ spec }: { spec: Spec }) {
     return (
       <Sheet label={`Log ${a.title}`} size="full" className="tone log-page" style={toneVars(a.cover.bg)} onClose={() => (writing ? (setWriting(false), false) : close())} onBack={writing ? () => setWriting(false) : canGoBack ? () => void close() : undefined}>
         <div className="log-step log-fill" inert={writing || undefined}>
-          <div className="log-cover"><Cover album={a} px={w} />{xBox}{dayBox}</div>
+          <div className="log-cover">{cover(w)}{xBox}{dayBox}</div>
           <div className="log-main">
             {heads}
             <StarInput value={rating} onChange={setRating} size={stars} className="spread" />
@@ -238,7 +244,7 @@ export function LogSheet({ spec }: { spec: Spec }) {
   const starRow = <StarInput value={rating} onChange={setRating} size={bp === 'desktop' ? 62 : 80} />;
   return (
     <Sheet label={`Log ${a.title}`} size="full" className={`tone log-dialog ${bp}`} style={toneVars(a.cover.bg)} onClose={() => leave(closeSheet)}>
-      <div className="log-cover"><Cover album={a} px={600} />{bp === 'tablet' && <>{xBox}{dayBox}</>}</div>
+      <div className="log-cover">{cover(600)}{bp === 'tablet' && <>{xBox}{dayBox}</>}</div>
       <div className="log-main">
         {bp === 'desktop' && <div className="log-boxes">{dayBox}{xBox}</div>}
         {heads}

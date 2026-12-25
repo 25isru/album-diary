@@ -4,6 +4,7 @@
 // Everything is drawn from the numbers in a Pose, in the cat's own space: it faces right, (0, 0) is where it stands, up is negative.
 // Turning around happens in space, not by mirroring: `f` goes from 1 (right) through 0 (at you, or away from you) to -1 (left).
 
+import { GARMENTS, worn, type Place } from './wear';
 import { BLACK, CREAM, heart, lerp, mean, Pen, rad, ring, spin, trace, within, type Ctx, type V } from './pen';
 
 export const AMBER = '#ffb52e';
@@ -72,9 +73,14 @@ export interface Extras {
   /** How big it's drawn: small, the pen is thicker. */
   size?: number;
   build?: Build;
-  hat?: 'santa' | 'party' | null;
-  phones?: boolean;
-  shades?: boolean;
+  /** What it has on (see wear.ts), one thing in each place. */
+  on?: readonly string[];
+  /** Drawn in another colour than its own. */
+  ink?: string;
+  /** Won't come into focus. */
+  blur?: boolean;
+  /** Only its head. */
+  mug?: boolean;
   /** Has a cable in its mouth: how much of it is left, from 1 to 0. */
   cable?: number;
   /** What's behind the edge it stands at isn't drawn. */
@@ -319,46 +325,6 @@ function mouth(pen: Pen, p: Pose, x: number, y: number, way: number) {
   pen.line([[x + 0.2, y + 1.2], [x - way * 0.2, y + 2.7], [x + way * 2, y + 3.4], [x + way * 4, y + 2.4]], { shake: 0.25 });
 }
 
-/** Holds its face together. */
-function shades(pen: Pen, look: number, y: number) {
-  const at = (pts: V[]) => pts.map(([u, v]): V => [u, v + y]);
-  // The edge of them in cream, or they'd be black on black.
-  pen.cut(at([[-17.5, -5.2], [17.5, -5.4], [15.6, 4.4], [5 + look, 5.4], [2 + look, -0.8], [-2 + look, -0.8], [-5 + look, 5.4], [-15.8, 4.6]]), CREAM, { edge: 1 });
-  for (const s of [-1, 1]) {
-    pen.cut(at(([[2.9, -3.6], [15.4, -3.8], [14, 3], [5.6, 3.8]] as V[]).map(([u, v]): V => [s * u + look * 0.8, v])), BLACK, { edge: 0 });
-    pen.tick(s * 9 + look - 2, y + 1.6, 2.6, -4, pen.w, CREAM);
-    pen.tick(s * 9 + look + 1, y + 1.4, 1.5, -2.3, pen.w * 0.8, CREAM);
-  }
-}
-
-function phones(pen: Pen) {
-  pen.wire([[-17, -1], [-14.6, -9.5], [-8, -14.4], [0, -15.6], [8, -14.2], [14.4, -9.7], [17, -1]], 2.8, CREAM);
-  for (const s of [-1, 1]) {
-    pen.cut([[s * 13.8, -4.6], [s * 18, -6.4], [s * 20.8, -3.6], [s * 21, 4.4], [s * 18, 7.4], [s * 13.8, 5.4]], CREAM);
-    for (const y of [-2.4, 0.8, 4]) pen.tick(s * 15.4, y, s * 3.6, -0.6, 1, BLACK);
-  }
-}
-
-/** `f`: which way the head faces, and so which way the tip hangs. */
-function hat(pen: Pen, kind: 'santa' | 'party', t: number, f: number) {
-  if (kind === 'party') {
-    pen.cut([[-8, 0], [0.6, -20], [8, 0]], CREAM);
-    for (const y of [-2.4, -7.6, -12.8]) pen.scribble([-6.4 - y * 0.36, y], [6.4 + y * 0.36, y - 1], 3, 2, 1.5, RED);
-    for (const a of [-60, -20, 20, 60]) pen.wire([[0.6, -20], spin([0.6, -26], [0.6, -20], a)], 1.4, AMBER, { shake: 0.2 });
-    return;
-  }
-  const w = Math.sin(t * 2.4) * 1.1;
-  const tip: V = [14.6 * f + w, -5.4];
-  // The end of it has folded over.
-  pen.cut([[-9.6, 0], [2 * f - 2.6, -17.6], [5.4 * f + 1.6, -17.6], [9.6, 0]], RED);
-  pen.cut([[3 * f - 2.4, -17.6], [6 * f + 1.6, -17.4], [tip[0] + 1.8, tip[1] - 2], [tip[0] - 2.4, tip[1]]], RED, { edge: 1 });
-  pen.tick(-3.4, -5, 2.4 * f + 1, -7, 1.1, BLACK);
-  pen.tick(0.6, -4.6, 1.8 * f + 0.6, -5, 1.1, BLACK);
-  pen.cut([[tip[0] - 3.8, tip[1] - 1], [tip[0] - 1, tip[1] - 3.8], [tip[0] + 3, tip[1] - 2.6], [tip[0] + 3.8, tip[1] + 1.6], [tip[0] + 0.4, tip[1] + 4], [tip[0] - 3.2, tip[1] + 2.6]], CREAM);
-  pen.cut([[-12.4, -2.6], [11.8, -3.6], [12.6, 2], [-11.6, 3]], CREAM);
-  pen.scribble([-10, 0.6], [10.4, -0.2], 7, 1.6, 0.9, BLACK);
-}
-
 /** What hangs from its mouth, and the rest of it down to the floor. */
 function cable(pen: Pen, left: number, floor: number, way: number, t: number) {
   const pts: V[] = [[-way * 1.8, 0.8], [-way * 3.2, 8], [way * 1.4, 15], [way * 8, 18.5], [way * 12, floor - 2.4], [way * 20, floor - 1.6], [way * 30, floor - 2]];
@@ -391,8 +357,10 @@ export function drawCat(c: Ctx, raw: Pose, x: Extras) {
   const f = x.f ?? 1;
   const hf = x.hf ?? f;
   // Small, a thin line gets lost.
-  const pen = new Pen(c, x.t, AMBER, Math.max(1.15, 1.5 - ((x.size ?? 1) - 1) * 0.6));
+  const pen = new Pen(c, x.t, x.ink ?? AMBER, Math.max(1.15, 1.5 - ((x.size ?? 1) - 1) * 0.6));
   pen.gathers = true;
+  const wears = worn(x.on ?? []);
+  const wearing = (...at: Place[]) => wears.filter((id) => at.includes(GARMENTS[id].at));
   c.save();
   c.lineCap = 'round';
   if (x.behind) {
@@ -610,6 +578,9 @@ export function drawCat(c: Ctx, raw: Pose, x: Extras) {
       pen.line([[u - 4.4, v - 2], [u - 3, v + 3 * B.ruff], [u - 1, v + 0.6], [u + 0.6, v + 5 * B.ruff], [u + 2.6, v + 0.8], [u + 4.4, v + 3.4 * B.ruff]], { curve: false, shake: 0.3 });
     }
   };
+  // Its eyes don't show through these.
+  const hides = wears.some((id) => id === 'shades' || id === 'stars' || id === 'helmet');
+  const garb = { t: x.t, f: hf, way, look: k * 1.1 };
   /** All of the head, in its own space, or what can be seen of it on one side. */
   const drawHead = (only = 0) => {
     c.save();
@@ -651,7 +622,15 @@ export function drawCat(c: Ctx, raw: Pose, x: Extras) {
         if (s !== -only) pen.tick(s * a + k * 0.5, b + down * 0.5, s * dx, dy, pen.w * 0.7);
         else pen.seed++;
       }
-      if (!x.shades) {
+      for (const id of wearing('under')) {
+        pen.seed = 280;
+        c.save();
+        c.translate(0, 0.4 + down);
+        GARMENTS[id].draw(pen, garb);
+        pen.done();
+        c.restore();
+      }
+      if (!hides) {
         for (const s of sides) {
           pen.seed = 110 + s * 6;
           c.save();
@@ -670,7 +649,7 @@ export function drawCat(c: Ctx, raw: Pose, x: Extras) {
   };
 
   // Its face is whole until something gets to it.
-  const slip = Math.max(0, p.slip * (x.shades || x.phones ? 0.3 : 1) - 1) * 1.25;
+  const slip = Math.max(0, p.slip * (wearing('head', 'face', 'under').length ? 0.3 : 1) - 1) * 1.25;
   // So far down that they look for each other.
   const lost = slip > 2.6;
   const lean = rad(CUT * m) + tilt;
@@ -691,12 +670,30 @@ export function drawCat(c: Ctx, raw: Pose, x: Extras) {
   const [first, last] = level ? (x.away ? [arms, legs] : [legs, arms]) : [[arms[0], legs[0]], [arms[1], legs[1]]];
   const far = first.filter(Boolean);
   const close = last.filter((q) => q && !(raised && p.sy < 0 && q === arms[1]));
-  if (!over) paper([tail], 1.2);
-  paper([...far, ...trunk, ...close], 1.2);
-  if (!over) drawTail();
-  for (const q of far) drawLeg(q, seed(q), near(q));
-  drawBody();
-  for (const q of close) drawLeg(q, seed(q), near(q));
+  if (!x.mug) {
+    if (!over) paper([tail], 1.2);
+    paper([...far, ...trunk, ...close], 1.2);
+    if (!over) drawTail();
+    for (const q of far) drawLeg(q, seed(q), near(q));
+    drawBody();
+    for (const q of close) drawLeg(q, seed(q), near(q));
+  }
+  if (!x.away) for (const id of wearing('neck')) {
+    pen.done();
+    pen.seed = 260;
+    c.save();
+    // Lying down there's floor under her chin, and it doesn't hang through that.
+    if (p.hy < 0) {
+      c.beginPath();
+      c.rect(-90, -120, 180, 120.6);
+      c.clip();
+    }
+    c.translate((X(p.sx) + hx) / 2 - p.nx * hf * 0.12, hy + 11.4 * K);
+    c.scale(K * 0.9, K * 0.9);
+    GARMENTS[id].draw(pen, garb);
+    pen.done();
+    c.restore();
+  }
 
   if (slip > 0.1) {
     const mid = H([k * 0.8 - m * 0.4, 0]);
@@ -738,18 +735,23 @@ export function drawCat(c: Ctx, raw: Pose, x: Extras) {
   c.translate(hx, hy);
   c.rotate(tilt);
   c.scale(K, K);
-  if (x.shades && !behind) shades(pen, k * 1.1, 0.4 + down);
-  if (x.phones) phones(pen);
-  if (x.hat) {
-    // Between its ears, on the half that stays put.
-    const [a, b] = half(-way);
+  const put = (id: string, u: number, v: number, z = 1, turn = 0) => {
+    pen.done();
     c.save();
-    c.translate(a - m * 0.6, b * 0.8 - 10.4);
-    c.rotate(-0.07 * m);
-    c.scale(0.76, 0.76);
-    hat(pen, x.hat, x.t, hf);
+    c.translate(u, v);
+    if (turn) c.rotate(turn);
+    if (z !== 1) c.scale(z, z);
+    GARMENTS[id].draw(pen, garb);
+    pen.done();
     c.restore();
-  }
+  };
+  if (!behind) for (const id of wearing('face')) put(id, 0, 0.4 + down);
+  if (!behind && p.mouth < 0.3 && x.cable === undefined) for (const id of wearing('mouth')) put(id, k * 1.5 + way * 2.6, 8.6 + down * 0.8);
+  // Through the one that's whole.
+  for (const id of wearing('ear')) put(id, 11 + k * 0.4, -9 - 7.4 * eh, 0.5 + 0.5 * eh);
+  for (const id of wearing('head')) put(id, 0, 0);
+  // Between its ears, on the half that stays put.
+  for (const id of wearing('hat')) put(id, half(-way)[0] - m * 0.6, half(-way)[1] * 0.8 - 10.4, 0.76, -0.07 * m);
   if (x.cable !== undefined && !behind) {
     const [a, b] = half(way);
     c.translate(a + k * 1.5 + way * 3.6, b + 8.4 + down * 0.8);
@@ -758,7 +760,7 @@ export function drawCat(c: Ctx, raw: Pose, x: Extras) {
   c.restore();
 
   // Paws that are up in front of it.
-  if (raised) {
+  if (raised && !x.mug) {
     if (p.sy > 0) {
       // Holding on to the edge above.
       [[p.ax, p.ay], [p.bx, p.by]].forEach(([px, py], i) => {

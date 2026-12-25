@@ -1,10 +1,10 @@
 import { ageOn } from './ages';
 import type { Supper } from './bowl';
-import { Cat, type AppSide } from './cat';
+import { Cat, EVERYTHING, type AppSide, type Dress } from './cat';
 import { Room } from './room';
 
 export type { Supper } from './bowl';
-export type { AppSide } from './cat';
+export type { AppSide, Dress } from './cat';
 
 /** What the app tells it. */
 export interface Living {
@@ -14,25 +14,25 @@ export interface Living {
   paged: (home: boolean) => void;
   /** Her dinner. `null`: there is none yet. `undefined`: no telling. */
   dined: (supper: Supper | null | undefined) => void;
+  /** Her clothes, her toys, and what's new. `null`: before the year she has what she always had. */
+  dressed: (dress: Dress | null) => void;
+  /** She's on a page of her own. */
+  inside: (yes: boolean) => void;
   /** The date in the app. */
   dated: (key: string) => void;
   leave: () => void;
 }
 
-/** Hats, on the days for them. */
-function hatFor(d: Date) {
-  const day = (d.getMonth() + 1) * 100 + d.getDate();
-  return day >= 1217 && day <= 1226 ? 'santa' : day === 1231 || day === 101 ? 'party' : null;
-}
+const BEFORE: Dress = { on: [], has: EVERYTHING, fresh: [], joke: null };
 
 /** Lets the cat into the app. Loaded by itself, once everything else is there. */
-export function letIn(app: AppSide, today: string, home: boolean, supper: Supper | null | undefined): Living {
+export function letIn(app: AppSide, today: string, home: boolean, supper: Supper | null | undefined, dress: Dress | null, inside: boolean): Living {
   const room = new Room();
   const size = () => (window.innerWidth < 768 ? 1 : window.innerWidth < 1100 ? 1.2 : 1.32);
   const cat = new Cat(room, size(), app, ageOn(today));
-  cat.hat = hatFor(new Date());
-  cat.extras = { hat: cat.hat };
+  cat.dressed(dress ?? BEFORE);
   cat.play(cat.live());
+  cat.inside(inside);
   cat.bowl.home = home;
   cat.dined(supper);
 
@@ -135,8 +135,9 @@ export function letIn(app: AppSide, today: string, home: boolean, supper: Supper
     },
     paged: (home) => cat.paged(home),
     dined: (supper) => cat.dined(supper),
+    dressed: (dress) => cat.dressed(dress ?? BEFORE),
+    inside: (yes) => cat.inside(yes),
     dated: (key) => {
-      cat.hat = hatFor(new Date());
       cat.aged(ageOn(key));
     },
     leave: () => {

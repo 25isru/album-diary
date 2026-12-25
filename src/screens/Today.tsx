@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { useCat } from '../data/cat';
 import { usePref } from '../data/prefs';
 import { album } from '../data/albums';
 import { daysBetween, fmtLong, logWhen, YEAR, YEAR_END, YEAR_START } from '../data/dates';
@@ -20,7 +21,7 @@ import { PlayLink } from '../components/PlayLink';
 import { YearPicture } from '../components/Tiny';
 import { Title } from '../components/Title';
 import { TrackLine } from '../components/Tracks';
-import { BellButton, Bone, Empty, MeButton, StarInput, Stars, Words } from '../components/ui';
+import { BellButton, FionaButton, Bone, Empty, MeButton, StarInput, Stars, Words } from '../components/ui';
 
 /** What today looks like for you. */
 type Day = { kind: 'ask' | 'before' | 'wait' } | { kind: 'done'; log: Log } | { kind: 'planned'; a: Album };
@@ -44,9 +45,10 @@ export function Today() {
   const phone = bp === 'phone';
   // Side by side when there's room for two; otherwise one under the other.
   const two = w >= 900;
+  const cat = useCat();
   const color = day.kind === 'done' ? album(day.log.albumId).cover.bg : day.kind === 'planned' ? day.a.cover.bg : AMBER;
 
-  const bar = phone && <><span className="today-date">{fmtLong(today)}</span><div className="bar-end"><BellButton /><MeButton /></div></>;
+  const bar = phone && <><span className="today-date">{cat && w < 372 ? fmtLong(today).replace(/^(...)\S*/, '$1') : fmtLong(today)}</span><div className="bar-end">{cat && <FionaButton />}<BellButton /><MeButton /></div></>;
   if (failed) {
     return (
       <Page bar={bar} barColor={AMBER}>

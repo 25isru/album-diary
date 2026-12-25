@@ -1,7 +1,8 @@
 import { openInbox, openSheet, unreadCount, useData, userName } from '../data/store';
+import { useCat } from '../data/cat';
 import { useRoute } from '../router';
 import { Icon } from './Icon';
-import { Avatar, BellButton, fills, onTabClick, TABS, useTab } from './ui';
+import { Avatar, BellButton, FionaButton, fills, onTabClick, TABS, useTab } from './ui';
 
 /** Beside the page on computers (with words) and tablets (narrow). Phones use the tab bar instead. */
 export function SideNav({ compact }: { compact: boolean }) {
@@ -9,6 +10,7 @@ export function SideNav({ compact }: { compact: boolean }) {
   const { state, ready } = useData();
   const tab = useTab();
   const n = ready ? unreadCount(state, state.me) : 0;
+  const cat = useCat();
   const openLog = () => openSheet({ kind: 'log' });
   const tabs = TABS.map((t) => {
     const on = tab.is(t.path);
@@ -25,6 +27,7 @@ export function SideNav({ compact }: { compact: boolean }) {
         <button type="button" className="rail-log" aria-label="Log an album" title="Log an album (L)" onClick={openLog}><Icon name="plus" size={27} stroke={2.5} /></button>
         {tabs}
         <span className="grow" />
+        {cat && <FionaButton />}
         <BellButton />
         <a href="#/settings" className="ib" aria-label="Settings" aria-current={path === '/settings' ? 'page' : undefined}><Avatar /></a>
       </nav>
@@ -37,6 +40,7 @@ export function SideNav({ compact }: { compact: boolean }) {
       {tabs}
       <button type="button" className="btn side-log" title="Log an album (L)" onClick={openLog}><Icon name="plus" size={20} stroke={2.6} />Log an album</button>
       <span className="grow" />
+      {cat && <a href="#/fiona" className="side-item" aria-current={path === '/fiona' ? 'page' : undefined}><Icon name="cat" size={23} />Fiona</a>}
       <button type="button" className="side-item" aria-label={n ? `Notifications, ${n} new` : 'Notifications'} onClick={openInbox}>
         <Icon name="bell" size={23} />Notifications{n > 0 && <i className="new" aria-hidden="true" />}
       </button>

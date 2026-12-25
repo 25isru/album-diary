@@ -15,7 +15,7 @@ export interface Supper {
   nobody: number;
   gone: boolean;
 }
-interface Food { id: string; img: HTMLImageElement; left: number; low: number; there: boolean }
+export interface Food { id: string; img: HTMLImageElement; left: number; low: number; there: boolean }
 export type Side = 0 | 1;
 
 /** How much of a cover she leaves. You can still see what it was. */
@@ -81,6 +81,11 @@ function front(c: Ctx, t: number) {
   for (const l of LETTERS) pen.line(l, { w: 2.1, curve: l.length > 5, shake: 0.3 });
   c.restore();
 }
+/** All of it, standing still, `(0, 0)` in the middle of its foot. */
+export function drawBowl(c: Ctx, t: number, food: (Food | null)[]) {
+  behind(c, t, food);
+  front(c, t);
+}
 /** Where she went. */
 function prints(c: Ctx, from: number, to: number) {
   const pen = new Pen(c, 0, AMBER, 1);
@@ -126,7 +131,7 @@ export class Bowl {
 
   constructor(private readonly room: Room) {
     this.root.className = 'cat-bowl';
-    this.root.style.visibility = 'hidden';
+    this.root.style.visibility = this.face.style.visibility = 'hidden';
     this.face.className = 'cat-bowl-face';
     this.back.className = 'cat-bowl-back';
     this.root.append(this.inner);

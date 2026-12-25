@@ -4,7 +4,12 @@ import { GROWN, type Build, type Pose } from './draw';
 import { BORN, buildAt, FITS, JUMPS, SEES, WALKS } from './ages';
 import { Copy, Room, type Thing } from './room';
 import { comes, meal, snubs, wakes } from './meals';
+import { jokeOf, unwraps } from './toys';
+import { GARMENTS, worn } from './wear';
 import { TRICKS, aboard, arrive, booped, caught, chase, climb, feels, hears, huh, hurt, judge, oops, petted, reborn, spill, swat, tumble, warm, type Trick } from './acts';
+
+/** What she could always do, until the year begins and she has to be given it. */
+export const EVERYTHING = ['carton', 'balloon', 'umbrella', 'fishing', 'board', 'shades', 'phones'];
 
 /** How often each trick has been seen, and when, so there's always something new. */
 type Diary = Record<string, { n: number; at: number }>;
@@ -22,7 +27,23 @@ export interface AppSide {
   /** An album from Listen later, to bring you. */
   gift: () => { id: string; bg: string; src: string } | null;
   open: (albumId: string) => void;
+  /** You've seen her get this. */
+  showed: (id: string) => void;
 }
+
+/** What she's been given. */
+export interface Dress {
+  /** What she has on. */
+  on: string[];
+  /** All she has. */
+  has: string[];
+  /** What you haven't seen yet, the oldest first. */
+  fresh: string[];
+  /** What today's album does to her. */
+  joke: string | null;
+}
+/** Brat green. */
+const GREEN = '#8ace00';
 
 export class Cat extends Body {
   readonly room: Room;
@@ -37,7 +58,9 @@ export class Cat extends Body {
   readonly user = { x: -999, y: -999, mouse: false, moved: -99, tapped: -99, busy: -99, scrolled: -99, down: false };
   /** Set when you tap it in the middle of a trick that wants to know. */
   poked = false;
-  hat: 'santa' | 'party' | null = null;
+  /** What she has on (see wear.ts), and everything she has: her clothes, and the toys she can play with. */
+  clothes: readonly string[] = [];
+  has: ReadonlySet<string> = new Set(EVERYTHING);
   playing = false;
   /** Where it opened an album from, to go back there. */
   opened: { from: string; at: number } | null = null;
@@ -119,6 +142,68 @@ export class Cat extends Body {
     if (this.free && this.here() && Math.abs(buildAt(day).size - this.build.size) > 0.1) this.start(reborn(this, day), 'born');
     else this.age(day);
   }
+  // --- her things (see toys.ts and wear.ts)
+
+  joke: string | null = null;
+  private joked = -99;
+  private fresh: string[] = [];
+  private dress: Dress | null = null;
+  /** What she has now. Something new she only puts on when you're looking. */
+  dressed(d: Dress) {
+    this.dress = d;
+    this.fresh = d.fresh;
+    this.has = new Set(d.has);
+    if (d.joke !== this.joke) this.joked = d.joke ? this.now() - 70 : -99;
+    this.joke = d.joke;
+    this.wearsNow();
+  }
+  private wearsNow() {
+    const d = this.dress!;
+    const on = d.on.filter((id) => !this.fresh.includes(id));
+    // Until then she has on what was there before.
+    const same = on.join() === this.clothes.join() && this.extras.ink === this.herself.ink;
+    this.clothes = on;
+    if (!same || !this.prop) this.extras = { ...this.extras, ...this.herself };
+    if (this.joke !== 'blur') this.canvas.style.filter = '';
+  }
+  /** Is there something to show you, and are you looking? */
+  private get proud() {
+    return this.fresh.length > 0 && !this.indoors && !this.blind && !this.mood && !this.moving(0.9) && !this.room.busy() && this.idle() > 0.8 && !document.querySelector('.toast');
+  }
+  private *shows(): Act {
+    const id = this.fresh[0];
+    let on = false;
+    try {
+      yield* unwraps(this, id, () => {
+        on = true;
+        this.fresh = this.fresh.filter((x) => x !== id);
+        this.wearsNow();
+      });
+    } finally {
+      if (on) this.app.showed(id);
+    }
+  }
+  /** She's on her own page, where she has a room to herself. */
+  indoors = false;
+  inside(yes: boolean) {
+    if (yes === this.indoors) return;
+    this.indoors = yes;
+    if (yes) {
+      this.play(null);
+      this.tidy();
+      this.root.style.visibility = 'hidden';
+      this.hit.style.display = 'none';
+    } else if (!this.gone) {
+      this.lift();
+      this.mode = 'ground';
+      this.start(arrive(this), 'arrive');
+    }
+  }
+  /** She isn't in the app now, for one reason or another. */
+  get absent() {
+    return this.gone || this.indoors;
+  }
+
   // --- dinner (see meals.ts)
 
   /** What the app says about it. `null`: there isn't any, or not known yet. */
@@ -226,7 +311,7 @@ export class Cat extends Body {
   private dinnerTime(dt: number) {
     const { bowl, supper } = this;
     if (bowl.expecting || (bowl.due && this.visit > this.now())) this.visit = Math.max(this.visit, this.now() + 4);
-    bowl.wanted = !!supper && !this.changing && (bowl.home || this.visit > this.now());
+    bowl.wanted = !!supper && !this.changing && !this.indoors && (bowl.home || this.visit > this.now());
     if (this.finishing && !bowl.up) {
       this.finishing = false;
       this.changing = true;
@@ -253,6 +338,7 @@ export class Cat extends Body {
   }
   /** Can it do this at its age? */
   knows(t: Trick) {
+    if (t.needs && !this.has.has(t.needs)) return false;
     return this.day < 0 ? t.to === undefined : this.day >= (t.from ?? 0) && this.day < (t.to ?? Infinity);
   }
   /** The layer over everything that's open now. */
@@ -285,13 +371,13 @@ export class Cat extends Body {
   }
   /** It's where it can be seen, and not in your hand. */
   get free() {
-    return this.mode !== 'held' && !this.gone;
+    return this.mode !== 'held' && !this.absent;
   }
 
   // --- its life
 
   start(act: Act, name: string) {
-    if (this.gone) return;
+    if (this.absent) return;
     this.doing = name;
     this.play(this.then(act));
   }
@@ -301,9 +387,18 @@ export class Cat extends Body {
     this.tidy();
     yield* this.live();
   }
-  /** Stops pretending: no props, no hats that aren't today's. */
+  /** With this on as well, for as long as it takes. */
+  wears(id: string) {
+    this.extras = { ...this.extras, on: [...(this.extras.on ?? []), id] };
+  }
+  /** How she looks when there's nothing going on. */
+  private get herself() {
+    const j = this.joke;
+    return { on: worn(j && GARMENTS[j] ? [...this.clothes, j] : this.clothes), ink: j === 'brat' ? GREEN : undefined };
+  }
+  /** Stops pretending: no props, and only her own clothes. */
   tidy() {
-    this.extras = this.hat ? { hat: this.hat } : {};
+    this.extras = this.herself;
     this.prop = null;
     this.propBehind = false;
     this.calm = false;
@@ -315,7 +410,7 @@ export class Cat extends Body {
     this.each = null;
     this.halt();
     this.back = this.peeks = false;
-    if (this.gone) this.root.style.visibility = 'hidden';
+    if (this.absent) this.root.style.visibility = 'hidden';
     else this.root.style.removeProperty('visibility');
     for (const t of this.things) t.remove();
     this.things.clear();
@@ -324,7 +419,7 @@ export class Cat extends Body {
   }
 
   *live(): Act {
-    while (!this.gone) {
+    while (!this.absent) {
       this.doing = 'rest';
       if (!this.here()) yield* arrive(this);
       yield* this.rest();
@@ -342,6 +437,15 @@ export class Cat extends Body {
         }
         // It may have come to nothing. Then not again at once.
         yield 0.3;
+        continue;
+      }
+      if (this.proud) {
+        this.doing = 'new';
+        try {
+          yield* this.shows();
+        } finally {
+          this.tidy();
+        }
         continue;
       }
       const next = this.choose();
@@ -371,7 +475,7 @@ export class Cat extends Body {
 
   /** One trick, now. Without a name: one you've seen least. */
   trick(name?: string): string {
-    if (this.gone) return '';
+    if (this.absent) return '';
     const all = name ? TRICKS.filter((t) => t.name === name) : TRICKS.filter((t) => t.w > 0 && this.knows(t) && (t.popup || !this.room.busy())).sort((a, b) => (this.diary[a.name]?.n ?? 0) - (this.diary[b.name]?.n ?? 0) || Math.random() - 0.5);
     for (const t of all) {
       const what = t.can ? t.can(this) : true;
@@ -394,6 +498,11 @@ export class Cat extends Body {
     // Nothing big while you're in the middle of something.
     const idle = this.idle();
     const popup = this.room.busy();
+    const joke = this.joke ? jokeOf(this.joke) : undefined;
+    if (joke && !popup && !this.blind && !this.mood && this.now() - this.joked > 75) {
+      this.joked = this.now();
+      return { t: joke, what: true };
+    }
     const night = new Date().getHours();
     const score = (t: Trick) => {
       if (!this.knows(t) || this.recent.includes(t.name) || (t.idle ?? 0) > idle || (popup && !t.popup)) return 0;
@@ -434,8 +543,8 @@ export class Cat extends Body {
     const secs = rnd(1.1, 4.2) * (1.35 + Math.sin(this.now() / 47) * 0.95);
     if (this.stance === 'stand' || this.stance === 'crouch') this.hold(pick(['stand', 'sit', 'sit', 'loaf'] as const));
     for (let t = 0; t < secs;) {
-      // Dinner, or it has had enough.
-      if (this.called) return;
+      // Dinner, or something to show, or it has had enough.
+      if (this.called || this.proud) return;
       const u = this.user;
       // Not where you were, but where you are.
       if (this.now() - u.moved < 2 && u.mouse) this.look = u;
@@ -657,7 +766,7 @@ export class Cat extends Body {
       this.popped(p);
     }
     this.dinnerTime(dt);
-    if (this.gone) return;
+    if (this.absent) return;
     if (this.mode === 'held' && this.grip) this.dangle(dt);
     super.tick(dt);
     this.each?.(dt);
@@ -685,7 +794,12 @@ export class Cat extends Body {
     }
   }
   override paint() {
-    if (this.gone) return false;
+    if (this.absent) return false;
+    if (this.joke === 'blur') {
+      // In and out of focus.
+      const b = Math.round((1.5 + Math.sin(this.t * 0.9) * 1.7) * 4) / 4;
+      this.canvas.style.filter = b > 0.2 ? `blur(${b}px)` : '';
+    }
     for (const o of this.others) o.paint();
     if (this.frames % 8 === 0 && this.mode !== 'held') {
       const off = this.root.style.visibility === 'hidden' || (this.host !== this.room.over && !this.popup?.contains(this.host) && this.room.busy());
@@ -854,7 +968,7 @@ export class Cat extends Body {
   private through(x: number, y: number) {
     const on = document.elementsFromPoint(x, y).find((e) => e !== this.hit && !this.root.contains(e));
     const b = on?.closest<HTMLElement>('button, a, input, textarea, label, [role="button"]');
-    if (!b?.closest('.sheet, .menu, .mainbar, .tabbar, .nav, .side, .rail')) return false;
+    if (!b?.closest('.sheet, .menu, .toast, .strip, .mainbar, .tabbar, .nav, .side, .rail')) return false;
     if (this.mode === 'ground') this.start(aboard(this, (x < window.innerWidth / 2 ? 1 : -1) * rnd(190, 300), -rnd(360, 430)), 'hop');
     if (b.matches('input, textarea')) b.focus();
     else b.click();
@@ -1003,6 +1117,7 @@ export class Cat extends Body {
   }
   /** Something happened in the app. */
   heard(what: string, value?: number) {
+    if (this.doing === 'new') return;
     if (this.mode !== 'ground' || !this.here()) return;
     const act = feels(this, what, value);
     if (act) this.start(act, what);

@@ -3,7 +3,7 @@ import { collection, doc, onSnapshot, setDoc, writeBatch, type Unsubscribe, type
 import { db } from '../firebase';
 import { cleanTitle, freshTone, knownAlbum, NEUTRAL, onAlbumsChange, rememberAlbums } from './albums';
 import { addDays, toKey, toStamp, YEAR_START } from './dates';
-import { clock, demo, setDemo } from './demo';
+import { clock, demo, demoDay, setDemo, setDemoDay } from './demo';
 import { inbox, newer } from './inbox';
 import { writeSaved, type Saved } from './saved';
 import type { Album, Comment, LaterItem, LaterSource, Log, Notification, Profile, Rec, Settings, State, UserId } from './types';
@@ -316,12 +316,46 @@ export interface SessionUser {
 
 /** The demo (see demo.ts) takes the place of your data: only names and settings are yours. Never connected, never saved. */
 async function showDemo(me: UserId, base: State) {
-  const { demoAlbums, demoState } = await import('./demoData');
+  const { demoAlbums, demoState, demoYear } = await import('./demoData');
   const friend = Object.keys(base.users).find((id) => id !== me) ?? 'demo-friend';
   const users = { ...base.users, [friend]: base.users[friend] ?? { id: friend, name: 'Alex', photo: null, joined: YEAR_START } };
   rememberAlbums(demoAlbums());
-  state = demoState({ ...base, me, users }, friend);
+  const year = demoYear(me, friend);
+  demoOn = (from) => demoState(from, friend, year);
+  state = demoOn({ ...base, me, users });
   setUI({ ready: true, fresh: true });
+}
+let demoOn: ((base: State) => State) | null = null;
+
+type Own = Pick<State, 'logs' | 'comments' | 'recs' | 'later'>;
+/** What you did in the demo yourself, on whatever day. */
+let own: Own = { logs: [], comments: [], recs: [], later: [] };
+const madeAt = (x: Item): string => ('addedAt' in x ? x.addedAt : x.createdAt);
+/** Another day in the demo. What you did in it stays where you did it. */
+export function moveDemo(day: string) {
+  if (!demoOn || day === demoDay()) return;
+  const was = nowStamp();
+  const yours = <T extends Item>(c: Coll, list: T[]) => [
+    // Still to come from where you were, and what's there now: anything else you took away yourself.
+    ...(own[c] as T[]).filter((x) => madeAt(x) > was), ...list.filter((x) => !x.id.startsWith('demo-'))
+  ];
+  own = { logs: yours('logs', state.logs), comments: yours('comments', state.comments), recs: yours('recs', state.recs), later: yours('later', state.later) };
+  setDemoDay(day);
+  shownDay = day;
+  const now = nowStamp();
+  const then = <T extends Item>(list: T[]) => list.filter((x) => madeAt(x) <= now);
+  const next = demoOn(state);
+  const logs = then(own.logs);
+  const mine = new Set(logs.map((l) => `${l.userId} ${l.date}`));
+  const heard = new Set(logs.map((l) => l.albumId));
+  state = {
+    ...next,
+    logs: [...next.logs.filter((l) => !mine.has(`${l.userId} ${l.date}`)), ...logs],
+    comments: [...next.comments, ...then(own.comments)],
+    recs: [...next.recs, ...then(own.recs)],
+    later: [...next.later.filter((i) => !heard.has(i.albumId)), ...then(own.later).filter((i) => !next.later.some((x) => x.albumId === i.albumId))]
+  };
+  emit();
 }
 
 /** Opening the app: show what was here last time, until startSession brings the live data. */

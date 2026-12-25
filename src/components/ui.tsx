@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent, type ReactNode } from 'react';
-import { demo, setDemo } from '../data/demo';
-import { deviceName } from '../data/media';
-import { dismissToast, holdToast, initialOf, openInbox, openSheet, unreadCount, useData, useStore } from '../data/store';
+import { dayAt, dayNumber, demo, demoDay, LAST_DAY, setDemo } from '../data/demo';
+import { fmtLong, fmtShort, fmtTiny } from '../data/dates';
+import { deviceName, useBreakpoint } from '../data/media';
+import { dismissToast, holdToast, initialOf, moveDemo, openInbox, openSheet, unreadCount, useData, useStore } from '../data/store';
 import { TAB_GROUPS, useRoute } from '../router';
 import { Icon, type IconName } from './Icon';
 
@@ -93,6 +94,12 @@ export function BellButton() {
       {n > 0 && <i className="dot" aria-hidden="true" />}
     </button>
   );
+}
+
+/** To her own page. */
+export function FionaButton() {
+  const { path } = useRoute();
+  return <a href="#/fiona" className="ib" aria-label="Fiona" aria-current={path === '/fiona' ? 'page' : undefined}><Icon name="cat" /></a>;
 }
 
 export function MeButton() {
@@ -189,10 +196,39 @@ export function TabBar() {
 /** What's going on for as long as it lasts: no connection, or the demo. */
 export function Strip() {
   const { ui } = useStore();
-  if (demo) {
-    return <div className="strip" role="status"><span>Demo, 30 June 2027</span><button type="button" onClick={() => setDemo(false)}>Turn off</button></div>;
-  }
+  if (demo) return <DemoStrip />;
   return ui.offline ? <div className="strip" role="status"><span>{`Offline. New logs are kept on this ${deviceName()}.`}</span></div> : null;
+}
+/** Moves the demo through the year, a day at a time or all the way. */
+function DemoStrip() {
+  const phone = useBreakpoint() === 'phone';
+  const [n, setN] = useState(() => dayNumber(demoDay()));
+  const drawn = useRef({ at: 0, timer: 0 });
+  // The date is under your finger at once. The app behind it follows as fast as it can.
+  const to = (next: number) => {
+    const day = Math.max(0, Math.min(LAST_DAY, next));
+    setN(day);
+    const d = drawn.current;
+    window.clearTimeout(d.timer);
+    const move = () => {
+      moveDemo(dayAt(day));
+      d.at = performance.now();
+    };
+    d.timer = window.setTimeout(move, Math.max(0, 110 - (performance.now() - d.at)));
+  };
+  const key = dayAt(n);
+  return (
+    <div className="strip demo" role="group" aria-label="Demo">
+      {!phone && <b>Demo</b>}
+      <span className="demo-day">
+        <button type="button" className="ib" aria-label="The day before" disabled={!n} onClick={() => to(n - 1)}><Icon name="left" size={20} stroke={2.4} /></button>
+        <span>{phone ? fmtTiny(key) : fmtShort(key)}</span>
+        <button type="button" className="ib" aria-label="The next day" disabled={n === LAST_DAY} onClick={() => to(n + 1)}><Icon name="right" size={20} stroke={2.4} /></button>
+      </span>
+      <input type="range" min={0} max={LAST_DAY} value={n} aria-label="Day of the year" aria-valuetext={fmtLong(key)} style={{ '--at': n / LAST_DAY } as CSSProperties} onChange={(e) => to(Number(e.target.value))} />
+      {phone ? <button type="button" className="ib" aria-label="Turn off the demo" onClick={() => setDemo(false)}><Icon name="x" size={20} stroke={2.4} /></button> : <button type="button" onClick={() => setDemo(false)}>Turn off</button>}
+    </div>
+  );
 }
 export function useStrip(): boolean {
   const { ui } = useStore();

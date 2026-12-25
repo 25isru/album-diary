@@ -1,13 +1,10 @@
-// Makes up the demo's half year (see demo.ts). Loaded only when the demo is on. The albums are real, so covers and
-// previews work. The same every time, apart from the time of day.
-import { addDays, daysBetween, toStamp } from './dates';
+// Makes up the demo's year (see demo.ts). Loaded only when the demo is on. The albums are real, so covers and previews work.
+// It's one year, made once and always the same. What you see is what there was of it on the day you're looking at.
+import { addDays, daysBetween, toStamp, YEAR_END, YEAR_START } from './dates';
 import { clock } from './demo';
 import albums from './demoAlbums.json';
 import { TONE_VERSION } from './tone';
-import type { Album, Comment, LaterItem, Log, Rec, State } from './types';
-
-const START = '2027-01-01';
-const TODAY = '2027-06-30';
+import type { Album, Comment, LaterItem, Log, Rec, State, UserId } from './types';
 
 const REVIEWS = [
   'Knew it was good. Didn’t know it was this good.',
@@ -48,10 +45,94 @@ const REVIEWS = [
   'I’ve been putting this one off for ages because everyone says it’s a masterpiece and that always makes me nervous. It is, though. It starts out almost too quiet and by the end I had stopped doing everything else. I’m giving it a day and then playing it again, from the top, with the lights off.',
   'Three really great songs, a few okay ones and one I had to skip. Still glad I heard it, because now I know where half of the bands I like got their ideas from.',
   'Okay so I listened twice. The first time I was tired and thought it was a mess. The second time I was awake and it’s still a mess, but on purpose, and I kind of love it.',
-  'Summer album. I’m saving it for July.',
+  'Summer album. I’m saving it for a warm day.',
   'Every chorus is bigger than the one before.',
   'Weird in the best way.',
-  'Wish I’d heard this when I was fifteen.'
+  'Wish I’d heard this when I was fifteen.',
+  'Played it twice in a row, which I never do.',
+  'Track four. That’s the review.',
+  'I had to pause it and tell someone about it.',
+  'Sounds expensive.',
+  'Sounds like it was made in a garage, and I mean that as a compliment.',
+  'I kept waiting for it to get going and then it was over.',
+  'Not one bad song. A few boring ones.',
+  'Someone was very sad when they wrote this.',
+  'I’d like to know what they were on.',
+  'The guitar tone alone is worth half a star.',
+  'Better in the dark.',
+  'Better on speakers than in headphones, for once.',
+  'I understand why people get tattoos of this cover.',
+  'It’s a grower, I can tell.',
+  'I thought I hated this genre. Turns out I’d only heard the bad ones.',
+  'Cleaned the whole flat to this.',
+  'The strings on the last song, my god.',
+  'I was ready to give this a 5 until the ballad.',
+  'Everything I listen to now stole something from this.',
+  'Half of it went over my head. The other half went straight in.',
+  'It’s like being yelled at by someone you like.',
+  'The singer sounds bored and it’s perfect.',
+  'I can’t believe they opened with that.',
+  'I can’t believe they closed with that.',
+  'So this is where that sample is from.',
+  'Way more fun than its reputation.',
+  'Exactly as good as its reputation.',
+  'It’s beautiful but I never need to feel like that again.',
+  'Danced in the kitchen. Burned the rice.',
+  'My neighbour knows this one very well now.',
+  'Would skip the title track, weirdly.',
+  'The B side is a different, better band.',
+  'Thirty minutes. No notes.',
+  'An hour and ten. Many notes.',
+  'I didn’t like it and then I couldn’t stop humming it.',
+  'The lyrics are terrible and I love all of them.',
+  'Wrote down three lines from this.',
+  'Feels like a train at night.',
+  'Feels like the first warm day of the year.',
+  'Feels like losing an argument.',
+  'It took off somewhere around the middle and never landed.',
+  'I wanted it to be meaner.',
+  'I wanted it to be longer.',
+  'The bass player should get a raise.',
+  'The quiet parts are louder than the loud parts, if that makes sense.',
+  'Started it on the tube, finished it on a bench outside my door because I didn’t want to go in.',
+  'That one synth sound. You know the one.',
+  'I’ve owned this for years and never actually sat down with it. Stupid.',
+  'Not as good as the one before it, but what is.',
+  'Makes me want to drive, and I don’t have a licence.',
+  'Honestly just a perfect pop record.',
+  'This is what I thought being an adult would sound like.',
+  'A little too pleased with itself.',
+  'It’s not trying to be liked, and I like that.',
+  'The transitions! It’s one long song.',
+  'I respect the chaos.',
+  'I think I get jazz now? For about forty minutes I did.',
+  'Heard the influence before I heard the original, so it felt like meeting someone’s parents.',
+  'Good songs, weird order.',
+  'Every time I thought I knew where it was going it left through a window.',
+  'The feature steals the whole song.',
+  'Vocals are too low in the mix and it still works.',
+  'I needed this today.',
+  'It’s a mood and I wasn’t in it.',
+  'Ten seconds in I knew.',
+  'The skits have to go.',
+  'So many ideas. Maybe five fewer.',
+  'Goosebumps, actual ones, on the bus.',
+  'Not a single chorus and I didn’t miss them.',
+  'It made my walk home feel like the end of a film.',
+  'I liked it more than I’ll admit to certain people.',
+  'The remix is better, sorry.',
+  'I’ll be honest, I came for the cover.',
+  'A masterpiece, sure, but also kind of a slog.',
+  'It gets better every time the drums come back in.',
+  'Too short! Give me the rest!',
+  'Slept on this for a year because of the name.',
+  'The kind of quiet that makes you turn everything else off.',
+  'Sounds like summer in a city I’ve never been to.',
+  'I cannot believe a person made this on a laptop.',
+  'That scream at the end of side one.',
+  'Didn’t click. Saving it for another day.',
+  'A bit samey, but it’s a good same.',
+  'My favourite thing I’ve heard this month, easily.'
 ];
 
 /** Comment threads. The first line is from whoever didn't log the album. */
@@ -76,7 +157,28 @@ const THREADS = [
   ['I never got into them, where do I start', 'here. start here.'],
   ['that review is so real'],
   ['the cover is so good too', 'I want it on a t-shirt'],
-  ['can we do their whole discography in july', 'yes. all of it.', 'ok I’m writing it down', 'you say that every time', 'this time I am literally writing it down, look at my listen later']
+  ['can we do their whole discography in july', 'yes. all of it.', 'ok I’m writing it down', 'you say that every time', 'this time I am literally writing it down, look at my listen later'],
+  ['the guitar on this!!', 'I know!!!'],
+  ['wait I have this on vinyl', 'you have it on vinyl and you never told me?', 'it’s my mum’s'],
+  ['what’s your favourite song on it', 'changes every time'],
+  ['this is the best thing you’ve logged all month'],
+  ['I have never heard of this', 'good, now you have'],
+  ['did you listen to the end', 'there’s an end?', 'hidden track', 'NO', 'yes, go back'],
+  ['my dad loves this one', 'your dad has taste'],
+  ['the bridge in the third song', 'I rewound it four times'],
+  ['I bet you skipped the interlude', 'I did not', 'you did', 'I did'],
+  ['putting it on now'],
+  ['ok I put it on', 'and?', 'give me forty minutes', 'ok you were right'],
+  ['it’s so you to like this one'],
+  ['the lyrics though', 'I try not to think about the lyrics'],
+  ['you’re wrong but I respect it'],
+  ['next time we’re in the same room we’re playing this', 'only if I pick the one after'],
+  ['I can hear it through this app'],
+  ['is it as sad as they say', 'sadder'],
+  ['I’m stealing this for Thursday'],
+  ['how have we not talked about this one before'],
+  ['louder than I expected from you', 'I contain multitudes'],
+  ['a classic for a reason']
 ];
 
 const NOTES = ['you’ll love the drums on this', 'trust me on this one', 'for a rainy day', 'skip nothing', '', 'made me think of you', 'headphones!!', '', 'just the first song. then you’ll see', 'I need someone to talk about this with', ''];
@@ -119,103 +221,165 @@ export function demoAlbums(): Album[] {
   }));
 }
 
-/** Half a year for you and your friend, whoever you are: `base` has your ids, names and settings. */
-export function demoState(base: State, friend: string): State {
-  const { me } = base;
+/** A log, and when the rest of it happened. */
+interface Told {
+  log: Log;
+  comments: Comment[];
+  /** From when on you've seen the rating. */
+  seen?: string;
+  /** It was a pick, sent this day. */
+  rec?: Rec;
+  /** It was in your Listen later, from this day on, and had its day from this one. */
+  saved?: LaterItem & { from: string | null };
+}
+export interface Year {
+  told: Told[];
+  /** Picks that came to nothing, and when. */
+  passed: { rec: Rec; on: string }[];
+  /** Saved, and never got to. */
+  left: LaterItem[];
+}
+
+/** From when to when neither of you misses a day. A year has some good stretches. */
+const STREAKS = [['2027-01-01', '2027-01-09'], ['2027-02-27', '2027-04-02'], ['2027-06-14', '2027-07-04'], ['2027-09-01', '2027-12-12']];
+/** And when it goes wrong. In August you were both away, and that was too much for Fiona. */
+const AWAY: Record<'me' | 'friend', string[]> = {
+  me: ['2027-01-19', '2027-05-16', '2027-08-09', '2027-08-10', '2027-08-11', '2027-08-12'],
+  friend: ['2027-02-08', '2027-04-20', '2027-04-21', '2027-05-16', '2027-08-09', '2027-08-10', '2027-08-11', '2027-08-12', '2027-08-13']
+};
+/** Once you both had the same idea. */
+const TWINS = '2027-02-14';
+
+const pushed = (stamp: string, minutes: number) => {
+  const t = new Date(stamp);
+  t.setMinutes(t.getMinutes() + minutes);
+  return toStamp(t);
+};
+
+/** All of the year, for you and your friend, whoever you are. */
+export function demoYear(me: UserId, friend: UserId): Year {
   const d = dice(2027);
   const all = albums as Entry[];
   const favs = new Map(all.map((x) => [`it${x.id}`, x.favs]));
   const side = (s: 'A' | 'B') => d.shuffle(all.filter((x) => x.side === s).map((x) => `it${x.id}`));
   const [a, b] = [side('A'), side('B')];
-  // Mostly your own taste, and some of each other's.
+  // Mostly your own taste, and every fourth or so one of the other's: some they've had, some they haven't got to.
   const mix = (own: string[], other: string[]) => {
     const out = [...own];
-    other.slice(0, 26).forEach((id, i) => out.splice(5 + i * 6, 0, id));
+    d.shuffle(other).slice(0, 84).forEach((id, i) => out.splice(3 + i * 4, 0, id));
     return out;
   };
-  const queue: Record<string, string[]> = { [me]: mix(a, b), [friend]: mix(b, a) };
-
-  // Never later than now, for what happens today.
-  const now = clock();
-  const latest = toStamp(now);
-  const at = (day: string, from = 8, to = 23) => `${day}T${pad(d.int(from, to))}:${pad(d.int(0, 59))}:${pad(d.int(0, 59))}`;
-  const after = (stamp: string, minutes: number) => {
-    const t = new Date(stamp);
-    t.setMinutes(t.getMinutes() + minutes);
-    const s = toStamp(t);
-    return s < latest ? s : latest;
+  const queue = { me: mix(a, b), friend: mix(b, a) };
+  const deck = <T>(cards: T[]) => {
+    let left: T[] = [];
+    return () => (left.length ? left : (left = d.shuffle(cards))).pop()!;
   };
+  const review = { me: deck(REVIEWS), friend: deck(REVIEWS) };
+  const thread = deck(THREADS);
+  const note = deck(NOTES);
+  const at = (day: string, from = 8, to = 23) => `${day}T${pad(d.int(from, to))}:${pad(d.int(0, 59))}:${pad(d.int(0, 59))}`;
+  const good = (date: string) => STREAKS.some(([x, y]) => date >= x && date <= y);
 
-  const logs: Log[] = [];
-  const comments: Comment[] = [];
-  const revealed: string[] = [];
-  const days = daysBetween(START, TODAY);
-  for (const who of [me, friend]) {
-    const other = who === me ? friend : me;
+  const told: Told[] = [];
+  const days = daysBetween(YEAR_START, YEAR_END);
+  for (const who of ['me', 'friend'] as const) {
+    const [id, other] = who === 'me' ? [me, friend] : [friend, me];
     const done: string[] = [];
     for (let n = 0; n <= days; n++) {
-      const date = addDays(START, n);
-      const ago = days - n;
-      if (who === me && ago === 0) continue; // today is yours to log
-      // A few missed days, but none lately, so there's a streak going.
-      if (ago > (who === me ? 16 : 23) ? d.chance(0.05) : false) continue;
-      const fresh = done.length > 20 && d.chance(0.05) ? undefined : queue[who].shift();
-      const albumId = fresh ?? d.of(done.slice(0, -10));
-      const id = `demo-${who === me ? 'me' : 'friend'}-${n}`;
-      const late = ago > 3 && d.chance(0.05);
-      let createdAt = ago === 0 ? after(latest, -40) : late ? at(addDays(date, d.int(1, 3))) : at(date);
-      if (createdAt.slice(0, 10) !== date && ago === 0) createdAt = `${date}T00:00:00`;
-      const rating = d.of([1.5, 2, 2.5, 3, 3, 3.5, 3.5, 3.5, 4, 4, 4, 4, 4.5, 4.5, 4.5, 5, 5]);
+      const date = addDays(YEAR_START, n);
+      if (AWAY[who].includes(date) || (!good(date) && d.chance(0.03))) continue;
+      const again = date !== TWINS && done.length > 40 && d.chance(0.05);
+      let albumId = again ? d.of(done.slice(0, -30)) : queue[who].shift() ?? d.of(done.slice(0, -30));
+      if (date === TWINS) {
+        // An album neither of you has had yet.
+        const mine = told.find((t) => t.log.date === TWINS)?.log.albumId;
+        if (mine) {
+          queue[who] = [albumId, ...queue[who]].filter((x) => x !== mine);
+          albumId = mine;
+        } else albumId = queue.me.find((x) => queue.friend.includes(x)) ?? albumId;
+        queue.me = queue.me.filter((x) => x !== albumId);
+      }
+      const createdAt = !good(date) && d.chance(0.05) ? at(addDays(date, d.int(1, 3))) : at(date);
       const track = favs.get(albumId) ?? [];
-      logs.push({
-        id, userId: who, albumId, date, createdAt, rating, relisten: !fresh,
-        review: ago === 0 || d.chance(0.7) ? d.of(REVIEWS) : '',
+      const log: Log = {
+        id: `demo-${who}-${n}`, userId: id, albumId, date, createdAt, relisten: done.includes(albumId),
+        rating: d.of([1.5, 2, 2.5, 3, 3, 3.5, 3.5, 3.5, 4, 4, 4, 4, 4.5, 4.5, 4.5, 5, 5]),
+        review: d.chance(0.74) ? review[who]() : '',
         favTrack: track.length && d.chance(0.8) ? d.of(track) : '',
-        likes: ago > 0 && d.chance(0.45) ? [{ userId: other, at: after(createdAt, d.int(20, 900)) }] : []
-      });
-      done.push(albumId);
-      if (ago > 0 && (ago < 4 || d.chance(0.35))) {
-        let t = after(createdAt, d.int(15, 500));
-        d.of(THREADS).forEach((text, i) => {
-          comments.push({ id: `${id}-c${i}`, logId: id, userId: i % 2 ? who : other, text, createdAt: t });
-          t = after(t, d.int(1, 40));
+        likes: d.chance(0.45) ? [{ userId: other, at: pushed(createdAt, d.int(20, 900)) }] : []
+      };
+      const comments: Comment[] = [];
+      if (d.chance(0.42)) {
+        let t = pushed(createdAt, d.int(15, 500));
+        thread().forEach((text, i) => {
+          comments.push({ id: `${log.id}-c${i}`, logId: log.id, userId: i % 2 ? id : other, text, createdAt: t });
+          t = pushed(t, d.int(1, 40));
         });
       }
-      if (who === friend && (ago > 6 || (ago > 1 && d.chance(0.5)))) revealed.push(`${me}:${id}`);
+      const fresh = !done.includes(albumId);
+      done.push(albumId);
+      const x: Told = { log, comments };
+      if (who === 'friend') x.seen = addDays(date, d.int(1, 6));
+      // One in six of yours was a pick, and one in ten of theirs.
+      const ahead = d.int(2, 15);
+      if (fresh && n > ahead && d.chance(who === 'me' ? 0.17 : 0.1)) {
+        x.rec = { id: `demo-rec-${log.id}`, from: other, to: id, albumId, note: note(), createdAt: at(addDays(date, -ahead)), status: 'pending' };
+      } else if (who === 'me' && fresh && d.chance(0.5)) {
+        const kept = d.int(3, Math.min(60, Math.max(4, n)));
+        x.saved = {
+          id: `demo-later-${n}`, userId: me, albumId, addedAt: at(addDays(date, -kept)), source: d.of(['self', 'self', 'feed']), scheduledFor: date,
+          from: d.chance(0.6) ? addDays(date, -d.int(1, Math.min(9, kept))) : null
+        };
+      }
+      told.push(x);
     }
   }
 
+  const had = new Set(told.filter((t) => t.log.userId === me).map((t) => t.log.albumId));
+  const never = d.shuffle(all.map((x) => `it${x.id}`).filter((id) => !had.has(id)));
+  const passed = Array.from({ length: 11 }, (_, i) => {
+    const day = addDays(YEAR_START, 9 + i * 32);
+    return { rec: { id: `demo-pass-${i}`, from: friend, to: me, albumId: never.pop()!, note: note(), createdAt: at(day), status: 'pending' as const }, on: addDays(day, d.int(2, 5)) };
+  });
+  const left = Array.from({ length: 22 }, (_, i): LaterItem => (
+    { id: `demo-left-${i}`, userId: me, albumId: never.pop()!, addedAt: at(addDays(YEAR_START, 2 + i * 16)), source: d.of(['self', 'feed', 'self']), scheduledFor: null }
+  ));
+  return { told, passed, left };
+}
+
+/** What there is of it now, on the day it is in the demo. */
+export function demoState(base: State, friend: UserId, { told, passed, left }: Year): State {
+  const { me } = base;
+  const now = toStamp(clock());
+  const today = now.slice(0, 10);
+  const logs: Log[] = [];
+  const comments: Comment[] = [];
   const recs: Rec[] = [];
-  const pick = (from: string, albumId: string | undefined, day: string, status: Rec['status']) =>
-    albumId && recs.push({ id: `demo-rec-${recs.length}`, from, to: from === me ? friend : me, albumId, note: d.of(NOTES), createdAt: day === TODAY ? after(latest, -d.int(60, 200)) : at(day), status });
-  const mine = logs.filter((l) => l.userId === me);
-  const theirs = logs.filter((l) => l.userId === friend);
-  // Picks that were listened to, a few that weren't, and some still waiting.
-  for (let i = 0; i < 14; i++) {
-    const l = mine[8 + i * 11];
-    const m = theirs[5 + i * 11];
-    if (l) pick(friend, l.albumId, addDays(l.date, -d.int(1, 5)), 'logged');
-    if (m) pick(me, m.albumId, addDays(m.date, -d.int(1, 5)), 'logged');
-  }
-  const left = [...queue[me], ...queue[friend]].filter((id) => !logs.some((l) => l.albumId === id));
-  const heard = new Set(mine.map((l) => l.albumId));
-  const unheard = [...left, ...theirs.map((l) => l.albumId).filter((id) => !heard.has(id)).reverse()].filter((id, i, list) => list.indexOf(id) === i);
-  const next = () => unheard.shift();
-  for (let i = 0; i < 3; i++) pick(friend, next(), addDays(TODAY, -i), 'pending');
-  for (let i = 0; i < 2; i++) pick(friend, next(), addDays(TODAY, -20 - i * 9), 'passed');
-
   const later: LaterItem[] = [];
-  const save = (addedAt: string, scheduledFor: string | null, source: LaterItem['source']) => {
-    const albumId = next();
-    if (albumId) later.push({ id: `demo-later-${later.length}`, userId: me, albumId, addedAt, source, scheduledFor });
-  };
-  for (const ahead of [1, 2, 4, 9]) save(at(addDays(TODAY, -d.int(1, 6))), addDays(TODAY, ahead), 'self');
-  for (let i = 0; i < 24; i++) save(at(addDays(TODAY, -1 - i * 3)), null, d.of(['self', 'self', 'feed', 'rec']));
-
+  const revealed: string[] = [];
+  const settle = (day: string) => day <= today;
+  for (const { log, comments: said, seen, rec, saved } of told) {
+    // Today is yours to log, and your friend already has.
+    const theirs = log.userId === friend && log.date === today;
+    const there = theirs || (log.createdAt <= now && log.date < today);
+    if (there) {
+      const createdAt = theirs && log.createdAt > now ? pushed(now, -40) : log.createdAt;
+      logs.push({ ...log, createdAt: createdAt < today && theirs ? `${today}T00:00:00` : createdAt, likes: log.likes.filter((l) => l.at <= now) });
+      comments.push(...said.filter((c) => c.createdAt <= now));
+      if (seen && settle(seen)) revealed.push(`${me}:${log.id}`);
+    }
+    if (rec && rec.createdAt <= now) recs.push({ ...rec, status: there ? 'logged' : 'pending' });
+    if (saved && saved.addedAt <= now && !there) {
+      const { from, ...item } = saved;
+      later.push({ ...item, scheduledFor: from && settle(from) && log.date > today ? log.date : null });
+    }
+  }
+  for (const { rec, on } of passed) if (rec.createdAt <= now) recs.push({ ...rec, status: settle(on) ? 'passed' : 'pending' });
+  later.push(...left.filter((i) => i.addedAt <= now));
   return {
     ...base,
-    users: { ...base.users, [me]: { ...base.users[me], joined: `${START}T09:00:00` }, [friend]: { ...base.users[friend], joined: `${START}T09:20:00` } },
+    users: { ...base.users, [me]: { ...base.users[me], joined: `${YEAR_START}T09:00:00` }, [friend]: { ...base.users[friend], joined: `${YEAR_START}T09:20:00` } },
     logs, comments, recs, later, revealed,
-    lastSeen: { [me]: `${addDays(TODAY, -1)}T12:00:00`, [friend]: latest }
+    lastSeen: { [me]: `${addDays(today, -1)}T12:00:00`, [friend]: now }
   };
 }

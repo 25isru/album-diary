@@ -1,5 +1,5 @@
 import { buildAt, FITS, JUMPS, SEES, WALKS } from './ages';
-import { Body, GRAVITY, chance, clamp, pick, rnd, type Act, type Ledge } from './body';
+import { Body, GRAVITY, chance, clamp, pick, rnd, type Act, type Ledge, type Prop } from './body';
 import type { Cat } from './cat';
 import { built, RED, type Pose } from './draw';
 import { arm, balloon, board, carton, catchOf, claws, fishing, flake, moth, umbrella, yarn } from './props';
@@ -16,6 +16,8 @@ export interface Trick {
   /** For while a popup is open. */
   popup?: boolean;
   rare?: boolean;
+  /** What she must have been given first. */
+  needs?: string;
   /** From which day of its life, and until when. With an end, it's something only a kitten does. */
   from?: number;
   to?: number;
@@ -24,7 +26,7 @@ export interface Trick {
   run: (c: Cat, what: any) => Act;
 }
 export const TRICKS: Trick[] = [];
-const trick = (name: string, w: number, run: (c: Cat) => Act, more: Partial<Trick> = {}) => TRICKS.push({ name, w, run, ...more });
+export const trick = (name: string, w: number, run: (c: Cat) => Act, more: Partial<Trick> = {}) => TRICKS.push({ name, w, run, ...more });
 /** One that needs something from the page. */
 const with_ = <T>(name: string, w: number, can: (c: Cat) => T | null | undefined | false, run: (c: Cat, what: T) => Act, more: Partial<Trick> = {}) => TRICKS.push({ name, w, can, run, ...more });
 
@@ -33,11 +35,11 @@ const with_ = <T>(name: string, w: number, can: (c: Cat) => T | null | undefined
 // ---------------------------------------------------------------------------
 
 const box = (e: Element) => e.getBoundingClientRect();
-const floorOf = (c: Cat) => c.ledges().at(-1)!;
+export const floorOf = (c: Cat) => c.ledges().at(-1)!;
 /** Rows of covers, with at least this many. */
 const rows = (c: Cat, n = 2, most = 210) => c.ledges().filter((L) => L.els.length >= n && L.els.every((e) => e.classList.contains('cover') && box(e).width <= most));
 /** The part of an edge that's on the screen, in its own numbers. */
-function seen(c: Cat, L: Ledge, pad = 20): [number, number] {
+export function seen(c: Cat, L: Ledge, pad = 20): [number, number] {
   const o = box(L.host).left;
   // Far enough from the sides of the screen for all of it to be on it.
   const side = Math.max(pad, 38 * c.size);
@@ -45,7 +47,7 @@ function seen(c: Cat, L: Ledge, pad = 20): [number, number] {
   const r = Math.min(L.r - pad, window.innerWidth - side - o);
   return l < r ? [l, r] : [(L.l + L.r) / 2, (L.l + L.r) / 2];
 }
-const somewhere = (c: Cat, L: Ledge) => rnd(...seen(c, L));
+export const somewhere = (c: Cat, L: Ledge) => rnd(...seen(c, L));
 /** The first edge under something. */
 function under(c: Cat, r: DOMRect, most = 250): Ledge | null {
   const x = r.left + r.width / 2;
@@ -58,7 +60,7 @@ function under(c: Cat, r: DOMRect, most = 250): Ledge | null {
 /** Where a place on the screen is, along an edge. */
 const along = (L: Ledge, x: number) => x - box(L.host).left;
 
-function* jump(c: Cat, dx: number, high: number, quick = true): Act {
+export function* jump(c: Cat, dx: number, high: number, quick = true): Act {
   const L = c.ledge;
   if (!L || c.mode !== 'ground') return;
   if (c.blind) {
@@ -110,7 +112,7 @@ function* slide(t: Thing, x: number, y: number, secs: number, also?: (k: number)
     yield undefined;
   }
 }
-const add = <T extends Thing>(c: Cat, t: T): T => {
+export const add = <T extends Thing>(c: Cat, t: T): T => {
   c.things.add(t);
   return t;
 };
@@ -945,7 +947,7 @@ trick('dig', 3, function* (c) {
 trick('shades', 2, function* (c) {
   c.hold('sit', { lookX: 0 });
   yield 0.6;
-  c.extras = { ...c.extras, shades: true };
+  c.wears('shades');
   c.bump(0.2);
   c.mods = { lookX: 0, lookY: -0.3, tilt: -8, ny: -16 };
   yield 1.3;
@@ -953,7 +955,7 @@ trick('shades', 2, function* (c) {
   if (L) yield* c.walk(somewhere(c, L), 'walk', { ny: -15, tail: 240 });
   c.hold('sit', { tilt: 8, ny: -16 });
   yield 1.6;
-}, { popup: true });
+}, { popup: true, needs: 'shades' });
 trick('cable', 5, function* (c) {
   // Somebody's headphones. It isn't sorry.
   c.hold('sit', { lid: 0.3, tilt: -7 });
@@ -1007,7 +1009,8 @@ trick('beg', 2, function* (c) {
 }, { popup: true });
 function* dance(c: Cat, on: () => boolean): Act {
   if (c.mode !== 'ground') return;
-  c.extras = { ...c.extras, phones: true, shades: chance(0.3) };
+  if (c.has.has('phones')) c.wears('phones');
+  if (c.has.has('shades') && chance(0.3)) c.wears('shades');
   c.hold('sit', { smile: 1 });
   c.bump(0.3);
   yield 0.4;
@@ -1875,12 +1878,14 @@ trick('moth', 5, function* (c) {
   yield 1.6;
 });
 
-trick('balloon', 3, function* (c) {
+trick('balloon', 3, (c) => floats(c, balloon), { idle: 2, needs: 'balloon' });
+/** Up, up and away. */
+export function* floats(c: Cat, on: Prop): Act {
   const L = floorOf(c);
   yield* c.go(L, somewhere(c, L), 'trot');
   c.hold('stand');
   yield 0.2;
-  c.prop = balloon;
+  c.prop = on;
   c.hold('beg', { ax: 12, ay: -39, lookY: -0.7 });
   c.bump(-0.4);
   yield 0.8;
@@ -1899,7 +1904,7 @@ trick('balloon', 3, function* (c) {
     c.over = { turn: Math.sin(time * 1.4) * 7 };
     if (time > 1.2 && time < 1.3) c.mods = { ...c.mods, shock: 0, smile: 1 };
   };
-  const pops = chance(0.55) ? rnd(0.25, 0.6) * window.innerHeight : -200;
+  const pops = chance(0.55) || !c.has.has('umbrella') ? rnd(0.25, 0.6) * window.innerHeight : -200;
   yield () => c.poked || c.y < pops || c.y < -70;
   c.each = null;
   c.prop = null;
@@ -1917,9 +1922,9 @@ trick('balloon', 3, function* (c) {
   c.mode = 'float';
   yield 0.45;
   yield* tumble(c);
-}, { idle: 2 });
+}
 
-function* parasol(c: Cat): Act {
+export function* parasol(c: Cat): Act {
   c.into(c.room.air);
   c.x = rnd(c.room.left() + 60, window.innerWidth - 60);
   c.y = -20;
@@ -1954,7 +1959,7 @@ trick('umbrella', 2, function* (c) {
   c.root.style.visibility = 'hidden';
   yield 0.5;
   yield* parasol(c);
-}, { idle: 1 });
+}, { idle: 1, needs: 'umbrella' });
 
 with_('fishing', 5, (c) => { const v = c.ledges().filter((L) => L.kind !== 'corner' && L.kind !== 'word' && L.r - L.l > 60); return v.length ? pick([...v, floorOf(c)]) : null; }, function* (c, L) {
   yield* c.go(L, somewhere(c, L));
@@ -2012,7 +2017,7 @@ with_('fishing', 5, (c) => { const v = c.ledges().filter((L) => L.kind !== 'corn
   Object.assign(t, { vx: -c.dir * 160, vy: -420, gravity: 1500, spin: 260 });
   c.look = { x: c.screen().x, y: c.screen().y - 200 };
   yield 1.2;
-}, { idle: 1 });
+}, { idle: 1, needs: 'fishing' });
 
 trick('board', 4, function* (c) {
   const L = floorOf(c);
@@ -2024,7 +2029,7 @@ trick('board', 4, function* (c) {
   const W = window.innerWidth;
   c.x = right ? L.l - far : L.r + far;
   c.prop = board;
-  c.extras = { ...c.extras, shades: true };
+  if (c.has.has('shades')) c.wears('shades');
   c.snap('stand', { sink: -8.5 });
   const speed = rnd(300, 380) * c.size;
   c.roll((right ? 1 : -1) * speed);
@@ -2060,7 +2065,7 @@ trick('board', 4, function* (c) {
   c.prop = null;
   c.root.style.visibility = 'hidden';
   yield 1.4;
-}, { idle: 1 });
+}, { idle: 1, needs: 'board' });
 
 trick('carton', 4, function* (c) {
   // A box that wasn't there before. It only moves while you don't.
@@ -2126,7 +2131,7 @@ trick('carton', 4, function* (c) {
   };
   yield* jump(c, 0, 26);
   yield 0.8;
-}, { idle: 1 });
+}, { idle: 1, needs: 'carton' });
 
 with_('gift', 4, (c) => (/^#\/later/.test(location.hash) ? null : c.app.gift()), function* (c, album) {
   // Brings something you saved. Tap it and it opens.
