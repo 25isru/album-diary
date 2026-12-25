@@ -1,6 +1,6 @@
 // Fiona's dinner. Nobody feeds her: an album you log is your half of the bowl that day, and one from your friend is the
 // other half. Everything about it follows from the logs, so it's the same on both phones and nothing has to be saved.
-import { addDays, daysBetween, YEAR_START } from './dates';
+import { addDays, daysBetween, YEAR_END, YEAR_START } from './dates';
 import type { Log } from './types';
 
 export interface Dinner {
@@ -28,10 +28,10 @@ export interface Eater {
   joined: string;
 }
 
-/** `null` while there's no dinner yet: before the year starts, or before there are two of you. */
+/** `null` while there's no dinner: before the year starts, before there are two of you, and once the year is over. She stays. */
 export function dinner(logs: Meal[], me: Eater, friend: Eater, today: string): Dinner | null {
   const from = [YEAR_START, me.joined.slice(0, 10), friend.joined.slice(0, 10)].sort()[2];
-  if (today < from) return null;
+  if (today < from || today > YEAR_END) return null;
   const days = new Map<string, [Meal | null, Meal | null]>();
   /** When each album of each of you got to her: when it was logged, or if that was ahead of time, when its day came. */
   const came: [string[], string[]] = [[], []];

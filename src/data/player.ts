@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { album } from './albums';
 import { findPreview, norm } from './music';
 import { toast } from './store';
+import { used } from './usage';
 
 // One shared audio element for 30-second previews: starting a preview stops any other.
 
@@ -66,6 +67,7 @@ export async function togglePreview(albumId: string, track: string) {
   }
   a.pause();
   set({ key, loading: true, playing: false, p: 0 });
+  used('preview');
   const found = await findPreview(album(albumId), track);
   if (s.key !== key) return; // something else started meanwhile
   if (!found.url) {

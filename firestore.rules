@@ -95,6 +95,14 @@ service cloud.firestore {
       allow delete: if member() && resource.data.userId == me() && resource.data.seen == false;
     }
 
+    // How the app gets used, from whoever said yes to that (src/data/usage.ts). The app can't read any of it, not even your own.
+    match /usage/{id} {
+      function validUsage() { return data().userId == me() && text(data().moments, 200000) && text(data().device, 2000); }
+      allow create: if member() && validUsage();
+      // The same one again, when the phone closed the app before it heard back.
+      allow update: if member() && resource.data.userId == me() && validUsage();
+    }
+
     match /later/{id} {
       allow read: if member();
       allow create: if member() && data().userId == me();

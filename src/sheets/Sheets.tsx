@@ -18,6 +18,7 @@ import { Icon } from '../components/Icon';
 import { openAlbum } from '../components/Log';
 import { DayPicker } from '../components/Month';
 import { playInApp } from '../components/PlayLink';
+import { onPopup } from '../data/usage';
 import { CTRL_ENTER, Menu, Sheet, SheetLeaving, useCtrlEnter } from '../components/Sheet';
 import { Title } from '../components/Title';
 import { BoneRow, Empty, IconButton, say, Stars } from '../components/ui';
@@ -39,6 +40,9 @@ export function SheetHost() {
     return () => window.clearTimeout(t);
   }, [ui.sheet]);
 
+  const kind = ui.sheet?.kind ?? null;
+  useEffect(() => onPopup(kind), [kind]);
+
   const s = ui.sheet ?? last.current;
   if (!s) return null;
   let body: ReactNode;
@@ -48,7 +52,7 @@ export function SheetHost() {
     case 'recommend': body = <SendSheet key={`r-${s.albumId}`} albumId={s.albumId} />; break;
     case 'play': body = <PlaySheet key="p" albumId={s.albumId} />; break;
     case 'choose': body = <ChooseSheet key={`c-${s.title}`} spec={s} />; break;
-    case 'ask': body = <AskSheet key={`a-${s.title}`} title={s.title} yes={s.yes} no={s.no} danger={s.danger} onNo={closeSheet} onYes={() => { closeSheet(); s.onYes(); }} />; break;
+    case 'ask': body = <AskSheet key={`a-${s.title}`} title={s.title} text={s.text} yes={s.yes} no={s.no} danger={s.danger} onNo={() => { closeSheet(); s.onNo?.(); }} onYes={() => { closeSheet(); s.onYes(); }} />; break;
     case 'know': body = <KnowSheet key="k" />; break;
     case 'shuffle': body = <Shuffle key="s" />; break;
     case 'log': body = <LogSheet key={`l-${s.albumId ?? ''}-${s.editId ?? ''}`} spec={s} />; break;

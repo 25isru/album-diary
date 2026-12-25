@@ -130,6 +130,8 @@ export interface Settings {
   skip?: string[];
   /** `false` once you've sent Fiona away in Settings: then your evening reminder isn't about her. */
   cat?: boolean;
+  /** Whether how you use the app is kept (see usage.ts). Not there until you've been asked. */
+  usage?: boolean;
   /** How you last dressed her (see unlocks.ts), and when. */
   wear?: { on: string[]; at: string };
 }

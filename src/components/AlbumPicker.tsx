@@ -5,6 +5,7 @@ import { fmtDay, fmtLong } from '../data/dates';
 import { friendOf, laterItem, pendingRecs, todayKey, useData, userName } from '../data/store';
 import { toggleLater } from '../data/actions';
 import type { Album, Log } from '../data/types';
+import { used } from '../data/usage';
 import { Cover } from './Cover';
 import { By, openArtist, Opens } from './Log';
 import { Icon, type IconName } from './Icon';
@@ -50,14 +51,20 @@ export function useAlbumSearch(typed?: { current: string }): AlbumSearch {
     const ctl = new AbortController();
     const done = (r: Album[], bad = false) => {
       if (ctl.signal.aborted) return;
+      const t1 = performance.now();
+      used('search', { q: term.slice(0, 80), n: r.length, ms: Math.round((first || t1) - t0), all: Math.round(t1 - t0), bad: bad || undefined });
       setResults(r);
       setFailed(bad);
       setBusy(false);
       setAsking(false);
     };
+    let t0 = 0;
+    let first = 0;
     const t = window.setTimeout(() => {
+      t0 = performance.now();
       const soFar = (r: Album[]) => {
         if (ctl.signal.aborted || !r.length) return;
+        first ||= performance.now();
         setResults(r);
         setBusy(false);
         setAsking(true);
@@ -148,7 +155,7 @@ export function AlbumResults({ search: s, onPick, onLogged = onPick, big, artist
         const day = laterItem(state, me, a.id)?.scheduledFor;
         const kind = a.kind === 'ep' ? ', EP' : a.kind === 'single' ? ', single' : '';
         const sub = log ? <b>Logged {fmtDay(log.date)}</b> : day && day >= todayKey() ? <b>{day === todayKey() ? 'Today' : fmtLong(day)}</b> : artists ? <By a={a} year after={kind} className="" /> : <>{byLine(a)}{kind}</>;
-        const row = <AlbumRow key={a.id} a={a} big={big} sub={sub} onClick={() => (log ? onLogged(a, log) : onPick(a))}><MarkButton a={a} /></AlbumRow>;
+        const row = <AlbumRow key={a.id} a={a} big={big} sub={sub} onClick={() => { used('found', { i }); (log ? onLogged(a, log) : onPick(a)); }}><MarkButton a={a} /></AlbumRow>;
         if (i !== Math.min(after, s.results.length - 1)) return row;
         const names = who.map((x) => <ArtistRow key={`by ${x.name}`} artist={x} logged={loggedOf(x.name)} />);
         return after > i ? [row, ...names] : [...names, row];

@@ -2,10 +2,11 @@ import { useSyncExternalStore } from 'react';
 import { collection, doc, onSnapshot, setDoc, writeBatch, type Unsubscribe, type WriteBatch } from 'firebase/firestore';
 import { db } from '../firebase';
 import { cleanTitle, freshTone, knownAlbum, NEUTRAL, onAlbumsChange, rememberAlbums } from './albums';
-import { addDays, toKey, toStamp, YEAR_START } from './dates';
+import { addDays, daysBetween, toKey, toStamp, YEAR_START } from './dates';
 import { clock, demo, demoDay, setDemo, setDemoDay } from './demo';
 import { inbox, newer } from './inbox';
 import { writeSaved, type Saved } from './saved';
+import { used } from './usage';
 import type { Album, Comment, LaterItem, LaterSource, Log, Mood, Notification, Profile, Rec, Settings, Sign, State, UserId } from './types';
 
 // ---------------------------------------------------------------------------
@@ -39,7 +40,7 @@ export type Sheet =
   // A few options to choose from, like how the library is sorted.
   | { kind: 'choose'; title: string; options: Option[]; at?: { x: number; y: number } }
   // A question with two answers. The first is the safe one.
-  | { kind: 'ask'; title: string; yes: string; no: string; danger?: boolean; onYes: () => void }
+  | { kind: 'ask'; title: string; text?: string; yes: string; no: string; danger?: boolean; onYes: () => void; onNo?: () => void }
   // Your friend just got interesting: offered once, after your first log.
   | { kind: 'know' }
   | { kind: 'shuffle' }
@@ -551,6 +552,7 @@ let toastTimer: number | undefined;
 let toastGone: number | undefined;
 /** A message at the bottom, with something you can still do about it: undo it, or `act` (see Action). */
 export function toast(text: string, act?: (() => void) | Action) {
+  if (/^(Couldn|No preview)|didn’t open/.test(text)) used('sorry', { says: text.split(' “')[0] });
   window.clearTimeout(toastTimer);
   window.clearTimeout(toastGone);
   const id = Date.now();
@@ -759,6 +761,7 @@ export interface LogInput {
 
 export function saveLog(input: LogInput, editId?: string): string {
   const me = state.me;
+  used('log', { edit: !!editId, days: daysBetween(todayKey(), input.date), words: input.review.split(/\s+/).filter(Boolean).length, fav: !!input.favTrack, moods: input.mood.length, again: input.relisten });
   if (editId) {
     commit({ ...state, logs: state.logs.map((l) => (l.id === editId ? { ...l, ...input } : l)) });
     return editId;
@@ -824,6 +827,7 @@ export function removeFromLater(albumId: string) {
 /** Plan an album for a day (or clear its day). Adds it to Listen later if needed. */
 export function schedule(albumId: string, date: string | null) {
   const me = state.me;
+  used('plan', { days: date ? daysBetween(todayKey(), date) : undefined });
   const pending = state.recs.some((r) => r.from !== me && r.albumId === albumId && r.status === 'pending');
   if (!laterItem(state, me, albumId)) addToLater(albumId, pending ? 'rec' : 'self');
   if (date && skipped(state).includes(date)) setSkipped(skipped(state).filter((d) => d !== date));
@@ -845,6 +849,7 @@ export function schedule(albumId: string, date: string | null) {
  */
 export function swapDayItems(a: string, b: string) {
   const me = state.me;
+  used('swap');
   const flip = (d: string | null) => (d === a ? b : d === b ? a : d);
   commit({
     ...state,
@@ -856,6 +861,7 @@ export function swapDayItems(a: string, b: string) {
 /** Give two saved albums each other's day. An album with no day (or a past one) hands over "no day". */
 export function swapDays(a: string, b: string) {
   const me = state.me;
+  used('swap');
   const today = todayKey();
   const day = (id: string) => {
     const d = laterItem(state, me, id)?.scheduledFor;

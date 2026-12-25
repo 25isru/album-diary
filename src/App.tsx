@@ -1,9 +1,11 @@
 import { Activity, memo, useEffect, useState, type ComponentType, type ReactNode } from 'react';
 import { demo, setDemo } from './data/demo';
-import { openInbox, openSheet, sheetOpen, unreadCount, useData } from './data/store';
+import { isFresh, openInbox, openSheet, setSetting, sheetOpen, unreadCount, useData } from './data/store';
+import { countFor, onPage, onReady } from './data/usage';
+import { usingEmulator } from './firebase';
 import { showUnread, stayQuiet } from './data/push';
 import { useBreakpoint } from './data/media';
-import { replace, TAB_PATHS, useRoute } from './router';
+import { currentPath, replace, TAB_PATHS, useRoute } from './router';
 import { Strip, TabBar, Toast, useStrip } from './components/ui';
 import { Cat } from './components/Cat';
 import { SideNav } from './components/Nav';
@@ -90,6 +92,25 @@ export function App() {
   }, [unread]);
   // In the demo you can't see what your friend really does, so pushes come as if the app were closed.
   useEffect(() => (signedIn && !demo ? stayQuiet(state.me) : undefined), [signedIn, state.me]);
+
+  // How the app gets used is only kept once you've said yes, and it asks once. Not in the tests, unless they're about this.
+  const share = state.settings[state.me]?.usage;
+  useEffect(() => {
+    if (status === 'loading' || (signedIn && !ready)) return;
+    countFor(signedIn && share ? state.me : null);
+    if (signedIn) onReady(!isFresh());
+  }, [status, signedIn, ready, share, state.me]);
+  useEffect(() => onPage(path), [path]);
+  useEffect(() => {
+    if (!signedIn || !ready || demo || share !== undefined || (usingEmulator && !localStorage.getItem('rotation-ask'))) return;
+    const t = window.setInterval(() => {
+      // What this device has from last time may not know you've answered.
+      if (!isFresh() || sheetOpen() || document.hidden || currentPath() !== '/today') return;
+      window.clearInterval(t);
+      openSheet({ kind: 'ask', title: 'Share your usage?', text: 'Taps, searches, speed and errors.\nNever what you write.', yes: 'Share', no: 'No thanks', onYes: () => setSetting('usage', true), onNo: () => setSetting('usage', false) });
+    }, 1500);
+    return () => window.clearInterval(t);
+  }, [signedIn, ready, share]);
 
   // Links from before albums had a page of their own.
   useEffect(() => {

@@ -1,6 +1,6 @@
 // The demo: Rotation as it could look on any day of 2027, with albums from both of you up to then. Settings turns it on,
 // and the slider at the bottom moves it through the year. It's made up on this device each time the app opens. Nothing is
-// read from Firestore or written to it, so your real logs are untouched, and anything you change in it is gone the next time.
+// read from Firestore or written to it (but for how the app is used, see usage.ts), so your real logs are untouched, and anything you change in it is gone the next time.
 import { addDays, daysBetween, parseKey, toKey, YEAR_END, YEAR_START } from './dates';
 
 const KEY = 'rotation-demo';

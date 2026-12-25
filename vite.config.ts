@@ -1,3 +1,4 @@
+import { execSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
@@ -13,6 +14,15 @@ function members(mode: string): string[] {
     .map((s) => s.split('=')[0].trim().toLowerCase())
     .filter(Boolean)
     .map((email) => createHash('sha256').update(email).digest('hex'));
+}
+
+/** The commit this is built from, so what's found out about the app can be laid beside what changed (usage.ts). */
+function version(): string {
+  try {
+    return execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+  } catch {
+    return '';
+  }
 }
 
 /** Load the two main font files along with the page, rather than after the styles ask for them. */
@@ -39,5 +49,5 @@ export default defineConfig(({ mode }) => ({
       }
     }
   },
-  define: { __MEMBERS__: JSON.stringify(members(mode)) }
+  define: { __MEMBERS__: JSON.stringify(members(mode)), __VERSION__: JSON.stringify(version()) }
 }));

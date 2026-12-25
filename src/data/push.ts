@@ -7,6 +7,7 @@ import { go, replace } from '../router';
 import { demo, setDemo } from './demo';
 import { VAPID_PUBLIC_KEY } from './pushKey';
 import { inboxReady, openInbox, sheetOpen } from './store';
+import { used } from './usage';
 
 /**
  * install: an iPhone or iPad in Safari, which only allows push for apps added to the Home Screen.
@@ -54,6 +55,7 @@ async function openTapped() {
     if (!hit || !(await notes.delete(TAPPED))) return; // or already on its way there
     const { hash, at } = (await hit.json()) as { hash?: string; at?: number };
     if (!hash?.startsWith('#/') || Date.now() - (at ?? 0) > 60_000 || window.location.hash === hash) return;
+    used('push', { to: hash.split('/')[1] });
     if (demo) setDemo(false, hash); // it's about something real
     else if (hash !== '#/notifications') go(hash.slice(1));
     else if (inboxReady()) openInbox();

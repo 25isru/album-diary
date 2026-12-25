@@ -11,6 +11,8 @@ interface ImportMetaEnv {
 }
 /** SHA-256 (hex) of each member's lowercase email. Built from ROTATION_MEMBERS. */
 declare const __MEMBERS__: string[];
+/** The commit this was built from. */
+declare const __VERSION__: string;
 
 interface ImportMeta {
   readonly env: ImportMetaEnv;

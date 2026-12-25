@@ -59,6 +59,7 @@ export function SettingsScreen() {
       {reminder('evening', 'eveningOn', 'Evening reminder', '21:00', 'Only if you haven’t logged')}
       <button type="button" className="set-row" onClick={() => openSheet({ kind: 'play' })}><span>Play in</span><span className="set-end soft">{s.playIn || 'Choose'}<Icon name="down" size={15} stroke={2.4} /></span></button>
       {row('Cat', <Switch label="Cat" on={cat} onChange={() => { setCat(!cat); setSetting('cat', !cat); }} />)}
+      {!demo && row('Share usage', <Switch label="Share usage" on={!!s.usage} onChange={() => setSetting('usage', !s.usage)} />, 'Taps, searches, speed and errors')}
       {row('Demo', <Switch label="Demo" on={demo} onChange={() => setDemo(!demo)} />, 'A whole year of made-up logs')}
       {bp !== 'desktop' && <button type="button" className="set-row danger" onClick={signOut}>Sign out</button>}
     </div>
