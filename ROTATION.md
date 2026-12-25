@@ -73,7 +73,7 @@ Paths are in `src/`.
 | Today | Your album, or the question. The other's log of today, and until there is one, on a wide screen, the last one they had. The month below. Countdown before the year, "That was 2027" after it | `screens/Today` |
 | Log popup | Stars in halves, review, favourite track, up to three moods, listened before, any free day. Without stars it becomes a plan. Key `L` | `sheets/LogSheet` |
 | Finding an album | Apple first, MusicBrainz for what Apple lacks. Before you type: picks, what you saved, what the other has heard and you haven't | `components/AlbumPicker`, `data/albums`, `data/musicbrainz` |
-| Moods | Drag her face over a map of 25 words, calm to loud and bright to dark | `components/Mood`, `data/mood` |
+| Moods | Drag her face over a map of 25 words, calm to loud and bright to dark. Fiona pulls that face herself when you set it, when you log it, and about once a minute until your next album. Only for your own | `components/Mood`, `data/mood` |
 | Calendar, month, year | Tap a day to open or fill it, drag an album to move or swap it | `components/Month`, `screens/Month`, `screens/Year` |
 
 **The two of you**

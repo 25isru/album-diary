@@ -12,6 +12,8 @@ export type { Mail } from './sign';
 /** What the app tells it. */
 export interface Living {
   heard: (what: string, value?: number) => void;
+  /** You logged an album: how good it was, and how it felt. */
+  logged: (stars: number, mood: Mood[]) => void;
   /** How an album felt to you: she pulls the face for it. */
   felt: (mood: Mood[]) => void;
   /** How today's felt. It stays with her. */
@@ -138,6 +140,7 @@ export function letIn(app: AppSide, today: string, home: boolean, supper: Supper
 
   return {
     heard: (what, value) => cat.heard(what, value),
+    logged: (stars, mood) => cat.logged(stars, mood),
     felt: (mood) => cat.felt(mood),
     tuned: (mood) => { cat.album = mood; },
     playing: (yes) => {

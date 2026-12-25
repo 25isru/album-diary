@@ -263,7 +263,8 @@ export function* arrive(c: Cat): Act {
   const ledges = c.ledges();
   const floor = ledges.at(-1)!;
   const others = ledges.filter((L) => L.r - L.l > 46 * c.size && L !== floor && L.kind !== 'corner');
-  const L = others.length && chance(0.6) ? pick(others) : floor;
+  // With something to say about what you did she's there at once, where you're looking.
+  const L = !c.owes && others.length && chance(0.6) ? pick(others) : floor;
   const x = somewhere(c, L);
   if (c.blind) {
     // Found asleep.
@@ -276,7 +277,7 @@ export function* arrive(c: Cat): Act {
     c.extras = { ...c.extras, behind: false };
     return;
   }
-  const how = c.day >= 0 && c.day < 24 ? rnd(0.24, 1) : Math.random();
+  const how = c.owes ? 1 : c.day >= 0 && c.day < 24 ? rnd(0.24, 1) : Math.random();
   if (how < 0.24) {
     c.into(c.sky);
     c.x = c.on(L, x).x;
@@ -332,7 +333,7 @@ export function* aboard(c: Cat, vx = rnd(-55, 55), vy = -rnd(330, 450)): Act {
   const rise = c.screen().y - c.room.foot();
   if (rise > -4) vy = Math.min(vy, -Math.sqrt(2 * GRAVITY * (rise + 44 * c.size)));
   c.hold('leap', { pupil: 1, squash: -0.1 });
-  if (!(yield* lands(c, vx, vy))) return;
+  if (!(yield* lands(c, vx, vy)) || c.owes) return;
   yield 0.1;
   // And what have we here?
   const p = c.screen();
@@ -366,6 +367,7 @@ export function* climb(c: Cat): Act {
     c.hold('leap', { pupil: 1 });
     if (!(yield* lands(c, (x - p.x) * 1.6, -Math.min(rnd(180, 300), Math.sqrt(2 * GRAVITY * Math.max(6, p.y - 74 * c.size)))))) return;
   }
+  if (c.owes) return;
   c.hold('sit', { lookY: 1, lookX: 0.3 });
   yield rnd(0.8, 1.6);
 }
@@ -661,7 +663,7 @@ export function* booped(c: Cat, n: number): Act {
 
 /** Pulls the face for how an album felt: one mood after the other, each for as long as it's much of the album. */
 export function* feeling(c: Cat, mood: readonly Mood[]): Act {
-  yield 0.35;
+  yield 0.15;
   for (const m of bySize(mood)) {
     const long = mood.length > 1 ? Math.max(1.2, m.share * 6) : 2.6;
     const loud = m.x > 0.62;
@@ -749,8 +751,8 @@ function* wash(c: Cat, n: number): Act {
     yield 0.2;
   }
 }
-// What you listened to today is still going round in her head.
-trick('feel', 5, (c) => feeling(c, c.album), { idle: 4, can: (c) => c.album.length > 0 });
+// What you listened to is still going round in her head. Once a minute, see `choose`.
+trick('feel', 0, (c) => feeling(c, c.album), { can: (c) => !c.blind && c.album.length > 0 });
 trick('groom', 5, function* (c) {
   yield* wash(c, 4);
   for (let i = 0; i < 4; i++) {

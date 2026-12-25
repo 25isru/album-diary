@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Dress, Living, Supper } from '../cat';
 import { album, artUrl } from '../data/albums';
 import { onFelt, useCat } from '../data/cat';
-import { YEAR_START } from '../data/dates';
+import { addDays, YEAR_START } from '../data/dates';
 import { demo } from '../data/demo';
 import { dinner } from '../data/dinner';
 import { hoardOf, saw, unseen } from '../data/hoard';
@@ -101,7 +101,7 @@ function Tells({ cat }: { cat: Living }) {
     if (today !== w.today) return;
     if (mine === w.mine + 1) {
       const newest = getState().logs.filter((l) => l.userId === getState().me).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
-      cat.heard('log', newest.rating);
+      cat.logged(newest.rating, newest.mood);
     } else if (likes === w.likes + 1) cat.heard('like');
     else if (unread === w.unread + 1) cat.heard('new');
   }, [cat, mine, likes, unread, today]);
@@ -116,7 +116,8 @@ function Tells({ cat }: { cat: Living }) {
   }, [cat]);
   useEffect(() => cat.dated(today), [cat, today]);
   // Yours: how it felt to your friend may still be hidden from you.
-  const mood = state.logs.find((l) => l.userId === state.me && l.date === today)?.mood;
+  const heard = (d: string) => state.logs.find((l) => l.userId === state.me && l.date === d);
+  const mood = (heard(today) ?? heard(addDays(today, -1)))?.mood;
   useEffect(() => cat.tuned(mood ?? []), [cat, mood]);
   const eats = supper(state, ui.fresh, today);
   const key = JSON.stringify(eats);

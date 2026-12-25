@@ -20,6 +20,9 @@ const DIARY = 'rotation-cat-diary';
 /** What this device has seen of her dinner: what she's eaten, and whether she was gone, and which way. */
 interface Seen { date: string; ate: string[]; gone: boolean; way: -1 | 1 }
 const SEEN = demo ? 'rotation-cat-dinner-demo' : 'rotation-cat-dinner';
+/** How often the album you heard comes back to her, in seconds. */
+const HUMS = 60;
+const HUM = TRICKS.find((t) => t.name === 'feel')!;
 /** What she still feels like on an empty stomach. */
 const QUIET = new Set(['nap', 'yawn', 'groom', 'stretch', 'sly', 'crawl', 'squeal']);
 
@@ -461,6 +464,10 @@ export class Cat extends Body {
       // With a sign for you she comes in from the side, whatever she'd have done.
       const straight = this.posts && walks(this);
       if (!this.here() && !straight) yield* arrive(this);
+      if (this.owes && this.mode === 'ground') {
+        yield* this.pays();
+        continue;
+      }
       if (!straight) yield* this.rest();
       if (this.posts) {
         this.doing = 'sign';
@@ -547,6 +554,10 @@ export class Cat extends Body {
     // Nothing big while you're in the middle of something.
     const idle = this.idle();
     const popup = this.room.busy();
+    if (this.album.length && !popup && !this.blind && this.mood < 2 && this.now() - this.hummed > HUMS) {
+      this.hummed = this.now();
+      return { t: HUM, what: true };
+    }
     const joke = this.joke ? jokeOf(this.joke) : undefined;
     if (joke && !popup && !this.blind && !this.mood && this.now() - this.joked > 75) {
       this.joked = this.now();
@@ -1165,15 +1176,59 @@ export class Cat extends Body {
     if (size !== this.base) this.grow(size);
     if (this.free && !this.here()) this.start(arrive(this), 'arrive');
   }
-  /** Something happened in the app. */
-  /** How today's album felt to you. */
+  /** How the last album you heard felt to you: yours of today, or until there is one, of yesterday. */
   album: Mood[] = [];
-  felt(mood: Mood[]) {
-    if (this.mode !== 'ground' || !this.here() || this.blind || this.mood > 1 || !mood.length) return;
-    this.start(feeling(this, mood), 'feels');
+  private hummed = -HUMS + 9;
+  /**
+   * What she has yet to do about something you just did. The popup you did it in closes at that very moment, and she has to
+   * get down from it first. So it waits until she's landed, and no longer than a few seconds.
+   */
+  private debt: { stars?: number; mood?: Mood[]; till: number } | null = null;
+  get owes() {
+    if (this.debt && this.now() > this.debt.till) this.debt = null;
+    return !!this.debt;
   }
+  private owe(what: { stars?: number; mood?: Mood[] }) {
+    if (!this.free || this.supper?.gone) return;
+    this.debt = { ...(this.owes ? this.debt : null), ...what, till: this.now() + 9 };
+    // On her way somewhere she gets to it when she's there. Anything else can wait.
+    if (this.mode === 'ground' && this.here() && !['hop', 'arrive', 'tumble', 'new', 'sign'].includes(this.doing)) this.start(this.breather(), 'rest');
+  }
+  private *pays(): Act {
+    const d = this.debt!;
+    if (d.stars !== undefined) {
+      const act = feels(this, 'log', d.stars);
+      d.stars = undefined;
+      this.doing = 'log';
+      if (act) yield* act;
+      this.tidy();
+    }
+    if (d.mood?.length && !this.blind && this.mood < 2) {
+      this.doing = 'feels';
+      const from = this.now();
+      try {
+        yield* feeling(this, d.mood);
+      } finally {
+        this.tidy();
+        // If you were too quick for her, she does it again where you can see it. What came in meanwhile stays.
+        if (this.debt === d && this.now() - from > 1.8) this.debt = null;
+      }
+      this.hummed = this.now();
+    }
+    if (this.debt === d) this.debt = null;
+  }
+  /** You said how an album felt. */
+  felt(mood: Mood[]) {
+    if (mood.length) this.owe({ mood });
+  }
+  /** You logged one. */
+  logged(stars: number, mood: Mood[]) {
+    // Not the same face twice in a row.
+    this.owe(this.now() - this.hummed < 12 ? { stars } : { stars, mood });
+  }
+  /** Something else happened in the app. */
   heard(what: string, value?: number) {
-    if (this.doing === 'new') return;
+    if (this.doing === 'new' || this.owes) return;
     if (this.mode !== 'ground' || !this.here()) return;
     const act = feels(this, what, value);
     if (act) this.start(act, what);
