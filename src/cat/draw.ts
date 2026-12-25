@@ -239,31 +239,38 @@ function eye(pen: Pen, p: Pose, s: number, lead: boolean, look: number, up: numb
   }
 }
 
-/** `way` is the side it smiles on. */
+/** A nose, and under it the two little curves that make it a cat. `way` is the side it smiles on. */
 function mouth(pen: Pen, p: Pose, x: number, y: number, way: number) {
   const { w: W } = pen;
-  pen.line([[x - 1.9, y - 0.9], [x + 1.7, y - 1.2], [x + 0.3, y + 1.1], [x - 1.8, y - 0.4]], { shake: 0.2, w: W * 0.95 });
+  const at = (pts: V[]) => pts.map(([a, b]): V => [x + a, y + b]);
+  const fang = (a: number, b: number, h = 2.1) => pen.cut(at([[a - 0.85, b], [a + 0.85, b], [a + 0.1, b + h]]), CREAM, { edge: 0, shake: 0.1 });
+  const cross = p.slant > 0.6 && p.lid > 0.12;
   if (p.mouth > 0.08) {
-    const w = 1.6 + p.mouth * 2;
-    const h = 1.1 + p.mouth * 2.7;
-    const my = y + 2.2 + h;
-    pen.line(Array.from({ length: 10 }, (_, i): V => [x + Math.cos(i * 0.72 - 1.8) * w, my + Math.sin(i * 0.72 - 1.8) * h]), { shake: 0.2 });
-    if (p.mouth > 0.35) {
-      pen.spot(x, my + h * 0.45, w * 0.55, h * 0.36, RED);
-      for (const s of [-1, 1]) pen.tick(x + s * w * 0.5, my - h * 0.7, -s * 0.2, h * 0.4, W * 0.9, CREAM);
-    }
+    // Open, but only under the curves: they stay where they are, and the chin goes down.
+    const w = 2.1 + p.mouth * 1.5;
+    const h = 1.2 + p.mouth * 4.4;
+    const jaw = at([[-w, 2.5], [-w * 0.86, 2.6 + h * 0.62], [0, 2.7 + h], [w * 0.86, 2.6 + h * 0.62], [w, 2.5]]);
+    pen.cut([...jaw, [x, y + 1.6]], BLACK, { edge: 2.4, curve: true, shake: 0.1 });
+    if (p.mouth > 0.2) pen.cut(at([[-w * 0.6, 2.8 + h * 0.62], [0, 2.4 + h * 0.42], [w * 0.6, 2.8 + h * 0.62], [w * 0.4, 2.5 + h * 0.9], [-w * 0.4, 2.5 + h * 0.9]]), RED, { edge: 0, curve: true, shake: 0.1 });
+    pen.line(jaw, { shake: 0.12, over: 0, w: W * 0.95 });
+    if (cross || p.mouth > 0.85) for (const s of [-1, 1]) fang(s * w * 0.62, 2.7, 1.9);
+  } else if (p.blep > 0.1) {
+    const d = 2.4 + p.blep * 3;
+    pen.cut(at([[-1.5, 2.3], [1.5, 2.3], [1.55, 1.6 + d * 0.8], [0.7, 2.1 + d], [-0.7, 2.1 + d], [-1.55, 1.6 + d * 0.8]]), RED, { edge: 1, curve: true, shake: 0.12 });
+  }
+  pen.cut(at([[-1.9, -1.1], [0, -1.35], [1.9, -1.1], [1.1, 0.35], [0, 0.95], [-1.1, 0.35]]), pen.colour, { edge: 0, curve: true, shake: 0.15 });
+  if (p.lid > 0.12 && p.slant < 0 && p.mouth < 0.08) {
+    // The corners of it hang.
+    for (const s of [-1, 1]) pen.line(at([[0, 1.3], [s * 1.2, 2.5], [s * 2.6, 2.6], [s * 3.8, 3.9]]), { shake: 0.12, over: 0 });
     return;
   }
-  if (p.lid > 0.12 && p.slant > 0) {
-    // Up to something: a grin on one side, with a tooth it can't quite hide.
-    pen.line([[x - way * 1.6, y + 2.9], [x + way * 1.8, y + 3.7], [x + way * 6, y + 1.6]], { shake: 0.2 });
-    pen.shape([[x + way * 2.4, y + 3.7], [x + way * 4.3, y + 2.9], [x + way * 3.8, y + 5.4]], CREAM);
-    return;
+  const sly = p.lid > 0.12 && p.slant > 0 && !cross;
+  if (sly) fang(way * 2.2, 2.7);
+  for (const s of [-1, 1]) {
+    const up = p.smile > 0.5 ? 0.9 : sly && s === way ? 1.7 : 0;
+    const out = p.smile > 0.5 ? 0.5 : sly && s === way ? 1.3 : 0;
+    pen.line(at([[0, 1.1], [s * 0.75, 2.75], [s * 2.3, 3.15], [s * (3.4 + out * 0.6), 2.4 - up * 0.3], [s * (3.9 + out), 1.4 - up]]), { shake: 0.12, over: 0 });
   }
-  if (p.blep > 0.1) {
-    pen.shape([[x + way * 0.4, y + 3], [x + way * 3, y + 3.2], [x + way * 2.7, y + 3.6 + p.blep * 3.4], [x + way * 1.1, y + 3.6 + p.blep * 3.6]], RED);
-  }
-  pen.line([[x + 0.2, y + 1.2], [x - way * 0.2, y + 2.7], [x + way * 2, y + 3.4], [x + way * 4, y + 2.4]], { shake: 0.25 });
 }
 
 /** Holds its face together. */
@@ -581,7 +588,7 @@ export function drawCat(c: Ctx, p: Pose, x: Extras) {
         }
       }
       pen.seed = 130;
-      mouth(pen, p, k * 1.5 + m * 0.6, 5.2 + down * 0.8, way);
+      mouth(pen, p, k * 0.6 + m * 0.3, 5 + down * 0.8, way);
     }
     c.restore();
   };

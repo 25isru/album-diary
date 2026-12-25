@@ -2,7 +2,7 @@ import { Body, GRAVITY, chance, clamp, pick, rnd, type Act, type Ledge } from '.
 import type { Cat } from './cat';
 import { RED, type Pose } from './draw';
 import { arm, balloon, board, carton, catchOf, claws, fishing, flake, moth, umbrella, yarn } from './props';
-import { Copy, Thing, all, hop, press, squish, sway } from './room';
+import { Copy, Thing, all, hop, press, sway } from './room';
 
 // Everything it can do. A trick is a little film: each `yield` waits, and the cat tidies up after it, also when it's cut short.
 
@@ -110,27 +110,81 @@ function* home(c: Cat, t: Copy, secs?: number): Act {
   yield* t.fly(secs);
   lose(c, t);
 }
+/** How far a thing is from its paw, and which way, in its own numbers. Under 0: it's touching it. */
+function reachOf(c: Cat, t: Thing) {
+  const s = c.size;
+  const paw = c.screen(c.x + c.pose.ax * c.dir * s, c.y + (c.pose.ay - 2) * s);
+  const o = box(t.host);
+  const x = o.left + t.cx;
+  const y = o.top + t.cy;
+  const feet = c.screen();
+  return { gap: Math.hypot(x - paw.x, y - paw.y) / s - Math.min(t.w, t.h) / 2 / s - 3.5, ahead: ((x - feet.x) * c.dir) / s, up: (y - feet.y) / s };
+}
+/** Goes for a thing with its paw. It gets hit when the paw is there, and not at all if it isn't. */
+function* strike(c: Cat, t: Thing, hit: () => void): Generator<number | (() => boolean) | undefined, boolean, unknown> {
+  const was = c.mods;
+  c.mods = { ...was, ax: clamp(reachOf(c, t).ahead * 0.55, 6, 15), ay: -21 };
+  yield 0.1;
+  const until = c.now() + 0.3;
+  let got = false;
+  yield () => {
+    const q = reachOf(c, t);
+    c.mods = { ...was, ax: clamp(q.ahead + 2, 8, 27), ay: clamp(q.up + 2, -24, 1) };
+    if (q.gap < 0) {
+      got = true;
+      hit();
+    }
+    return got || c.now() > until;
+  };
+  // The paw goes on for a bit.
+  c.mods = { ...c.mods, ax: (c.mods.ax ?? 14) + 4, ay: (c.mods.ay ?? -4) - 3 };
+  yield 0.09;
+  c.mods = was;
+  return got;
+}
+/** After something that rolls, until it's lying in front of its paws. */
+function* fetch(c: Cat, t: Thing, L: Ledge, secs = 5): Act {
+  const [l, r] = [L.l + 12, L.r - 12];
+  const end = c.now() + secs;
+  const at = () => c.x + (box(t.host).left - box(c.host).left + t.cx - c.x);
+  while (c.mode === 'ground' && c.now() < end) {
+    const x = at();
+    const gap = Math.abs(x - c.x) / c.size;
+    const low = t.y > t.floor - t.h - 6;
+    if (low && Math.abs(t.vx) < 26 && gap > 12 && gap < 25) break;
+    // Where it's going to be, not where it is.
+    const stop = clamp(x + (t.rolls ? t.vx / t.drag : t.vx * 0.12), l, r);
+    const side = c.x < stop ? -1 : 1;
+    let to = stop + side * 18 * c.size;
+    if (to < l || to > r) to = stop - side * 18 * c.size;
+    if (Math.abs(to - c.x) > 5) yield* c.walk(to, Math.abs(to - c.x) > 90 * c.size && chance(0.7) ? 'run' : 'trot');
+    else {
+      c.hold('crouch');
+      yield 0.08;
+    }
+  }
+  if (c.mode === 'ground') yield* c.turnTo(at());
+}
 /** Kicks something round about. */
 function* play(c: Cat, t: Thing, L: Ledge, n = 4): Act {
   const [l, r] = seen(c, L, 8);
-  Object.assign(t, { gravity: 1700, floor: L.y, l, r });
+  Object.assign(t, { gravity: 1700, floor: L.y, l, r, drag: 2.1 });
   c.each = () => {
     const o = box(t.host);
     c.look = { x: o.left + t.cx, y: o.top + t.cy };
   };
   if (c.ledge !== L) yield* c.go(L, clamp(t.cx + rnd(-50, 50), l, r), 'trot');
   for (let i = 0; i < n && c.mode === 'ground'; i++) {
-    const side = c.x < t.cx ? -1 : 1;
-    yield* c.walk(clamp(t.cx + side * 15 * c.size, l, r), chance(0.5) ? 'trot' : 'run');
-    yield* c.turnTo(t.cx);
+    yield* fetch(c, t, L);
+    if (c.mode !== 'ground') break;
     if (chance(0.4)) yield* wiggle(c, 0.45);
     c.hold('crouch');
-    yield* c.paw(19, -6, 1, () => {
-      t.vx = c.dir * rnd(150, 420) * (t.cx < l + 40 || t.cx > r - 40 ? -1 : 1);
-      t.vy = -rnd(120, 430);
+    yield* strike(c, t, () => {
+      t.vx = c.dir * rnd(170, 430);
+      t.vy = -rnd(90, 330);
       t.spin = c.dir * rnd(200, 600);
     });
-    yield rnd(0.25, 0.7);
+    yield rnd(0.25, 0.6);
   }
   c.each = null;
   c.look = null;
@@ -239,7 +293,7 @@ export function* aboard(c: Cat, vx = rnd(-55, 55), vy = -rnd(330, 450)): Act {
   const over = Math.max(6, c.screen().y - 74 * c.size);
   vy = Math.max(vy, -Math.sqrt(2 * GRAVITY * over));
   // But high enough for the new floor, if that's above it.
-  const rise = c.screen().y - c.room.floor().y;
+  const rise = c.screen().y - c.room.foot();
   if (rise > -4) vy = Math.min(vy, -Math.sqrt(2 * GRAVITY * (rise + 44 * c.size)));
   c.hold('leap', { pupil: 1, squash: -0.1 });
   if (!(yield* lands(c, vx, vy))) return;
@@ -1148,7 +1202,7 @@ with_('moles', 4, (c) => rows(c, 2).length > 1, function* (c) {
   yield* c.popUp(L, somewhere(c, L), false);
 }, { idle: 1 });
 
-with_('hang', 5, (c) => { const v = c.ledges().filter((L) => (L.kind === 'cover' || L.kind === 'block') && c.on(L).y < c.room.floor().y - 80 * c.size); return v.length ? pick(v) : null; }, function* (c, L) {
+with_('hang', 5, (c) => { const v = c.ledges().filter((L) => L.kind === 'cover' && c.on(L).y < c.room.foot() - 80 * c.size); return v.length ? pick(v) : null; }, function* (c, L) {
   yield* c.go(L, somewhere(c, L));
   c.hold('crouch', { lookY: 1, ny: -4 });
   yield 0.6;
@@ -1174,7 +1228,7 @@ with_('hang', 5, (c) => { const v = c.ledges().filter((L) => (L.kind === 'cover'
   yield 0.7;
 });
 
-with_('tail down', 4, (c) => { const v = c.ledges().filter((L) => (L.kind === 'cover' || L.kind === 'block') && L.r - L.l > 90); return v.length ? pick(v) : null; }, function* (c, L) {
+with_('tail down', 4, (c) => { const v = c.ledges().filter((L) => L.kind === 'cover' && L.r - L.l > 90); return v.length ? pick(v) : null; }, function* (c, L) {
   yield* c.go(L, somewhere(c, L));
   c.hold('loaf', { tail: 118, curl: -4, wag: 17, beat: 1.5, cy: 1 });
   yield 1;
@@ -1184,23 +1238,7 @@ with_('tail down', 4, (c) => { const v = c.ledges().filter((L) => (L.kind === 'c
   yield 3;
 });
 
-with_('steps', 7, (c) => { const v = c.ledges().filter((L) => L.kind === 'step').sort((a, b) => a.l - b.l); return v.length > 3 ? v : null; }, function* (c, steps) {
-  const right = chance(0.7);
-  const list = right ? steps : [...steps].reverse();
-  yield* c.go(list[0], (list[0].l + list[0].r) / 2);
-  for (const L of list.slice(1)) {
-    if (L.el && !L.el.isConnected) return;
-    yield* c.leap({ x: (L.l + L.r) / 2, y: L.y, host: L.host, ledge: L }, 14, true);
-    if (L.el) squish(L.el);
-    yield rnd(0.02, 0.16);
-  }
-  const top = [...steps].sort((a, b) => a.y - b.y)[0];
-  if (c.ledge !== top) yield* c.go(top, (top.l + top.r) / 2);
-  c.hold('sit', { ny: -17, smile: 1, wag: 16 });
-  yield 1.8;
-}, { idle: 1 });
-
-with_('box', 9, (c) => { const v = all('.screen .day-plus, .screen .add-tile, .screen .ask-strip > i').filter((e) => { const r = box(e); return r.width > 40 && r.width < 200 && r.top > c.room.top() + 20 && r.bottom < c.room.floor().y; }); return v.length ? pick(v) : null; }, function* (c, e) {
+with_('box', 9, (c) => { const v = all('.screen .day-plus, .screen .add-tile, .screen .ask-strip > i').filter((e) => { const r = box(e); return r.width > 40 && r.width < 200 && r.top > c.room.top() + 20 && r.bottom < c.room.foot(); }); return v.length ? pick(v) : null; }, function* (c, e) {
   // If it fits, it sits.
   const r = box(e);
   const L = c.spot(e, r.top, r.left, r.right);
@@ -1223,7 +1261,7 @@ with_('box', 9, (c) => { const v = all('.screen .day-plus, .screen .add-tile, .s
 
 const STARS = '.screen .stars:not(.star-input) .ic';
 with_('star', 6, (c) => {
-  const v = all(STARS).filter((e) => { const r = box(e); return r.width > 11 && r.top > c.room.top() + 30 && r.bottom < c.room.floor().y - 20 && under(c, r); });
+  const v = all(STARS).filter((e) => { const r = box(e); return r.width > 11 && r.top > c.room.top() + 30 && r.bottom < c.room.foot() - 20 && under(c, r); });
   return v.length ? pick(v) : null;
 }, function* (c, e) {
   const L = under(c, box(e))!;
@@ -1268,8 +1306,13 @@ function* carry(c: Cat, t: Thing, secs: number): Act {
   c.each = null;
 }
 
-with_('letter', 5, (c) => { const v = c.ledges().filter((L) => L.kind === 'word' && L.r - L.l > 40 && (L.el!.textContent ?? '').trim().length > 2 && !L.el!.children.length); return v.length ? pick(v) : null; }, function* (c, L) {
-  const src = L.el as HTMLElement;
+with_('letter', 5, (c) => {
+  const v = all('.screen main :is(h2.h-24, .count, .wall-line b)').filter((e) => {
+    const r = box(e);
+    return r.width > 40 && !e.children.length && (e.textContent ?? '').trim().length > 2 && r.top > c.room.top() + 20 && r.bottom < c.room.foot() - 30;
+  }).map((e) => ({ src: e, L: under(c, box(e), 320) })).filter((q) => q.L);
+  return v.length ? pick(v) as { src: HTMLElement; L: Ledge } : null;
+}, function* (c, { src, L }) {
   const word = add(c, new Copy(src, L.host));
   const text = src.textContent!;
   const at = chance(0.6) ? text.length - 1 : [...text].map((x, i) => (x.trim() ? i : -1)).filter((i) => i > 0).at(Math.floor(Math.random() * -2)) ?? text.length - 1;
@@ -1278,29 +1321,32 @@ with_('letter', 5, (c) => { const v = c.ledges().filter((L) => L.kind === 'word'
   letter.textContent = text[at];
   word.el.append(text.slice(0, at), letter, text.slice(at + 1));
   const r = box(letter);
-  yield* c.go(L, clamp(along(L, r.left) - 12, L.l + 10, L.r));
-  yield* c.turnTo(along(L, r.right + 20));
-  c.hold('sit', { lookY: 0.9, lid: 0.3, slant: 0.4 });
-  yield 0.8;
+  yield* c.go(L, along(L, r.left + r.width / 2 + rnd(-26, 26)));
+  c.look = { x: r.left, y: r.top };
+  c.hold('sit', { lid: 0.3, slant: 0.4 });
+  yield 0.9;
+  yield* wiggle(c, 0.5);
   const o = box(L.host);
   const e = letter.cloneNode(true) as HTMLElement;
   e.style.cssText = `${word.el.style.cssText};transform:none`;
   const now = box(letter);
   letter.style.visibility = 'hidden';
   const t = add(c, new Thing(e, L.host, now.left - o.left, now.top - o.top, now.width, now.height));
-  yield* c.paw(18, 6, 2, () => { t.rot += 9 * c.dir; t.x += 2 * c.dir; });
-  const floor = under(c, new DOMRect(now.left, now.bottom, now.width, 2), 900) ?? floorOf(c);
   // The line it's written on has air above and below the letter itself.
   const air = now.height * 0.22;
-  Object.assign(t, { gravity: 1700, floor: c.on(floor).y - o.top + air, vx: 40 * c.dir, spin: 140 * c.dir });
-  c.hold('crouch', { lookX: 1, lookY: 1, ny: -4 });
+  yield* fling(c, now.left + now.width / 2, now.bottom, () => {
+    Object.assign(t, { gravity: 1700, floor: L.y + air, vx: 70 * c.dir, vy: -160, spin: 220 * c.dir, l: L.l, r: L.r });
+  });
+  if (!t.gravity || c.mode !== 'ground') return;
+  c.hold('sit', { lookY: 0.4 });
   yield () => t.hits > 0;
-  yield 0.6;
-  if (floor.host === L.host) {
-    yield* play(c, t, { ...floor, y: floor.y + air } as Ledge, 0);
-    yield* c.go(floor, clamp(t.cx - 14, floor.l, floor.r), 'trot');
-    yield* c.paw(20, -8, 1, () => { t.vx = 160 * c.dir; t.vy = -200; t.spin = 400; });
-    yield 0.6;
+  yield 0.4;
+  for (let i = 0; i < 2 && c.ledge && c.mode === 'ground'; i++) {
+    if (Math.abs(c.ledge.y - L.y) > 2 || c.ledge.host !== L.host) yield* c.go(L, clamp(t.cx - 30, L.l, L.r), 'trot');
+    yield* fetch(c, t, L, 3);
+    c.hold('crouch');
+    yield* strike(c, t, () => { t.vx = 160 * c.dir; t.vy = -200; t.spin = 400 * c.dir; });
+    yield 0.5;
   }
   yield 0.4;
   // Back up by itself, before anyone reads it.
@@ -1381,43 +1427,6 @@ with_('peek at a rating', 6, (c) => { const v = all('.screen .show').filter((e) 
   yield 1;
 }, { idle: 1 });
 
-with_('typing', 6, (c) => {
-  const L = pick(c.ledges().filter((q) => q.els.some((e) => e.matches('.field'))));
-  const field = L?.els.find((e) => e.matches('.field'));
-  const input = field?.querySelector('input') ?? null;
-  return L && field && (!input || (!input.value && document.activeElement !== input)) ? { L, field: field as HTMLElement, input } : null;
-}, function* (c, { L, field, input }) {
-  const r = box(field);
-  yield* c.go(L, along(L, r.left + 20));
-  yield* c.walk(along(L, r.left + 14), 'walk');
-  const was = input?.getAttribute('placeholder') ?? null;
-  const copy = input ? null : [...field.children].find((e) => e.tagName !== 'svg' && e.textContent) as HTMLElement | undefined;
-  const t = copy ? add(c, new Copy(copy, L.host)) : null;
-  if (!input && !t) return;
-  // No further than the field goes.
-  if (t) Object.assign(t.el.style, { width: `${r.right - box(t.el).left - 16}px`, overflow: 'hidden', whiteSpace: 'nowrap', textAlign: 'left' });
-  let text = '';
-  let at = 0;
-  c.each = (dt) => {
-    if ((at += dt) < 0.13 || !c.vx) return;
-    at = 0;
-    const last = text.at(-1);
-    text += last && chance(0.45) ? last : pick([...'asdfghjklöä;qwertyuiopzxcvbnm,.']);
-    if (input) input.setAttribute('placeholder', text);
-    else t!.el.textContent = text;
-  };
-  try {
-    yield* c.walk(along(L, Math.min(r.right - 14, r.left + 330)), 'walk');
-    c.each = null;
-    c.hold('sit', { lookY: 1 });
-    yield 1;
-    c.stare(0.2, 0);
-    yield 1.2;
-  } finally {
-    if (input && was !== null) input.setAttribute('placeholder', was);
-  }
-}, { idle: 2 });
-
 const BELL = '.screen .bar .ib[aria-label^="Notifications"], nav.rail .ib[aria-label^="Notifications"], nav.side .side-item[aria-label^="Notifications"]';
 with_('bell', 5, () => all(BELL)[0], function* (c, bell) {
   const r = box(bell);
@@ -1436,7 +1445,7 @@ with_('bell', 5, () => all(BELL)[0], function* (c, bell) {
     if (!red) return;
     // The red dot falls out.
     dot = add(c, new Copy(red, c.room.air));
-    Object.assign(dot, { gravity: 1700, floor: c.room.floor().y, vx: rnd(-120, -40), vy: -80, rolls: true, bounce: 0.6 });
+    Object.assign(dot, { gravity: 1700, floor: c.room.foot(), vx: rnd(-120, -40), vy: -80, rolls: true, bounce: 0.6 });
   });
   const got = dot as Copy | null;
   if (got) {
@@ -1515,7 +1524,7 @@ with_('back', 70, (c) => (c.opened && location.hash !== c.opened.from ? all('.sc
 // With things of its own
 // ---------------------------------------------------------------------------
 
-with_('pounce', 7, (c) => { const u = c.user; const f = c.room.floor().y; return (u.mouse ? c.now() - u.moved < 6 : c.now() - u.tapped < 9) && u.y > c.room.top() + 40 && u.y < f && u.x > c.room.left(); }, function* (c) {
+with_('pounce', 7, (c) => { const u = c.user; const f = c.room.foot(); return (u.mouse ? c.now() - u.moved < 6 : c.now() - u.tapped < 9) && u.y > c.room.top() + 40 && u.y < f && u.x > c.room.left(); }, function* (c) {
   const u = c.user;
   const track = () => { c.look = { x: u.x, y: u.y }; };
   track();
@@ -1938,7 +1947,7 @@ with_('snow', 3, snowing, function* (c) {
     t.vy = rnd(70, 130) * (0.6 + s / 14);
     return t;
   });
-  const low = c.room.floor().y;
+  const low = c.room.foot();
   let time = 0;
   c.each = (dt) => {
     time += dt;

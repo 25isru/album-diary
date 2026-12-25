@@ -9,22 +9,6 @@ export const visible = (e: Element) => {
 };
 export const all = <T extends HTMLElement = HTMLElement>(q: string, on: ParentNode = document) => [...on.querySelectorAll<T>(q)].filter(visible);
 
-const pen = document.createElement('canvas').getContext('2d')!;
-/** Where the capitals of a line of text start, which is where a cat can walk on it. */
-function wordTop(e: HTMLElement): DOMRect | null {
-  const range = document.createRange();
-  range.selectNodeContents(e);
-  const r = range.getClientRects()[0];
-  if (!r || !r.width) return null;
-  const css = getComputedStyle(e);
-  pen.font = `${css.fontWeight} ${css.fontSize} ${css.fontFamily}`;
-  const m = pen.measureText('H');
-  // The box of a line is as high as the font says, with the capitals somewhere inside it.
-  const rise = m.fontBoundingBoxAscent - m.actualBoundingBoxAscent;
-  const y = r.top + (r.height - (m.fontBoundingBoxAscent + m.fontBoundingBoxDescent)) / 2 + rise;
-  return new DOMRect(r.left, y, r.width, r.bottom - y);
-}
-
 export class Room {
   /** Over the page and the menus, under popups. */
   readonly air = layer('cat-air');
@@ -54,10 +38,9 @@ export class Room {
     if (!document.documentElement.classList.contains('locked')) return null;
     return [...document.querySelectorAll<HTMLElement>('.sheet:not(.leaving)')].at(-1) ?? null;
   }
-  /** Where the screen ends, or the keyboard starts. */
+  /** Where the screen ends. A keyboard comes up in front of whatever is down there, and that goes for a cat too. */
   private bottom() {
-    const v = window.visualViewport;
-    return v && v.scale < 1.05 ? Math.min(window.innerHeight, v.offsetTop + v.height) : window.innerHeight;
+    return this.air.getBoundingClientRect().bottom || window.innerHeight;
   }
   /**
    * On a phone some popups are pages of their own, which follow your finger. Whoever stands in one has to be part of it, or
@@ -102,10 +85,24 @@ export class Room {
     const bar = all('.screen .bar:not(.over)')[0];
     return bar ? bar.getBoundingClientRect().bottom : 0;
   }
+  /** The comment bar goes up and down with the keyboard, too fast to run after: whoever stands on it is part of it. */
+  private typing(): Ledge | null {
+    const bar = document.querySelector<HTMLElement>('.frame:is(.typing, .gliding) > .composer');
+    if (!bar?.getClientRects().length) return null;
+    let l = bar.querySelector<HTMLElement>(':scope > .cat-on');
+    if (!l) bar.append((l = layer('cat-on')));
+    return { el: bar, els: [], host: l, kind: 'floor', l: 0, r: bar.offsetWidth, y: 0 };
+  }
+  /** Where its floor is on the screen. */
+  foot(L = this.floor()) {
+    return L.host.getBoundingClientRect().top + L.y;
+  }
   /** What's along the bottom of the screen: the menu, a button, a message, or the edge of the window. */
   floor(): Ledge {
     const p = this.popup();
     if (p) return this.perch(p);
+    const writing = this.typing();
+    if (writing) return writing;
     const end = this.bottom();
     const low = all('.tabbar, .strip, .frame > .mainbar, .frame > .composer, .page-in > .mainbar, .page-in > .composer').map((e) => ({ e, r: e.getBoundingClientRect() }))
       .filter((x) => x.r.bottom > end - 170 && x.r.top < end).sort((a, b) => a.r.top - b.r.top)[0];
@@ -113,7 +110,10 @@ export class Room {
     return { el: low?.e ?? null, els: [], host: this.air, kind: 'floor', l: low?.r.left ?? 0, r: Math.min(wide, low?.r.right ?? wide), y: low?.r.top ?? end };
   }
 
-  /** Every edge it could stand on now, with room for it above. */
+  /**
+   * Every edge it could stand on now, with room for it above. Covers are solid, and so is whatever is along the bottom.
+   * Everything else is air: words, buttons, fields. It's only a place to be if you can tell by looking.
+   */
   ledges(size: number): Ledge[] {
     const floor = this.floor();
     if (this.popup()) return [floor];
@@ -121,37 +121,29 @@ export class Room {
     const page = this.page();
     const head = 56 * size;
     const top = this.top();
+    const foot = this.foot(floor);
     if (page) {
       const o = page.getBoundingClientRect();
-      const add = (el: HTMLElement, kind: string, r = el.getBoundingClientRect()) => {
-        if (r.width < 34 || r.top < top + head || r.top > floor.y - 14 || r.left > window.innerWidth - 30 || r.right < 30) return;
+      const add = (el: HTMLElement) => {
+        const r = el.getBoundingClientRect();
+        if (r.width < 34 || r.top < top + head || r.top > foot - 14 || r.left > window.innerWidth - 30 || r.right < 30) return;
         if (el.closest('.scrolls, .talk-scroll, .sheet')) return;
-        out.push({ el, els: [el], host: page, kind, l: r.left - o.left, r: r.right - o.left, y: r.top - o.top });
+        out.push({ el, els: [el], host: page, kind: 'cover', l: r.left - o.left, r: r.right - o.left, y: r.top - o.top });
       };
       const main = page.parentElement!;
-      for (const e of main.querySelectorAll<HTMLElement>('.cover')) add(e, 'cover');
-      for (const e of main.querySelectorAll<HTMLElement>('.tile, .block, .half, .ask, .today-mine, .pick-block, .stat-one, .split-row, .field, .btn, .stat-bar')) add(e, 'block');
-      for (const e of main.querySelectorAll<HTMLElement>('.cols i')) if (e.offsetHeight > 6) add(e, 'step');
-      for (const e of main.querySelectorAll<HTMLElement>('h2.h-24, .count, .wall-line b')) {
-        const r = wordTop(e);
-        if (r) add(e, 'word', r);
-      }
+      for (const e of main.querySelectorAll<HTMLElement>('.cover')) add(e);
     }
     const rows: Ledge[] = [];
     for (const l of out.sort((a, b) => a.y - b.y || a.l - b.l)) {
-      const next = rows.find((r) => r.kind !== 'step' && r.kind !== 'word' && l.kind !== 'step' && l.kind !== 'word' && Math.abs(r.y - l.y) < 2.5 && l.l - r.r < 18 && l.l >= r.l);
+      const next = rows.find((r) => Math.abs(r.y - l.y) < 2.5 && l.l - r.r < 18 && l.l >= r.l);
       if (!next) rows.push({ ...l });
       else {
         next.r = Math.max(next.r, l.r);
         next.els.push(...l.els);
       }
     }
-    for (const e of all('.side-log, .rail-log')) {
-      const r = e.getBoundingClientRect();
-      if (r.top > head) rows.push({ el: e, els: [e], host: this.air, kind: 'menu', l: r.left, r: r.right, y: r.top });
-    }
     // Under the menu on the left, the floor is the edge of the window.
-    if (floor.l > 30) rows.push({ el: null, els: [], host: this.air, kind: 'corner', l: 0, r: floor.l, y: window.innerHeight });
+    if (floor.l > 30) rows.push({ el: null, els: [], host: this.air, kind: 'corner', l: 0, r: floor.l, y: this.bottom() });
     return [...rows, floor];
   }
 
@@ -163,7 +155,7 @@ export class Room {
   /** Covers that lie in rows, small enough to push around. */
   covers(min = 34, max = 210) {
     const top = this.top();
-    const floor = this.floor().y;
+    const floor = this.foot();
     return all('.screen .covers .cover, .screen .stat-wall .cover, .screen .day .cover, .screen .ask-strip .cover').filter((e) => {
       const r = e.getBoundingClientRect();
       return r.width >= min && r.width <= max && r.top > top && r.bottom < floor;
@@ -173,7 +165,7 @@ export class Room {
   remove() {
     this.air.remove();
     this.over.remove();
-    for (const e of document.querySelectorAll('.cat-floor')) e.remove();
+    for (const e of document.querySelectorAll('.cat-floor, .cat-on, .cat-in')) e.remove();
   }
 }
 
@@ -201,6 +193,8 @@ export class Thing {
   bounce = 0.45;
   /** Rolls: turns as far as it goes. */
   rolls = false;
+  /** How soon it stops rolling. */
+  drag = 0.9;
   hits = 0;
 
   constructor(readonly el: HTMLElement, public host: HTMLElement, x: number, y: number, readonly w: number, readonly h: number) {
@@ -227,7 +221,7 @@ export class Thing {
       this.spin *= 0.6;
     }
     if ((this.x < this.l && this.vx < 0) || (this.x > this.r - this.w && this.vx > 0)) this.vx *= -0.6;
-    if (this.y >= low - 0.5 && this.rolls) this.vx *= 1 - 0.9 * dt;
+    if (this.y >= low - 0.5 && this.rolls) this.vx *= 1 - this.drag * dt;
     this.draw();
   }
   draw() {
@@ -299,4 +293,3 @@ export const hop = (e: Element, x: number, y: number, deg = 0, delay = 0) => e.a
   [{ transform: 'none' }, { transform: `translate(${x}px, ${y}px) rotate(${deg}deg)`, offset: 0.3, easing: 'cubic-bezier(.5, 0, .8, .6)' }, { transform: 'none', offset: 0.72 }, { transform: `translate(${x * 0.12}px, ${y * 0.2}px) rotate(${-deg * 0.2}deg)`, offset: 0.84 }, { transform: 'none' }],
   { duration: 620, delay, easing: 'cubic-bezier(.2, .8, .4, 1)' }
 );
-export const squish = (e: Element) => e.animate([{ transform: 'scaleY(1)' }, { transform: 'scaleY(.86)', offset: 0.25 }, { transform: 'scaleY(1.05)', offset: 0.55 }, { transform: 'scaleY(1)' }].map((f) => ({ ...f, transformOrigin: '50% 100%' })), { duration: 420, easing: 'ease-out' });

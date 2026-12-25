@@ -23,7 +23,7 @@ export class Cat extends Body {
   /** What it's doing, by name. */
   doing = '';
   /** You: where your pointer was last, and when you did what. */
-  readonly user = { x: -999, y: -999, mouse: false, moved: -99, tapped: -99, busy: -99, scrolled: -99 };
+  readonly user = { x: -999, y: -999, mouse: false, moved: -99, tapped: -99, busy: -99, scrolled: -99, down: false };
   /** Set when you tap it in the middle of a trick that wants to know. */
   poked = false;
   hat: 'santa' | 'party' | null = null;
@@ -90,6 +90,10 @@ export class Cat extends Body {
   /** Seconds since you last did anything. */
   idle() {
     return this.now() - Math.max(this.user.moved, this.user.tapped, this.user.busy, this.user.scrolled);
+  }
+  /** Is the page going by, or about to? Then nothing in it can be stood on, or played with. */
+  moving(secs = 0.3) {
+    return this.user.down || this.now() - this.user.scrolled < secs;
   }
   /** It's where it can be seen, and not in your hand. */
   get free() {
@@ -174,6 +178,7 @@ export class Cat extends Body {
   }
 
   private choose(): { t: Trick; what: unknown } | null {
+    if (this.moving(0.9)) return null;
     // Nothing big while you're in the middle of something.
     const idle = this.idle();
     const popup = this.room.busy();
@@ -288,7 +293,7 @@ export class Cat extends Body {
   /** Can it be behind this? Not where some of it would stick out into nowhere. */
   hides(L: Ledge, x: number) {
     if (L.kind === 'floor' || L.kind === 'corner') return true;
-    if (L.kind === 'word' || L.kind === 'step' || L.kind === 'spot' || !L.el) return false;
+    if (L.kind === 'spot' || !L.el) return false;
     const w = 46 * this.size;
     return x - w > L.l && x + w < L.r && L.el.getBoundingClientRect().height > 62 * this.size;
   }
@@ -392,8 +397,8 @@ export class Cat extends Body {
       const y = r.top + L.y;
       const was = Math.max(q.y ?? y, y);
       q.y = y;
-      // The page goes by too fast to land on.
-      if (q !== low && Math.abs(this.wind) > 700) continue;
+      // Not on a page that's going by: that would only carry it off.
+      if (q !== low && this.moving()) continue;
       const over = sx >= r.left + L.l - 3 && sx <= r.left + L.r + 3;
       if ((over || q === low) && o.top + y0 <= was + 1 && o.top + y1 >= y && (!hit || y < hit.y)) hit = { L, y };
     }
@@ -428,7 +433,7 @@ export class Cat extends Body {
       else this.start(arrive(this), 'arrive');
       return;
     }
-    if (this.mode === 'ground' && this.ledge && (this.ledge.kind === 'sheet' || this.frames % 4 === 0)) this.stay(this.ledge);
+    if (this.mode === 'ground' && this.ledge && (this.ledge.kind === 'sheet' || this.ledge.kind === 'floor' || this.frames % 4 === 0)) this.stay(this.ledge, dt);
     this.blow();
     // Scrolled out of sight: it comes along after a while.
     if (this.frames % 20 === 0 && this.mode === 'ground' && (this.doing === 'rest' || this.doing === 'nap')) {
@@ -451,7 +456,7 @@ export class Cat extends Body {
   }
 
   /** What it stands on may move, or be gone. */
-  private stay(L: Ledge) {
+  private stay(L: Ledge, dt: number) {
     if (L.kind === 'sheet') {
       // Rides along, up as it opens and down in your hand.
       const y = L.el!.getBoundingClientRect().top;
@@ -463,15 +468,15 @@ export class Cat extends Body {
     }
     if (L.kind === 'floor') {
       const now = this.room.floor();
-      // The page it came up with has arrived: from here on it moves when that does.
-      if (now.host !== L.host && L.host === this.room.over && this.host === L.host) {
-        L.host = now.host;
-        this.moveTo(L.host);
+      // The page it came up with has arrived, or you started writing: from here on it moves when that does.
+      if (now.host !== L.host && this.host === L.host) {
+        this.moveTo(now.host);
+        Object.assign(L, { host: now.host, l: now.l, r: now.r, y: this.y });
+        this.was = this.host.getBoundingClientRect();
       }
-      if (Math.abs(now.y - L.y) > 1) {
-        L.y += (now.y - L.y) * 0.6;
-        this.y = L.y;
-      }
+      const d = now.y - L.y;
+      if (d) L.y = Math.abs(d) < 0.5 ? now.y : L.y + d * (1 - Math.exp(-dt * 20));
+      this.y = L.y;
       Object.assign(L, { el: now.el });
       return;
     }
@@ -504,9 +509,9 @@ export class Cat extends Body {
     if (this.now() - this.user.scrolled > 1.2) return;
     const y = this.was.top + this.y;
     const f = this.room.floor();
-    if (y > f.y + 2) {
+    if (y > this.room.foot(f) + 2) {
       // The bar along the bottom picks it up.
-      this.lift();
+      this.moveTo(f.host, this.was);
       this.ledge = f;
       this.y = f.y;
       this.bump(0.12);
@@ -637,8 +642,8 @@ export class Cat extends Body {
   private get easy() {
     return this.free && this.mode === 'ground' && !this.things.size && !this.others.size && !this.prop && this.here();
   }
-  /** You touched the page somewhere. `blank`: where there's nothing to press. */
-  touched(x: number, y: number, blank = false) {
+  /** Your finger came down somewhere. It looks, but whether that's a tap or the start of a scroll it can't know yet. */
+  pressed(x: number, y: number) {
     const u = this.user;
     u.x = x;
     u.y = y;
@@ -656,7 +661,10 @@ export class Cat extends Body {
         return;
       }
     }
-    if (!this.easy) return;
+  }
+  /** You tapped the page. `blank`: where there's nothing to press. */
+  touched(x: number, y: number, blank = false) {
+    if (!this.easy || this.moving()) return;
     const p = this.screen();
     const d = Math.hypot(p.x - x, p.y - 26 - y);
     if (this.doing === 'nap') {
@@ -679,6 +687,11 @@ export class Cat extends Body {
     if (!this.free || this.mode !== 'ground' || this.calm) return;
     const k = clamp(Math.abs(speed) / 1800, 0, 1);
     if (k < 0.04) return;
+    // What it was playing with goes back where it belongs: that's on its way out of the screen.
+    if ([...this.things].some((t) => t instanceof Copy)) {
+      this.start(this.ledge ? this.breather() : tumble(this), 'rest');
+      return;
+    }
     if (this.inPage) {
       // Carried along: ears back, holding on.
       this.jolt(speed - was);

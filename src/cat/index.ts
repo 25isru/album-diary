@@ -54,11 +54,22 @@ export function letIn(app: AppSide): Living {
   wake();
 
   const own = (e: Event) => e.target instanceof Element && !!e.target.closest('.cat-hit, .cat-thing');
+  // Where your finger came down: a tap once it's up again, and nothing at all if the page went along with it.
+  let press: { x: number; y: number; t: number; blank: boolean } | null = null;
   const down = (e: PointerEvent) => {
     if (!e.isTrusted || own(e)) return;
     const on = e.target as Element;
-    cat.touched(e.clientX, e.clientY, !on.closest?.('a, button, input, textarea, label, select, nav, [role], [data-drag-id], .cover, .sheet, .menu, .toast'));
+    cat.pressed(e.clientX, e.clientY);
+    press = { x: e.clientX, y: e.clientY, t: e.timeStamp, blank: !on.closest?.('a, button, input, textarea, label, select, nav, [role], [data-drag-id], .cover, .sheet, .menu, .toast') };
   };
+  const up = (e: PointerEvent) => {
+    const p = press;
+    press = null;
+    if (!p || e.type !== 'pointerup' || e.timeStamp - p.t > 500 || Math.hypot(e.clientX - p.x, e.clientY - p.y) > 9) return;
+    cat.user.down = false;
+    cat.touched(p.x, p.y, p.blank);
+  };
+  const fingers = (e: TouchEvent) => { cat.user.down = e.touches.length > 0; };
   const click = (e: MouseEvent) => {
     // "4½ stars"
     const star = e.isTrusted && e.target instanceof Element ? e.target.closest('.star-input button') : null;
@@ -89,6 +100,9 @@ export function letIn(app: AppSide): Living {
   };
   const on = { capture: true, passive: true };
   window.addEventListener('pointerdown', down, on);
+  window.addEventListener('pointerup', up, on);
+  window.addEventListener('pointercancel', up, on);
+  for (const n of ['touchstart', 'touchend', 'touchcancel'] as const) window.addEventListener(n, fingers, on);
   window.addEventListener('pointermove', move, on);
   window.addEventListener('scroll', scroll, on);
   window.addEventListener('touchmove', finger, on);
@@ -113,6 +127,9 @@ export function letIn(app: AppSide): Living {
     leave: () => {
       cancelAnimationFrame(raf);
       window.removeEventListener('pointerdown', down, on);
+      window.removeEventListener('pointerup', up, on);
+      window.removeEventListener('pointercancel', up, on);
+      for (const n of ['touchstart', 'touchend', 'touchcancel'] as const) window.removeEventListener(n, fingers, on);
       window.removeEventListener('pointermove', move, on);
       window.removeEventListener('scroll', scroll, on);
       window.removeEventListener('touchmove', finger, on);
