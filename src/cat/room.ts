@@ -3,6 +3,22 @@ import type { Ledge } from './body';
 // The app as the cat sees it: edges to stand on, and things to play with. It only ever looks at the page and plays with
 // copies. Nothing it does changes what's saved, and everything is back in its place afterwards.
 
+let air: HTMLElement | null = null;
+/** Does it stay where it is on the screen while the page goes by? */
+function pinned(e: Element) {
+  for (let p: Element | null = e; p instanceof HTMLElement; p = p.offsetParent) if (getComputedStyle(p).position === 'fixed') return true;
+  return false;
+}
+/**
+ * Where something is on the glass. While a page is flung or bounces at its end, an iPhone says that everything that's pinned
+ * to the screen goes with it, and it doesn't. Her own layer is pinned as well, so that tells how far off it is.
+ */
+export function glass(e: Element): DOMRect {
+  const r = e.getBoundingClientRect();
+  const off = air?.isConnected ? air.getBoundingClientRect().top : 0;
+  return Math.abs(off) > 0.01 && pinned(e) ? new DOMRect(r.x, r.y - off, r.width, r.height) : r;
+}
+
 export const visible = (e: Element) => {
   const r = e.getBoundingClientRect();
   return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < window.innerHeight && r.right > 0 && r.left < window.innerWidth;
@@ -18,6 +34,7 @@ export class Room {
   size = 1;
 
   constructor() {
+    air = this.air;
     document.body.append(this.air, this.over);
   }
 
@@ -46,14 +63,14 @@ export class Room {
   }
   /** At this height in the page, but never under the bar at the bottom, or with half of it past the one at the top. */
   keep(post: HTMLElement, y: number, page: HTMLElement) {
-    const at = page.getBoundingClientRect().top + y;
+    const at = glass(page).top + y;
     const set = (e: HTMLElement, k: 'height' | 'top' | 'bottom', v: number) => {
       const px = `${v.toFixed(2)}px`;
       if (e.style[k] !== px) e.style[k] = px;
     };
     set(post.previousElementSibling as HTMLElement, 'height', y);
     set(post, 'top', Math.min(at, this.top() + 34 * this.size));
-    set(post, 'bottom', this.air.getBoundingClientRect().bottom - Math.max(at, this.foot()) - 1);
+    set(post, 'bottom', this.bottom() - Math.max(at, this.foot()) - 1);
   }
 
   /** The popup that's open, if there is one, from the moment it comes up until it starts to leave. */
@@ -63,7 +80,7 @@ export class Room {
   }
   /** Where the screen ends. A keyboard comes up in front of whatever is down there, and that goes for a cat too. */
   private bottom() {
-    return this.air.getBoundingClientRect().bottom || window.innerHeight;
+    return glass(this.air).bottom || window.innerHeight;
   }
   /**
    * On a phone some popups are pages of their own, which follow your finger. Whoever stands in one has to be part of it, or
@@ -72,7 +89,7 @@ export class Room {
   private inside(p: HTMLElement): HTMLElement {
     let l = p.querySelector<HTMLElement>(':scope > .cat-in');
     if (l) return l;
-    const r = p.getBoundingClientRect();
+    const r = glass(p);
     if (p.offsetTop > 1 || Math.abs(r.top) > 0.5 || r.width < window.innerWidth) return this.over;
     l = layer('cat-in');
     p.append(l);
@@ -80,14 +97,14 @@ export class Room {
   }
   /** A popup is a floor of its own: its top edge, or without room for a cat above it, the button or the end of the screen below. */
   private perch(p: HTMLElement): Ledge {
-    const r = p.getBoundingClientRect();
+    const r = glass(p);
     // Where it's going, not where it is on its way there.
     if (p.offsetTop >= 60 * this.size) return { els: [], host: this.over, el: p, kind: 'sheet', l: r.left + 10, r: r.right - 10, y: r.top };
     const flat = { els: [], host: this.inside(p) };
     // How far you've pulled it.
     const by = flat.host === this.over ? 0 : r.top;
     const low = this.bottom();
-    const bar = [...p.querySelectorAll<HTMLElement>('.mainbar')].map((e) => ({ e, r: e.getBoundingClientRect() })).map((x) => ({ ...x, top: x.r.top - by }))
+    const bar = [...p.querySelectorAll<HTMLElement>('.mainbar')].map((e) => ({ e, r: glass(e) })).map((x) => ({ ...x, top: x.r.top - by }))
       .filter((x) => x.r.height && x.top > low * 0.5 && x.top + x.r.height <= low + 4).at(-1);
     if (bar && r.width > window.innerWidth - 40) return { ...flat, el: bar.e, kind: 'floor', l: 0, r: window.innerWidth, y: bar.top };
     return { ...flat, el: null, kind: 'floor', l: 0, r: document.documentElement.clientWidth, y: low };
@@ -105,8 +122,8 @@ export class Room {
   /** The bottom edge of the bar along the top. */
   top() {
     if (this.popup()) return 0;
-    const bar = all('.screen .bar:not(.over)')[0];
-    return bar ? bar.getBoundingClientRect().bottom : 0;
+    const bar = [...document.querySelectorAll('.screen .bar:not(.over)')].map(glass).find((r) => r.height && r.bottom > 0 && r.right > 0 && r.left < window.innerWidth);
+    return bar ? bar.bottom : 0;
   }
   /** The comment bar goes up and down with the keyboard, too fast to run after: whoever stands on it is part of it. */
   private typing(): Ledge | null {
@@ -118,7 +135,7 @@ export class Room {
   }
   /** Where its floor is on the screen. */
   foot(L = this.floor()) {
-    return L.host.getBoundingClientRect().top + L.y;
+    return glass(L.host).top + L.y;
   }
   /** What's along the bottom of the screen: the menu, a button, a message, or the edge of the window. */
   floor(): Ledge {
@@ -129,10 +146,13 @@ export class Room {
   /** The same, whatever is open over the page. */
   ground(): Ledge {
     const end = this.bottom();
-    const low = all('.tabbar, .strip, .frame > .mainbar, .frame > .composer, .page-in > .mainbar, .page-in > .composer').map((e) => ({ e, r: e.getBoundingClientRect() }))
-      .filter((x) => x.r.bottom > end - 170 && x.r.top < end).sort((a, b) => a.r.top - b.r.top)[0];
     const wide = document.documentElement.clientWidth;
-    return { el: low?.e ?? null, els: [], host: this.air, kind: 'floor', l: low?.r.left ?? 0, r: Math.min(wide, low?.r.right ?? wide), y: low?.r.top ?? end };
+    // A message as wide as the screen would cover it. A narrow one leaves room beside it.
+    const low = [...document.querySelectorAll<HTMLElement>('.tabbar, .strip, .toast:not(.leaving, [data-drag]), .frame > .mainbar, .frame > .composer, .page-in > .mainbar, .page-in > .composer')].map((e) => ({ e, r: glass(e) }))
+      .filter((x) => x.r.height && x.r.right > 0 && x.r.left < wide && x.r.bottom > end - 170 && x.r.top < end && (!x.e.matches('.toast') || x.r.width > wide * 0.8))
+      .sort((a, b) => a.r.top - b.r.top)[0];
+    const side = low?.e.matches('.toast') ? undefined : low?.r;
+    return { el: low?.e ?? null, els: [], host: this.air, kind: 'floor', l: side?.left ?? 0, r: Math.min(wide, side?.right ?? wide), y: low?.r.top ?? end };
   }
 
   /**
@@ -188,6 +208,7 @@ export class Room {
   }
 
   remove() {
+    if (air === this.air) air = null;
     this.air.remove();
     this.over.remove();
     for (const e of document.querySelectorAll('.cat-floor, .cat-post, .cat-on, .cat-in')) e.remove();
@@ -266,8 +287,8 @@ export class Thing {
 /** A copy of something on the page, to push around. The real one is only out of sight until it's `home` again. */
 export class Copy extends Thing {
   constructor(readonly src: HTMLElement | SVGElement, host: HTMLElement) {
-    const r = src.getBoundingClientRect();
-    const o = host.getBoundingClientRect();
+    const r = glass(src);
+    const o = glass(host);
     const el = src.cloneNode(true) as HTMLElement;
     // What it had from where it was.
     const css = getComputedStyle(src);
@@ -278,8 +299,8 @@ export class Copy extends Thing {
   }
   /** Where the real one is now. */
   private spot() {
-    const r = this.src.getBoundingClientRect();
-    const o = this.host.getBoundingClientRect();
+    const r = glass(this.src);
+    const o = glass(this.host);
     return { x: r.left - o.left, y: r.top - o.top };
   }
   /** Flies back to where it belongs. */

@@ -119,7 +119,11 @@ export class Bowl {
   home = false;
   private shake = 0;
   private spin = 0;
-  private frames = 0;
+  /** When it was last looked for, put, and drawn. */
+  private t = 0;
+  private looked = -1;
+  private set = -1;
+  private drew = -1;
   private stood = 0;
   private end = 0;
   private foot = 0;
@@ -273,17 +277,21 @@ export class Bowl {
 
   tick(dt: number, base: number) {
     // What it stands on hardly ever moves. Looking for it every time would cost as much as drawing her.
-    if (this.stood < 40 || this.frames % 6 === 0) {
+    this.t += dt;
+    if (this.stood < 0.6 || this.t - this.looked > 0.09) {
+      this.looked = this.t;
       const L = this.room.ground();
       this.end = L.r;
       this.foot = this.room.foot(L);
     }
     const x = this.end - 96 * base + this.off;
-    const y = this.foot;
+    // It comes up with what it stands on, as she does.
+    const by = this.foot - this.y;
+    const y = this.up > 0 && Math.abs(by) > 0.5 && Math.abs(by) < 200 ? this.y + by * (1 - Math.exp(-dt * 20)) : this.foot;
     const moved = Math.abs(x - this.x) > 0.4 || Math.abs(y - this.y) > 0.4;
     this.x = x;
     this.y = y;
-    this.stood = moved ? 0 : this.stood + 1;
+    this.stood = moved ? 0 : this.stood + dt;
     const to = this.wanted ? 1 : 0;
     const was = this.up;
     this.up += Math.max(-dt * 4, Math.min(dt * 4, to - this.up));
@@ -297,15 +305,15 @@ export class Bowl {
     this.spin += (-this.shake * 520 - this.spin * 13) * dt;
     this.shake += this.spin * dt;
     const rocks = Math.abs(this.shake) + Math.abs(this.spin) > 0.02;
-    this.frames++;
     if (!this.up && !was) return;
-    if (moved || rocks || was !== this.up || this.frames % 30 === 0) this.put();
+    if (moved || rocks || was !== this.up || this.t - this.set > 0.5) this.put();
     if (moved && this.trail) this.footsteps();
     if (this.trail) this.trail.style.opacity = String(this.up);
     // The hand that drew it shivers, like hers.
-    if (this.up > 0 && this.frames % 10 === 0) this.draw();
+    if (this.up > 0 && this.t - this.drew > 0.16) this.draw();
   }
   private put() {
+    this.set = this.t;
     const { z } = this;
     const k = this.up * this.up * (3 - 2 * this.up);
     const down = (1 - k) * H * z;
@@ -321,6 +329,7 @@ export class Bowl {
     this.face.style.zIndex = this.taken ? '32' : '';
   }
   draw() {
+    this.drew = this.t;
     const t = performance.now() / 1000;
     [this.back, this.face].forEach((v, i) => {
       const c = v.getContext('2d')!;

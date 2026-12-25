@@ -1,5 +1,6 @@
 import { AMBER, built, drawCat, GROWN, RED, STAND, STANCES, type Build, type Extras, type Pose, type StanceName } from './draw';
 import { CREAM, heart, Pen, ring, star, type V } from './pen';
+import { glass } from './room';
 
 // A cat's body: a pose that springs towards the one it wants, legs that walk without sliding, and the laws of physics.
 // It knows nothing about the app or what to do next: that's cat.ts and acts.ts.
@@ -111,7 +112,7 @@ export class Body {
   private blink = rnd(1, 4);
   private shut = 0;
   calm = false;
-  private skipped = 0;
+  private drawnAt = -1;
   onLand: ((speed: number) => void) | null = null;
   /** Finds what it lands on, falling. */
   below: ((x: number, y0: number, y1: number, host: HTMLElement) => Ledge | null) | null = null;
@@ -284,14 +285,14 @@ export class Body {
     return { x: this.x + (p.sx * Math.cos(this.yaw) + p.nx * Math.cos(this.headYaw)) * this.size, y: this.y + (p.sy + p.ny + p.sink) * this.size };
   }
   screen(x = this.x, y = this.y) {
-    const o = this.host.getBoundingClientRect();
+    const o = glass(this.host);
     return { x: o.left + x, y: o.top + y };
   }
   /** To another layer, staying where it is on the screen. */
   moveTo(host: HTMLElement, was?: { left: number; top: number }) {
     if (host === this.host && this.root.isConnected) return;
-    const a = was ?? this.host.getBoundingClientRect();
-    const b = host.getBoundingClientRect();
+    const a = was ?? glass(this.host);
+    const b = glass(host);
     this.x += a.left - b.left;
     this.y += a.top - b.top;
     for (const q of this.bits) {
@@ -401,7 +402,7 @@ export class Body {
   /** From here to there in an arc. `high` is how far over the higher end it goes. */
   *leap(to: { x: number; y: number; host: HTMLElement; ledge: Ledge | null }, high = rnd(16, 34), quick = false): Act {
     this.want = 0;
-    const at = to.host.getBoundingClientRect();
+    const at = glass(to.host);
     const here = this.screen();
     this.dir = at.left + to.x > here.x ? 1 : -1;
     this.look = { x: at.left + to.x, y: at.top + to.y - 20 };
@@ -621,10 +622,14 @@ export class Body {
   }
   /** It moves on every frame, but like anything drawn by hand it's drawn on every other one, or fewer when that will do. `true` if it was. */
   paint(): boolean {
-    const drawn = ++this.skipped % (this.light ? 3 : this.calm ? 4 : 2) === 0;
+    // Drawn thirty times a second, and half that asleep. Counted in time: saving power, a phone only shows thirty frames.
+    const every = this.light ? 1 / 20 : this.calm ? 1 / 15 : 1 / 30;
+    const drawn = this.t - this.drawnAt > every - 0.005;
     // While the page changes, only moving it is work too.
     if (!drawn && !this.light) this.put();
     if (!drawn) return false;
+    // A frame that came late doesn't make the next one late too.
+    this.drawnAt = Math.max(this.drawnAt + every, this.t - every / 2);
     if (!this.fixed) {
       if (this.reaches()) this.roomyFor = 40;
       else if (this.roomyFor) this.roomyFor--;

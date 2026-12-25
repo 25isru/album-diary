@@ -3,7 +3,7 @@ import { Body, GRAVITY, chance, clamp, pick, rnd, type Act, type Ledge, type Pro
 import type { Cat } from './cat';
 import { built, RED, type Pose } from './draw';
 import { arm, balloon, board, carton, catchOf, claws, fishing, flake, moth, umbrella, yarn } from './props';
-import { Copy, Thing, all, hop, press, sway } from './room';
+import { Copy, Thing, all, glass, hop, press, sway } from './room';
 
 // Everything it can do. A trick is a little film: each `yield` waits, and the cat tidies up after it, also when it's cut short.
 
@@ -34,7 +34,7 @@ const with_ = <T>(name: string, w: number, can: (c: Cat) => T | null | undefined
 // What tricks are made of
 // ---------------------------------------------------------------------------
 
-const box = (e: Element) => e.getBoundingClientRect();
+const box = glass;
 export const floorOf = (c: Cat) => c.ledges().at(-1)!;
 /** Rows of covers, with at least this many. */
 const rows = (c: Cat, n = 2, most = 210) => c.ledges().filter((L) => L.els.length >= n && L.els.every((e) => e.classList.contains('cover') && box(e).width <= most));
@@ -347,7 +347,7 @@ export function* climb(c: Cat): Act {
   if (c.day >= 0 && c.day < WALKS && c.mode === 'ground' && L.kind === 'sheet') {
     // It can't get up there. It gets taken along.
     const till = c.now() + 1.2;
-    yield () => L.el!.getBoundingClientRect().top < c.screen().y + 2 || c.now() > till;
+    yield () => box(L.el!).top < c.screen().y + 2 || c.now() > till;
     if (!L.el!.isConnected) return;
     c.place(L, x - o.left);
     c.bump(0.2);
@@ -1544,7 +1544,7 @@ function* carry(c: Cat, t: Thing, secs: number): Act {
   c.each = (dt) => {
     k = Math.min(1, k + dt * 5);
     const h = c.headAt();
-    const o = c.host.getBoundingClientRect();
+    const o = glass(c.host);
     const q = box(t.host);
     t.x = x + (h.x + o.left - q.left - t.w / 2 - x) * k;
     t.y = y + (h.y + o.top - q.top - 14 * c.size - t.h - y) * k;

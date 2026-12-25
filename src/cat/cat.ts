@@ -2,7 +2,7 @@ import { Body, chance, clamp, pick, rnd, type Act, type Ledge, type Pace } from 
 import { Bowl, REST, type Supper } from './bowl';
 import { GROWN, type Build, type Pose } from './draw';
 import { BORN, buildAt, FITS, JUMPS, SEES, WALKS } from './ages';
-import { Copy, Room, type Thing } from './room';
+import { Copy, glass, Room, type Thing } from './room';
 import { comes, meal, snubs, wakes } from './meals';
 import { jokeOf, unwraps } from './toys';
 import { GARMENTS, worn } from './wear';
@@ -590,7 +590,7 @@ export class Cat extends Body {
   }
   /** Where a point of a ledge is on the screen. */
   on(L: Ledge, x = 0) {
-    const o = L.host.getBoundingClientRect();
+    const o = glass(L.host);
     return { x: o.left + x, y: o.top + L.y };
   }
   /** The row an element is in, or its own top edge. */
@@ -599,7 +599,7 @@ export class Cat extends Body {
   }
   /** Any edge made up for the occasion. */
   spot(e: Element, y: number, l: number, r: number, host = this.room.page() ?? this.room.air): Ledge {
-    const o = host.getBoundingClientRect();
+    const o = glass(host);
     return { el: e, els: [], host, kind: 'spot', l: l - o.left, r: r - o.left, y: y - o.top };
   }
 
@@ -653,7 +653,7 @@ export class Cat extends Body {
   *duck(): Act {
     if (this.ledge && !this.hides(this.ledge, this.x)) {
       const f = this.room.floor();
-      const o = f.host.getBoundingClientRect().left;
+      const o = glass(f.host).left;
       yield* this.leap({ x: clamp(this.screen().x + rnd(-60, 60), f.l + 30, f.r - 30) - o, y: f.y, host: f.host, ledge: f }, 20);
     }
     this.hold('crouch', { squash: 0.12 });
@@ -730,7 +730,7 @@ export class Cat extends Body {
   }
   /** What it comes down on. The page may well be moving meanwhile, so everything is where it is now, not where it was. */
   private catches(x: number, y0: number, y1: number, host: HTMLElement): Ledge | null {
-    const o = host.getBoundingClientRect();
+    const o = glass(host);
     const sx = o.left + x;
     const rects = new Map<HTMLElement, DOMRect>();
     let hit: { L: Ledge; y: number } | null = null;
@@ -739,8 +739,8 @@ export class Cat extends Body {
       const { L } = q;
       if (!L.host.isConnected) continue;
       let r = rects.get(L.host);
-      if (!r) rects.set(L.host, (r = L.host.getBoundingClientRect()));
-      if (L.kind === 'sheet') L.y = L.el!.getBoundingClientRect().top;
+      if (!r) rects.set(L.host, (r = glass(L.host)));
+      if (L.kind === 'sheet') L.y = glass(L.el!).top;
       const y = r.top + L.y;
       const was = Math.max(q.y ?? y, y);
       q.y = y;
@@ -773,7 +773,7 @@ export class Cat extends Body {
     for (const t of this.things) t.tick(dt);
     for (const o of this.others) o.tick(dt);
     if (this.host.isConnected && this.host.getClientRects().length) {
-      const r = this.host.getBoundingClientRect();
+      const r = glass(this.host);
       this.was = { left: r.left, top: r.top };
     } else if (this.mode !== 'held') {
       // The page under it closed.
@@ -823,7 +823,7 @@ export class Cat extends Body {
     }
     if (L.kind === 'sheet') {
       // Rides along, up as it opens and down in your hand.
-      const y = L.el!.getBoundingClientRect().top;
+      const y = glass(L.el!).top;
       if (Math.abs(y - L.y) > 0.3) {
         this.jolt((L.y - y) * 30);
         this.y = L.y = y;
@@ -836,7 +836,7 @@ export class Cat extends Body {
       if (now.host !== L.host && this.host === L.host) {
         this.moveTo(now.host);
         Object.assign(L, { host: now.host, l: now.l, r: now.r, y: this.y });
-        this.was = this.host.getBoundingClientRect();
+        this.was = glass(this.host);
       }
       const d = now.y - L.y;
       if (d) L.y = Math.abs(d) < 0.5 ? now.y : L.y + d * (1 - Math.exp(-dt * 20));
@@ -849,7 +849,7 @@ export class Cat extends Body {
       this.start(tumble(this), 'tumble');
       return;
     }
-    const y = L.el.getBoundingClientRect().top - L.host.getBoundingClientRect().top;
+    const y = L.el.getBoundingClientRect().top - glass(L.host).top;
     const known = L as Ledge & { at?: number };
     known.at ??= y;
     const d = y - known.at;
@@ -976,7 +976,7 @@ export class Cat extends Body {
   }
   private dangle(dt: number) {
     const g = this.grip!;
-    const o = this.host.getBoundingClientRect();
+    const o = glass(this.host);
     // At your finger, not on its way there.
     const k = Math.min(1, dt * 60);
     this.x += (g.x - o.left - this.x) * k;

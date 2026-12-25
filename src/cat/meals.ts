@@ -1,4 +1,5 @@
 import { chance, clamp, pick, rnd, type Act, type Ledge, type Prop } from './body';
+import { glass } from './room';
 import { REST, type Side } from './bowl';
 import type { Cat } from './cat';
 import { RED, type Pose } from './draw';
@@ -23,7 +24,7 @@ const SORRY: Partial<Pose> = { lookX: 0, lookY: -0.1, pupil: 1, lid: 0.16, slant
 /** She fits in it, for as long as she's small. */
 const small = (c: Cat) => c.build.size < 0.88;
 /** A place on the screen, along the bottom. */
-const at = (c: Cat, x: number) => x - c.room.ground().host.getBoundingClientRect().left;
+const at = (c: Cat, x: number) => x - glass(c.room.ground().host).left;
 
 /** Next to her bowl, on this side of it, looking at it. */
 function* beside(c: Cat, side: -1 | 1, gap = 58, pace: 'walk' | 'trot' = 'walk', keep: Partial<Pose> = {}): Act {
@@ -89,7 +90,7 @@ function bite(c: Cat, side: Side, by: number) {
   c.bowl.draw();
   c.bowl.rattle(0.25);
   const { x, y, z } = { x: c.bowl.half(side), y: c.bowl.y, z: c.bowl.z };
-  const o = c.host.getBoundingClientRect();
+  const o = glass(c.host);
   c.puff('crumb', 4, { x: x - o.left, y: y - o.top - (56 - f.low - (1 - f.left) * 34) * z });
 }
 /** Hers: both halves of it. `till`: how much she leaves. */
