@@ -1,4 +1,5 @@
-import { AMBER, drawCat, heart, RED, STAND, STANCES, type Extras, type Pose, type StanceName } from './draw';
+import { AMBER, drawCat, RED, STAND, STANCES, type Extras, type Pose, type StanceName } from './draw';
+import { CREAM, heart, Pen, ring, star, type V } from './pen';
 
 // A cat's body: a pose that springs towards the one it wants, legs that walk without sliding, and the laws of physics.
 // It knows nothing about the app or what to do next: that's cat.ts and acts.ts.
@@ -110,7 +111,7 @@ export class Body {
 
   private area: Area = SNUG;
   private roomyFor = 0;
-  /** Only the cat, on the small canvas: there's more important drawing going on. */
+  /** Only now and then, and only the cat, on the small canvas: there's more important drawing going on. */
   light = false;
 
   constructor(host: HTMLElement, public size: number, readonly dpr = Math.min(3, window.devicePixelRatio || 1), private readonly fixed?: Area) {
@@ -571,18 +572,16 @@ export class Body {
     }
   }
 
-  /** Is it only sitting there? */
-  protected get still() {
-    return false;
-  }
   /** What it's behind, when it's behind something: from where it stands, in its own numbers. */
   protected edge(): Extras['edge'] {
     return undefined;
   }
-  /** `true` if anything was drawn. While it's calm, every other frame will do, or fewer still asleep. */
+  /** It moves on every frame, but like anything drawn by hand it's drawn on every other one, or fewer when that will do. `true` if it was. */
   paint(): boolean {
-    const busy = this.turning || this.glance.s > 0 || this.bits.length > 0;
-    if (++this.skipped % (this.calm ? 4 : this.still && !busy ? 2 : 1)) return false;
+    const drawn = ++this.skipped % (this.light ? 3 : this.calm ? 4 : 2) === 0;
+    // While the page changes, only moving it is work too.
+    if (!drawn && !this.light) this.put();
+    if (!drawn) return false;
     if (!this.fixed) {
       if (this.reaches()) this.roomyFor = 40;
       else if (this.roomyFor) this.roomyFor--;
@@ -615,7 +614,7 @@ export class Body {
       c.restore();
     };
     if (this.propBehind) hold();
-    drawCat(c, p, { ...this.extras, t: this.t, f, hf: Math.cos(this.headYaw), away: aside < 0, edge: this.extras.behind ? this.edge() : undefined });
+    drawCat(c, p, { ...this.extras, t: this.t, size: s, f, hf: Math.cos(this.headYaw), away: aside < 0, edge: this.extras.behind ? this.edge() : undefined });
     if (!this.propBehind) hold();
     for (const b of this.bits) this.bit(b);
     return true;
@@ -634,42 +633,41 @@ export class Body {
     c.save();
     c.translate(x, y);
     c.globalAlpha = Math.min(k > 0.7 ? (1 - k) / 0.3 : 1, room / 30);
-    c.lineCap = 'round';
-    c.lineJoin = 'round';
+    // Drawn by the same hand.
+    const pen = new Pen(c, this.t, CREAM);
+    pen.seed = 400 + Math.round(b.r * 97) % 90;
     if (b.kind === 'dust') {
-      const r = b.r * (1 - k * 0.7);
-      c.rotate(b.r * 9 + b.age * 5);
-      c.fillStyle = '#a9a8ad';
-      c.fillRect(-r, -r, r * 2, r * 1.6);
+      // A puff that isn't closed.
+      const r = b.r * (0.7 + k * 0.5);
+      c.rotate(b.r * 9);
+      pen.wire(ring(0, 0, r, r * 0.85, 8).slice(0, 7), 1.2, '#a9a8ad', { shake: 0.4 });
     } else if (b.kind === 'crumb' || b.kind === 'sweat') {
-      c.fillStyle = b.kind === 'crumb' ? AMBER : '#f4f3f1';
       c.rotate(b.age * 9);
-      c.fillRect(-b.r, -b.r, b.r * 2, b.r * 2);
+      pen.wire([[-b.r, 0], [b.r, 0]], 1.3, b.kind === 'crumb' ? AMBER : CREAM, { shake: 0.2 });
     } else if (b.kind === 'heart') {
       c.rotate(Math.sin(b.age * 5) * 0.2);
       c.scale(Math.min(1, k * 8), Math.min(1, k * 8));
-      heart(c, 0, 0, b.r + 1.7, '#0b0b0c');
-      heart(c, 0, 0, b.r, RED);
+      heart(c, 0, 0, b.r, RED, 1.7, this.t);
     } else if (b.kind === 'star') {
       // Around its head, once it's dizzy.
       const h = this.headAt();
       const a = b.age * 6 + b.r * Math.PI * 2;
       c.setTransform(this.dpr * s, 0, 0, this.dpr * s, OX * s * this.dpr, OY * s * this.dpr);
       c.translate((h.x - this.x) / s + Math.cos(a) * 19, (h.y - this.y) / s - 17 + Math.sin(a) * 5);
-      star(c, 4.6);
+      star(c, 4.8, AMBER, this.t);
     } else {
-      c.font = `800 ${b.r}px 'Bricolage Grotesque', Inter, sans-serif`;
-      c.textAlign = 'center';
-      c.lineWidth = 3.4;
-      c.strokeStyle = '#0b0b0c';
-      c.fillStyle = b.kind === 'bang' ? RED : '#f4f3f1';
-      if (b.kind === 'z') {
-        c.translate(Math.sin(b.age * 2.6) * 4, 0);
-        c.scale(0.6 + k * 0.7, 0.6 + k * 0.7);
-      } else if (b.kind === 'bang') c.scale(Math.min(1, k * 9), Math.min(1, k * 9));
-      const text = b.kind === 'z' ? 'z' : b.kind === 'bang' ? '!' : '♪';
-      c.strokeText(text, 0, 0);
-      c.fillText(text, 0, 0);
+      if (b.kind === 'z') c.translate(Math.sin(b.age * 2.6) * 4, 0);
+      const q = (b.r / 10) * (b.kind === 'z' ? 0.6 + k * 0.7 : b.kind === 'bang' ? Math.min(1, k * 9) : 1);
+      c.scale(q, q);
+      if (b.kind === 'z') pen.wire([[-2.6, -6], [2.8, -6.4], [-2.8, 0], [3, -0.4]], 1.7, CREAM, { curve: false, shake: 0.3 });
+      else if (b.kind === 'bang') {
+        pen.wire([[0.6, -9.6], [0, -3.2]], 2.4, RED, { shake: 0.3 });
+        pen.cut(ring(-0.2, 0, 1.3, 1.3, 7), RED, { edge: 1.4 });
+      } else {
+        const stem: V[] = [[1.6, -0.6], [1.9, -9], [4.6, -7.4], [5, -4.6]];
+        pen.wire(stem, 1.4, CREAM, { shake: 0.25 });
+        pen.cut(ring(-0.4, 0, 2.5, 1.9, 8), CREAM, { edge: 1.4 });
+      }
     }
     c.restore();
   }
@@ -677,20 +675,4 @@ export class Body {
   remove() {
     this.root.remove();
   }
-}
-
-export function star(c: CanvasRenderingContext2D, r: number, colour = AMBER) {
-  c.beginPath();
-  for (let i = 0; i < 10; i++) {
-    const a = (i * Math.PI) / 5 - Math.PI / 2;
-    const q = i % 2 ? r * 0.46 : r;
-    c.lineTo(Math.cos(a) * q, Math.sin(a) * q);
-  }
-  c.closePath();
-  c.lineJoin = 'round';
-  c.lineWidth = 2.6;
-  c.strokeStyle = '#0b0b0c';
-  c.stroke();
-  c.fillStyle = colour;
-  c.fill();
 }

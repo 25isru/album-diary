@@ -1,7 +1,7 @@
 import { Body, GRAVITY, chance, clamp, pick, rnd, type Act, type Ledge } from './body';
 import type { Cat } from './cat';
-import { AMBER, RED, type Pose } from './draw';
-import { arm, balloon, board, carton, claws, fishing, flake, moth, svg, umbrella, yarn } from './props';
+import { RED, type Pose } from './draw';
+import { arm, balloon, board, carton, catchOf, claws, fishing, flake, moth, umbrella, yarn } from './props';
 import { Copy, Thing, all, hop, press, squish, sway } from './room';
 
 // Everything it can do. A trick is a little film: each `yield` waits, and the cat tidies up after it, also when it's cut short.
@@ -832,6 +832,48 @@ trick('shades', 2, function* (c) {
   if (L) yield* c.walk(somewhere(c, L), 'walk', { ny: -15, tail: 240 });
   c.hold('sit', { tilt: 8, ny: -16 });
   yield 1.6;
+}, { popup: true });
+trick('cable', 5, function* (c) {
+  // Somebody's headphones. It isn't sorry.
+  c.hold('sit', { lid: 0.3, tilt: -7 });
+  c.extras = { ...c.extras, cable: 1 };
+  c.bump(0.1);
+  yield 1.4;
+  const chew = function* (n: number): Act {
+    for (let i = 0; i < n; i++) {
+      c.mods = { lid: 0.3, tilt: i % 2 ? -4 : -9, ny: i % 2 ? -13.6 : -14.8 };
+      yield 0.17;
+    }
+  };
+  yield* chew(6);
+  c.mods = { lid: 0.34, tilt: -7, lookX: 0, lookY: 0 };
+  yield 1.1;
+  yield* chew(4);
+  // All of it, like spaghetti.
+  c.hold('sit', { open: 1.1, pupil: 1, ny: -16, lookX: 0 });
+  let left = 1;
+  c.each = (dt) => {
+    left = Math.max(0, left - dt / 0.8);
+    c.extras = { ...c.extras, cable: left };
+  };
+  yield () => left <= 0;
+  c.each = null;
+  c.extras = { ...c.extras, cable: undefined };
+  c.mods = { open: 0, ny: -12 };
+  c.bump(0.35);
+  yield 0.7;
+  c.mods = { lid: 0.3 };
+  yield 0.9;
+  // There was still something in it.
+  for (let i = 0; i < 3; i++) {
+    c.mods = { shock: i ? 0 : 1, mouth: 0.7, ny: -17, lookX: 0.2, pupil: 1 };
+    c.bump(-0.2);
+    c.puff('note', i ? 1 : 2);
+    yield 0.16;
+    c.mods = { lookX: 0, pupil: 0.9 };
+    yield i ? 0.45 : 0.8;
+  }
+  yield* innocent(c);
 }, { popup: true });
 trick('beg', 2, function* (c) {
   c.hold('beg', { lookX: 0 });
@@ -1682,7 +1724,7 @@ with_('fishing', 5, (c) => { const v = c.ledges().filter((L) => L.kind !== 'corn
   const s = 30 * c.size;
   const cover = c.room.covers(30, 400);
   const what = Math.random();
-  const e = cover.length && what < 0.6 ? pick(cover).cloneNode(true) as HTMLElement : what < 0.8 ? svg(24, 24, `<path d="M12 1.500l3.300 7 7.700.900-5.700 5.200 1.500 7.600-6.800-3.800-6.800 3.800 1.500-7.600L1 9.400l7.700-.900z" fill="${AMBER}" stroke="#0b0b0c" stroke-width="2.400" stroke-linejoin="round"/>`.replace(/(\.\d)00/g, '$1')) : svg(30, 30, '<path d="M9 3h10v13c5 0 9 2 9 7v4H8z" fill="#8f8d92" stroke="#0b0b0c" stroke-width="3" stroke-linejoin="round"/>');
+  const e = cover.length && what < 0.6 ? pick(cover).cloneNode(true) as HTMLElement : catchOf(what < 0.8);
   e.style.removeProperty('visibility');
   for (const a of ['data-album', 'data-slot']) e.removeAttribute(a);
   const t = add(c, new Thing(e, c.host, 0, 0, s, s));

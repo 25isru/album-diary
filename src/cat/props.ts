@@ -1,159 +1,90 @@
 import { AMBER, RED } from './draw';
+import { BLACK, CREAM, Pen, ring, type Ctx } from './pen';
 
-// What it brings along. Same rules as the cat: flat, one black edge.
+// What it brings along. Cut out of paper, and drawn on by the same hand as the cat.
 
-type Ctx = CanvasRenderingContext2D;
-const BLACK = '#0b0b0c';
-const CREAM = '#f4f3f1';
 const BOX = '#c9a06a';
 const KRAFT = '#a57f4e';
 
-function shape(c: Ctx, fill: string, path: () => void, edge = 4.6) {
-  c.lineJoin = 'round';
-  c.lineCap = 'round';
-  c.beginPath();
-  path();
-  c.lineWidth = edge;
-  c.strokeStyle = BLACK;
-  c.stroke();
-  c.fillStyle = fill;
-  c.fill();
-}
-function rod(c: Ctx, x0: number, y0: number, x1: number, y1: number, w: number, colour: string) {
-  c.lineCap = 'round';
-  for (const [width, stroke] of [[w + 4.2, BLACK], [w, colour]] as const) {
-    c.beginPath();
-    c.moveTo(x0, y0);
-    c.lineTo(x1, y1);
-    c.lineWidth = width;
-    c.strokeStyle = stroke;
-    c.stroke();
-  }
-}
+const holding = (c: Ctx, t: number) => {
+  const pen = new Pen(c, t, BLACK, 1.3);
+  pen.seed = 500;
+  return pen;
+};
 
 export function balloon(c: Ctx, t: number) {
+  const pen = holding(c, t);
   const x = 15 + Math.sin(t * 1.7) * 4;
-  c.lineCap = 'round';
-  for (const [w, s] of [[3.6, BLACK], [1.3, CREAM]] as const) {
-    c.beginPath();
-    c.moveTo(13, -38);
-    c.quadraticCurveTo(11, -62, x, -82);
-    c.lineWidth = w;
-    c.strokeStyle = s;
-    c.stroke();
-  }
-  shape(c, RED, () => {
-    c.moveTo(x - 3, -80);
-    c.lineTo(x + 3, -80);
-    c.lineTo(x, -85);
-    c.closePath();
-  });
-  shape(c, RED, () => c.ellipse(x, -101, 15.5, 18, 0, 0, 7));
-  c.beginPath();
-  c.ellipse(x - 6, -108, 2.4, 4.4, 0.5, 0, 7);
-  c.fillStyle = CREAM;
-  c.fill();
+  pen.wire([[13, -38], [11, -52], [12.6, -66], [x, -82]], 1.3, CREAM);
+  pen.cut([[x - 3.4, -79.6], [x + 3.2, -80], [x, -86]], RED);
+  pen.cut([[x, -83], [x - 10, -90], [x - 15.4, -101], [x - 13, -112], [x - 4, -119], [x + 6, -118.4], [x + 14, -111], [x + 15.4, -100], [x + 10, -90]], RED, { curve: true, shake: 0.5 });
+  pen.line([[x - 9.6, -101], [x - 9, -108], [x - 4.4, -113]], { colour: CREAM, w: 2 });
+  pen.scribble([x + 3, -91], [x + 10.4, -99], 3, 2);
 }
 
 export function umbrella(c: Ctx, t: number) {
+  const pen = holding(c, t);
   c.save();
   c.translate(11, -36);
   c.rotate(Math.sin(t * 2.2) * 0.09);
-  rod(c, 0, 0, 0, -50, 2, CREAM);
-  shape(c, RED, () => {
-    c.moveTo(-31, -46);
-    c.bezierCurveTo(-29, -74, 29, -74, 31, -46);
-    for (let i = 0; i < 4; i++) c.quadraticCurveTo(31 - 7.75 - i * 15.5, -53, 31 - 15.5 * (i + 1), -46);
-    c.closePath();
-  });
-  c.beginPath();
-  c.moveTo(-15.5, -46);
-  c.quadraticCurveTo(-13, -62, 0, -67);
-  c.quadraticCurveTo(13, -62, 15.5, -46);
-  c.lineWidth = 2;
-  c.strokeStyle = BLACK;
-  c.stroke();
+  pen.wire([[0, 0], [0.4, -24], [0, -50]], 2, CREAM, { shake: 0.3 });
+  pen.cut([[-31, -45], [-26, -57], [-15, -65.5], [0, -68.6], [15, -65.5], [26, -57], [31, -45], [23.2, -50], [15.5, -45.4], [7.8, -50], [0, -45.4], [-7.8, -50], [-15.5, -45.4], [-23.2, -50]], RED, { shake: 0.5 });
+  for (const s of [-1, 1]) pen.line([[s * 1.6, -66], [s * 11, -58], [s * 15.4, -47]], { gaps: [[0.55, 0.62]] });
+  pen.wire([[0, -68], [0.4, -73]], 1.6, CREAM, { shake: 0.2 });
   c.restore();
 }
 
 /** `deep` is how far down the hook hangs. */
-export const fishing = (deep: () => number, bent: () => number) => (c: Ctx) => {
+export const fishing = (deep: () => number, bent: () => number) => (c: Ctx, t: number) => {
+  const pen = holding(c, t);
   const b = bent();
-  c.lineCap = 'round';
-  for (const [w, s] of [[5.6, BLACK], [2, CREAM]] as const) {
-    c.beginPath();
-    c.moveTo(9, -16);
-    c.quadraticCurveTo(32, -44 + b * 4, 45, -42 + b * 14);
-    c.lineWidth = w;
-    c.strokeStyle = s;
-    c.stroke();
-  }
-  for (const [w, s] of [[3.4, BLACK], [1.1, CREAM]] as const) {
-    c.beginPath();
-    c.moveTo(45, -42 + b * 14);
-    c.lineTo(45, deep());
-    c.lineWidth = w;
-    c.strokeStyle = s;
-    c.stroke();
-  }
+  const end = deep();
+  pen.wire([[9, -16], [22, -31 + b * 2], [34, -41 + b * 6], [45, -42 + b * 14]], 2, CREAM, { shake: 0.4 });
+  pen.wire([[45, -42 + b * 14], [45, end]], 1, CREAM, { shake: 0.25 });
 };
 
 export function board(c: Ctx, t: number) {
-  shape(c, RED, () => c.roundRect(-25, -8.4, 50, 3.4, 1.7));
-  for (const x of [-15, 15]) {
-    shape(c, CREAM, () => c.arc(x, -2.6, 2.6, 0, 7), 3.6);
-    c.beginPath();
-    c.arc(x + Math.cos(t * 30) * 1.2, -2.6 + Math.sin(t * 30) * 1.2, 0.8, 0, 7);
-    c.fillStyle = BLACK;
-    c.fill();
-  }
+  const pen = holding(c, t);
+  for (const x of [-15, 15]) pen.cut(ring(x, -2.7, 2.7, 2.7, 8), CREAM, { edge: 1.6, shake: 0.2 });
+  for (const x of [-15, 15]) pen.tick(x - Math.cos(t * 30) * 1.3, -2.7 - Math.sin(t * 30) * 1.3, Math.cos(t * 30) * 2.6, Math.sin(t * 30) * 2.6, 0.9);
+  pen.cut([[-27, -10.4], [-21, -8.6], [21, -8.6], [27, -10.4], [25, -5], [-25, -5]], RED);
+  pen.tick(-14, -6.6, 9, -0.2, 1);
+  pen.tick(3, -6.8, 13, 0.2, 1);
 }
 
 /** A carton over it, with two eyes in the handle. */
-export const carton = (up: () => number, eyes: () => { open: number; x: number }) => (c: Ctx) => {
+export const carton = (up: () => number, eyes: () => { open: number; x: number }) => (c: Ctx, t: number) => {
+  const pen = holding(c, t);
   const y = -up();
   c.save();
   c.translate(0, y);
-  if (y < -1) for (const x of [-11, -4, 7, 14]) shape(c, AMBER, () => {
-    c.moveTo(x - 2.6, -y);
-    c.lineTo(x - 2.2, -y - 5);
-    c.lineTo(x + 2, -y - 5);
-    c.lineTo(x + 4.4, -y - 3);
-    c.lineTo(x + 4.8, -y);
-    c.closePath();
-  }, 3.8);
+  // Its paws, under the edge of it.
+  if (y < -1) for (const x of [-11, -4, 7, 14]) {
+    pen.cut([[x - 3, -y], [x - 2.6, -y - 6], [x + 2.4, -y - 6], [x + 5, -y - 3.4], [x + 5.4, -y]], BLACK, { edge: 0.6, shake: 0.1 });
+    pen.line([[x - 1.8, -y - 5], [x - 2, -y - 1.2], [x + 1.4, -y - 1], [x + 4, -y - 1.2], [x + 3.6, -y - 2.8], [x + 1.4, -y - 4.6]], { colour: AMBER, w: 1.3, shake: 0.2 });
+  }
   // Its flaps stand open, and one side is in the shade.
-  for (const [x0, x1, out] of [[-29, -8, -13], [29, 8, 13]]) shape(c, KRAFT, () => {
-    c.moveTo(x0, -40);
-    c.lineTo(x0 + out, -52);
-    c.lineTo(x1 + out, -55);
-    c.lineTo(x1, -40);
-    c.closePath();
-  });
-  shape(c, BOX, () => c.roundRect(-29, -41, 58, 40, 1));
-  c.fillStyle = KRAFT;
-  c.fillRect(19, -41, 10, 40);
-  c.beginPath();
-  c.moveTo(19, -39);
-  c.lineTo(19, -3);
-  c.lineWidth = 1.8;
-  c.strokeStyle = BLACK;
-  c.stroke();
-  c.beginPath();
-  c.roundRect(-22, -31, 33, 12, 6);
-  c.fillStyle = BLACK;
-  c.fill();
+  for (const [x0, x1, out] of [[-29, -8, -13], [29, 8, 13]]) pen.cut([[x0, -40], [x0 + out, -52], [x1 + out, -55], [x1, -40]], KRAFT, { shake: 0.5 });
+  pen.cut([[-29, -41], [29, -41], [29, -1], [-29, -1]], BOX, { shake: 0.5 });
+  pen.cut([[19.6, -40.6], [28.6, -40.8], [28.6, -1.4], [19.6, -1.4]], KRAFT, { edge: 0 });
+  pen.line([[19.4, -40], [19.2, -20], [19.6, -2]], { gaps: [[0.6, 0.68]], w: 1.6 });
+  // This way up.
+  for (const x of [-21, -15]) {
+    pen.tick(x, -5, 0, -7, 1.2);
+    pen.line([[x - 1.9, -10], [x, -12.4], [x + 1.9, -10]], { w: 1.2, shake: 0.15, curve: false });
+  }
+  pen.tick(2, -7, 12, -0.6, 1.2);
+  pen.tick(4, -10, 9, -0.4, 1.2);
+  pen.cut([[-21, -30.6], [-17, -32.4], [6, -32.6], [11, -29.6], [11.2, -21.6], [7, -18.6], [-16, -18.4], [-21.4, -21.4]], BLACK, { edge: 0 });
   const e = eyes();
   if (e.open > 0.05) {
-    for (const x of [-13, 2]) {
-      c.beginPath();
-      c.ellipse(x + e.x * 2.5, -25, 4, 4.4 * e.open, 0, 0, 7);
-      c.fillStyle = AMBER;
-      c.fill();
-      c.beginPath();
-      c.ellipse(x + e.x * 4, -25, 1.7, 3.3 * e.open, 0, 0, 7);
-      c.fillStyle = BLACK;
-      c.fill();
+    for (const x of [-12.4, 2.4]) {
+      const at = x + e.x * 2;
+      pen.cut(ring(at, -25.4, 3.9, 4.9 * e.open, 10), AMBER, { edge: 0, shake: 0.15 });
+      if (e.open > 0.5) {
+        pen.cut(ring(at - 1.1 + e.x, -27.1, 1.4, 1.5, 8), BLACK, { edge: 0, shake: 0.05 });
+        pen.cut(ring(at + 1.4, -23.2, 0.7, 0.7, 7), BLACK, { edge: 0, shake: 0.05 });
+      }
     }
   }
   c.restore();
@@ -166,9 +97,19 @@ export function svg(w: number, h: number, inner: string): HTMLElement {
   s.innerHTML = inner;
   return s as unknown as HTMLElement;
 }
-export const yarn = () => svg(24, 24, `<circle cx="12" cy="12" r="10.4" fill="${CREAM}" stroke="${BLACK}" stroke-width="2.4"/><path d="M4.5 8.5Q12 6 18.5 17M3 13.5Q11 10 15 21M9 3.5Q17 7 20.5 14" fill="none" stroke="${BLACK}" stroke-width="1.5" stroke-linecap="round"/>`);
-export const flake = () => svg(10, 10, `<circle cx="5" cy="5" r="4" fill="${CREAM}"/>`);
-export const moth = () => svg(24, 18, `<g stroke="${BLACK}" stroke-width="1.8"><path d="M12 9C8 0 1 1 2 6C2.5 10 8 11 12 9Z" fill="${CREAM}"/><path d="M12 9C16 0 23 1 22 6C21.5 10 16 11 12 9Z" fill="${CREAM}"/><path d="M12 9C9 11 5 12 6 15C8 17.5 12 14 12 9C12 14 16 17.5 18 15C19 12 15 11 12 9Z" fill="#cfccc6"/></g>`);
+/** Wavering, but standing still. */
+const pen = (d: string, colour: string, w: number, black = w + 3) => `<g fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="${d}" stroke="${BLACK}" stroke-width="${black}"/><path d="${d}" stroke="${colour}" stroke-width="${w}"/></g>`;
+export const yarn = () => svg(24, 24, `<path d="M12.2 1.8C18 1.5 22.4 6 22.2 12.2 22 18 17.6 22.4 11.8 22.2 6 22 1.7 17.6 1.8 11.8 2 6 6.4 2 12.2 1.8Z" fill="${CREAM}" stroke="${BLACK}" stroke-width="2.2"/><path d="M4.6 8.8Q12 5.7 18.7 17M3.2 13.3Q11.2 10.2 14.8 20.8M8.8 3.6Q17.3 6.7 20.3 14.2M6 17.5Q9 15.5 10.5 19.5M13 4Q18.5 6 19.8 9.8" fill="none" stroke="${BLACK}" stroke-width="1.3" stroke-linecap="round"/>`);
+export const flake = () => svg(10, 10, `<path d="M5 1.5V8.5M2 3.2L8 6.8M8 3.2L2 6.8" fill="none" stroke="${CREAM}" stroke-width="1.3" stroke-linecap="round"/>`);
+export const moth = () => svg(24, 18, `<g stroke="${BLACK}" stroke-width="1.5" stroke-linejoin="round"><path d="M12 9L4 1.4 1.6 6.4 5 10.3Z" fill="${CREAM}"/><path d="M12 9L20.4 1.8 22.3 6 19 10.5Z" fill="${CREAM}"/><path d="M12 9L5.6 11 6.6 16.2 10.6 14.6Z" fill="#cfccc6"/><path d="M12 9L18.6 11.3 17 16.4 13.4 14.4Z" fill="#cfccc6"/><path d="M11.7 5.5L12.2 13M11.6 5.5L9.8 2.6M12 5.5L13.8 2.4M5.5 4.5L7.3 6.5M18.7 4.8L16.7 6.7" fill="none" stroke-linecap="round" stroke-width="1.2"/></g>`);
 export const claws = () => svg(40, 34, [4, 14, 24].map((x) => [[6.4, BLACK], [2.6, CREAM]].map(([w, c]) => `<path d="M${x + 9} 3Q${x + 7} 18 ${x} 31" pathLength="1" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-dasharray="1" stroke-dashoffset="1"/>`).join('')).join(''));
 /** A whole arm of a much bigger cat, the paw up. */
-export const arm = (h: number) => svg(96, h, `<path d="M20 ${h + 20}L26 50H70L76 ${h + 20}Z" fill="${AMBER}" stroke="${BLACK}" stroke-width="6"/><path d="M27 6H69L89 26L84 50L66 64H30L12 50L7 26Z" fill="${AMBER}" stroke="${BLACK}" stroke-width="6"/><path d="M31.5 3H38.5L35 28ZM57.5 3H64.5L61 28Z" fill="${BLACK}"/>`);
+export const arm = (h: number) => {
+  const side = (x: number, out: number, from: number) => `M${x} ${from}Q${x + out} ${from + 40} ${x - out * 0.6} ${from + 90}T${x + out * 0.4} ${h + 20}`;
+  const fur = [70, 120, 185, 250].filter((y) => y < h - 20).map((y, i) => (i % 2 ? `M66 ${y}l-7 6M67 ${y + 9}l-6 7` : `M30 ${y}l7 6M29 ${y + 9}l6 7`)).join('');
+  return svg(96, h, `<path d="M20 ${h + 20}L25 52 10 48 6 26 26 4H69L90 24 86 48 71 52 76 ${h + 20}Z" fill="${BLACK}" stroke="${BLACK}" stroke-width="5" stroke-linejoin="round"/>${pen(`${side(28, -3, 56)}${side(68, 3, 60)}M26 53C15 51 11 44 11.5 34 12 22 20 11 31 9.5 36 8.6 39 10 41 12M44 11C50 6.5 59 7 64 11M67 12C78 13 85 23 85 33 85 44 80 50 70 53M41 12L39 25M65 12L61 25${fur}`, AMBER, 3.4, 0)}`);
+};
+/** What it finds down there besides records. */
+export const catchOf = (star: boolean) => star
+  ? svg(24, 24, `<path d="M12 1.7L15 8.7 22.5 9.3 16.8 14.5 18.6 22 12 18 5.3 22.1 7 14.4 1.4 9.5 8.9 8.6Z" fill="${AMBER}" stroke="${BLACK}" stroke-width="2.2" stroke-linejoin="round"/>`)
+  : svg(30, 30, `<path d="M9 3.2L18.8 2.8 19 16C24 16.2 28.3 18 28 23L27.6 27 8.2 27.2Z" fill="#8f8d92" stroke="${BLACK}" stroke-width="2.6" stroke-linejoin="round"/><path d="M8.6 23.2L27.5 22.8M12.5 7H18.5M13 10.5H18.6" fill="none" stroke="${BLACK}" stroke-width="1.5" stroke-linecap="round"/>`);

@@ -29,7 +29,6 @@ export function letIn(app: AppSide): Living {
   let raf = 0;
   let last = performance.now();
   let skip = 0;
-  let half = false;
   const html = document.documentElement;
   const frame = (t: number) => {
     raf = requestAnimationFrame(frame);
@@ -45,7 +44,7 @@ export function letIn(app: AppSide): Living {
     cat.tick(Math.min(0.034, dt));
     // An album growing into its page has the most to draw as it is.
     cat.light = !!html.dataset.nav;
-    if (!cat.light || (half = !half)) cat.paint();
+    cat.paint();
   };
   const wake = () => {
     cancelAnimationFrame(raf);

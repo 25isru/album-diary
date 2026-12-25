@@ -439,9 +439,6 @@ export class Cat extends Body {
       }
     }
   }
-  protected override get still() {
-    return this.doing === 'rest' && this.mode === 'ground' && !this.vx;
-  }
   override paint() {
     for (const o of this.others) o.paint();
     if (this.frames % 8 === 0 && this.mode !== 'held') {
