@@ -71,6 +71,7 @@ export interface Extras {
   away?: boolean;
   /** How big it's drawn: small, the pen is thicker. */
   size?: number;
+  build?: Build;
   hat?: 'santa' | 'party' | null;
   phones?: boolean;
   shades?: boolean;
@@ -81,6 +82,44 @@ export interface Extras {
   /** That edge, from where it stands: from `l` to `r`, and `h` high. */
   edge?: { l: number; r: number; h: number };
   hearts?: boolean;
+}
+
+/** What she's made of, next to her grown self: she doesn't get bigger, she grows. */
+export interface Build {
+  size: number; head: number; ear: number; eye: number; len: number; leg: number; body: number; limb: number; foot: number;
+  /** How long and how thick the tail is, and the fur on her cheeks and chest. */
+  tail: number; bush: number; ruff: number;
+  torn: boolean;
+  /** Rings on her tail. */
+  rings: number;
+  /** How far her eyes can open: they're shut when she's just been born. */
+  open: number;
+}
+export const GROWN: Build = { size: 1, head: 1, ear: 1, eye: 1, len: 1, leg: 1, body: 1, limb: 1, foot: 1, tail: 1, bush: 1, ruff: 0, torn: true, rings: 0, open: 1 };
+/** The same pose, for that body. */
+export function built(p: Pose, b: Build): Pose {
+  if (b === GROWN) return p;
+  // Up from the floor: how round she is, and what's left is her legs.
+  const lift = (y: number, r: number) => {
+    const clear = -y - r;
+    return -(r * b.body) - (clear > 0 ? clear * b.leg : clear);
+  };
+  const n = b.head * 0.55 + b.body * 0.45;
+  const down = p.hy > 0;
+  const k = (b.len + b.leg) / 2;
+  const hy = down ? p.hy * k : lift(p.hy, p.hr);
+  const sy = down ? p.sy * k : lift(p.sy, p.sr);
+  // A paw is as high as it is on the way to her shoulder, and above that as far as her arms go.
+  const paw = (y: number, from: number, to: number) => {
+    if (down || from > -4) return y * k;
+    return y >= from ? y * (to / from) : to + (y - from) * Math.max(0.5, b.leg);
+  };
+  return {
+    ...p, open: b.open < 1 ? Math.min(p.open, b.open) : p.open, hx: p.hx * b.len, sx: p.sx * b.len, hr: p.hr * b.body, sr: p.sr * b.body, arch: p.arch * b.body, hy, sy,
+    // A big head on a small body doesn't go through the floor.
+    nx: p.nx * n, ny: down ? p.ny * n : Math.min(p.ny * n, 1 - (12.4 + Math.abs(Math.sin(rad(p.tilt))) * 9) * b.head - sy),
+    ax: p.ax * b.len, bx: p.bx * b.len, cx: p.cx * b.len, dx: p.dx * b.len, ay: paw(p.ay, p.sy, sy), by: paw(p.by, p.sy, sy), cy: paw(p.cy, p.hy, hy), dy: paw(p.dy, p.hy, hy)
+  };
 }
 
 type V3 = [number, number, number];
@@ -126,7 +165,7 @@ function cutOff(pts: V[], [ox, oy]: V, a: number, keep: number): V[] {
 }
 
 /** The tail, from its root to its tip. It has no joints: a wave runs down it, and only the end of it really swings. */
-function tailOf(p: Pose, wave: number): V[] {
+function tailOf(p: Pose, wave: number, B: Build): V[] {
   const pts: V[] = [[p.hx - p.hr * 0.7, p.hy + p.hr * 0.05]];
   let a = p.tail;
   const n = 12;
@@ -134,9 +173,10 @@ function tailOf(p: Pose, wave: number): V[] {
     const u = i / (n - 1);
     a += (p.curl * (0.75 + 0.5 * u) + Math.sin(wave - u * 3.1) * p.wag * (0.1 + 1.25 * u * u)) * (9 / n);
     const [x, y] = pts[i];
+    const step = (45 / n) * B.tail;
     // A tail lies on the floor rather than going through it.
-    const ny = y + Math.sin(rad(a)) * (45 / n);
-    pts.push([x + Math.cos(rad(a)) * (45 / n), p.cy < 0.5 && p.hy < 0 ? Math.min(-3.6, ny) : ny]);
+    const ny = y + Math.sin(rad(a)) * step;
+    pts.push([x + Math.cos(rad(a)) * step, p.cy < 0.5 && p.hy < 0 ? Math.min(-3.6 * B.bush, ny) : ny]);
   }
   return pts;
 }
@@ -173,7 +213,7 @@ function knee([x0, y0]: V, [x1, y1]: V, one: number, two: number): V {
 /** `s` is which one: -1 left, 1 right. `lead` is the one on the side it faces. */
 function eye(pen: Pen, p: Pose, s: number, lead: boolean, look: number, up: number, x: Extras) {
   const { c, w: W } = pen;
-  if (x.hearts) {
+  if (x.hearts && (x.build?.open ?? 1) > 0.5) {
     pen.done();
     heart(c, 0, 0.6, 4.9 * (1 + Math.sin(x.t * 9) * 0.1), RED, 1, x.t);
     return;
@@ -335,7 +375,11 @@ function cable(pen: Pen, left: number, floor: number, way: number, t: number) {
   c.restore();
 }
 
-export function drawCat(c: Ctx, p: Pose, x: Extras) {
+export function drawCat(c: Ctx, raw: Pose, x: Extras) {
+  const B = x.build ?? GROWN;
+  const p = built(raw, B);
+  const thick = Math.min(1.25, B.bush);
+  const shag = Math.max(0, B.bush - 1.25);
   const f = x.f ?? 1;
   const hf = x.hf ?? f;
   // Small, a thin line gets lost.
@@ -377,7 +421,7 @@ export function drawCat(c: Ctx, p: Pose, x: Extras) {
   const flat = ([a, b]: V3): V => [X(a), b];
   const hip = (along: number, up: number, z = 0) => spot(p.hx, p.hy, p.hr, along, up, z);
   const chest = (along: number, up: number, z = 0) => spot(p.sx, p.sy, p.sr, along, up, z);
-  const middle = (up: number, z = 0) => spot((p.hx + p.sx) / 2, (p.hy + p.sy) / 2, 1, 0, up, z);
+  const middle = (up: number, z = 0) => spot((p.hx + p.sx) / 2, (p.hy + p.sy) / 2, 1, 0, up * B.body, z * B.body);
 
   // The head, on the screen: it shows its front all the way round, and the face moves across it.
   const hx = X(p.sx) + p.nx * hf;
@@ -385,16 +429,20 @@ export function drawCat(c: Ctx, p: Pose, x: Extras) {
   const tilt = rad(p.tilt * hf);
   const ct = Math.cos(tilt);
   const st = Math.sin(tilt);
-  const H = ([a, b]: V): V => [hx + a * ct - b * st, hy + a * st + b * ct];
+  const K = B.head;
+  const H = ([a, b]: V): V => [hx + (a * ct - b * st) * K, hy + (a * st + b * ct) * K];
+  const ew = 0.45 + 0.55 * B.ear;
+  const eh = B.ear;
   const side = p.lookX * hf;
   const k = side * 3;
   const down = p.lookY * 3;
   const way = hf < 0 ? -1 : 1;
   const m = Math.max(-1, Math.min(1, hf * 1.5));
   const behind = x.away && Math.abs(hf) < 0.8;
+  const cheeks: V[][] = B.ruff > 0.05 ? [-1, 1].map((s) => ([[s * 14, -3], [s * (17 + 5 * B.ruff), 5.4], [s * (14 + 2 * B.ruff), 7], [s * (12 + 5 * B.ruff), 12], [s * 6, 11]] as V[]).map(H)) : [];
   const face = ([[-15.6, -9.5], [15.6, -9.5], [19, 0.6], [10.5, 12.4], [-10.5, 12.4], [-19, 0.6]] as V[]).map(H);
   const back = (s: number) => s * (s * way < 0 ? p.earL : p.earR);
-  const ear = (s: number): V[] => ([[s * 17, -7.6], spin([s * 18.4 + k * 0.5, -29], [s * 11, -8], back(s)), [s * 3.6 + k * 0.6, -8]] as V[]).map(H);
+  const ear = (s: number): V[] => ([[s * (11 + 6 * ew), -7.6], spin([s * (11 + 7.4 * eh) + k * 0.5, -8 - 21 * eh], [s * 11, -8], back(s)), [s * (11 - 7.4 * ew) + k * 0.6, -8]] as V[]).map(H);
 
   // The body: two pieces that meet in the middle, and a neck.
   const waist = [...pair(middle(7 + p.arch * 1.5, 4)), ...pair(middle(-4.6 + p.arch * 0.9, 5))];
@@ -415,36 +463,37 @@ export function drawCat(c: Ctx, p: Pose, x: Extras) {
       return [X(x1 + a, z) + (f < 0 ? -1 : 1) * (1 - Math.abs(f)) * (a - 1.2) * 0.85, y1 + b];
     });
   };
-  const FOOT: V[] = [[2.3, -4.8], [5, -3.6], [5.4, 0], [-3, 0], [-2.6, -4.8]];
+  const FOOT: V[] = ([[2.3, -4.8], [5, -3.6], [5.4, 0], [-3, 0], [-2.6, -4.8]] as V[]).map(([a, b]): V => [a * B.foot, b * B.foot]);
   /** A leg is one piece: down its front, over the toes, and up its back. */
   const limb = (jx: number, jy: number, lx: number, ly: number, z: number): V[] => {
     const x0 = X(jx, z * 0.85);
     const h = Math.atan2(ly - 3 - jy, X(lx, z) - x0) + Math.PI / 2;
-    const u = Math.cos(h) * 4.6;
-    const v = Math.sin(h) * 4.6;
+    const u = Math.cos(h) * 4.6 * B.limb;
+    const v = Math.sin(h) * 4.6 * B.limb;
     return [[x0 + u, jy + v], [x0 - u, jy - v], ...paw(jx, jy, lx, ly, z, FOOT)];
   };
   const fore = (lx: number, ly: number, z: number) => limb(p.sx + 0.5, p.sy + 2, lx, ly, z);
   // It walks on its toes, the heel up behind, and sits on its whole foot.
-  const up = p.hy > 0 ? 1 : Math.min(1, Math.max(0, (-12 - p.hy) / 5));
+  const up = p.hy > 0 ? 1 : Math.min(1, Math.max(0, (-12 - raw.hy) / 5));
   const hind = (lx: number, ly: number, z: number): V[] => {
     const from: V = [p.hx - 0.5, p.hy + 0.5];
     // Kicking at the air.
     if (p.hy < 0 && ly < p.hy) return limb(from[0], from[1], lx, ly, z);
     const q = p.hr * 0.68;
-    const heel: V = [lx - 6.6 + 1.2 * up, ly - 1 - 6 * up];
-    const kn = knee(from, heel, 9.6, 9);
+    const g = B.leg * 0.6 + B.body * 0.4;
+    const heel: V = [lx - (6.6 - 1.2 * up) * g, ly - 1 - 6 * up * g];
+    const kn = knee(from, heel, 9.6 * g, 9 * g);
     const low = p.hy < 0 ? Math.max(0, ly) - 2.4 : 999;
     const kx = Math.max(kn[0], from[0] + q * 0.5);
     const at = (a: number, b: number): V => [X(a, z), p.hy < 0 ? Math.min(Math.max(0, ly), b) : b];
-    const foot = paw(heel[0] + 3, heel[1] - 3, lx, ly, z, [[1.8, -4.4], [5, -3.6], [5.6, 0], [-3, 0]]);
+    const foot = paw(heel[0] + 3, heel[1] - 3, lx, ly, z, ([[1.8, -4.4], [5, -3.6], [5.6, 0], [-3, 0]] as V[]).map(([a, b]): V => [a * B.foot, b * B.foot]));
     return [
       at(from[0] - q * 0.95, from[1] - q * 0.5), at(from[0] + q * 0.4, from[1] - q), at(kx + 2.4, Math.min(low - 2, kn[1] - 1.4)), at(kx + 1, Math.min(low, kn[1] + 2.6)),
       at(heel[0] + 4.6, heel[1] - 0.6 * up - 3 * (1 - up)), ...foot, at(heel[0] - 0.2, heel[1] + 1 - 0.6 * up), at(from[0] - q * 0.9, from[1] + q * 0.7)
     ];
   };
-  const joints = tailOf(p, x.wave ?? x.t * p.beat * 2).map(([a, b], i): V => [X(a) + front * Math.sin(i * 0.5) * 3.4, b]);
-  const wide = band(joints, 8, 7, p.puff);
+  const joints = tailOf(p, x.wave ?? x.t * p.beat * 2, B).map(([a, b], i): V => [X(a) + front * Math.sin(i * 0.5) * 3.4, b]);
+  const wide = band(joints, 8 * thick, 7 * (thick + shag * 0.5), p.puff + shag * 0.5);
   const tail = [...wide[0], ...wide[1].reverse()];
   // Asleep, the tail lies around the front of it; from behind you see it in front too.
   const asleep = p.tail < 120 && p.hy < 0;
@@ -466,12 +515,20 @@ export function drawCat(c: Ctx, p: Pose, x: Extras) {
   };
   const drawTail = () => {
     pen.seed = 10;
-    const [one, two] = band(joints, 4.6, 3.8, p.puff * 0.9);
+    const [one, two] = band(joints, 8 * thick - 3.4, 7 * (thick + shag * 0.5) - 3.2, p.puff * 0.9 + shag * 0.5);
     const n = one.length - 1;
-    const curve = p.puff < 0.3;
+    const curve = p.puff + shag * 0.5 < 0.3;
     const tip: V = [(two[n][0] + one[n][0]) / 2 + (two[n][0] - two[n - 1][0]) * 0.35, (two[n][1] + one[n][1]) / 2 + (two[n][1] - two[n - 1][1]) * 0.35];
     pen.line(one, { gaps: [[0, 0.1], [0.52, 0.57]], curve });
     pen.line([...two, tip, one[n]], { gaps: [[0, 0.15], [0.7, 0.73]], curve });
+    // One for every season she's been through.
+    for (let i = 0; i < B.rings; i++) {
+      const u = n * (0.9 - i * 0.2);
+      const [a, b] = [Math.floor(u), u % 1];
+      const m1 = lerp(one[a], one[Math.min(n, a + 1)], b);
+      const m2 = lerp(two[a], two[Math.min(n, a + 1)], b);
+      pen.line([lerp(m1, m2, 0.02), lerp(m1, m2, 0.5), lerp(m1, m2, 0.98)], { w: pen.w * (2 + B.bush * 0.9), shake: 0.25, over: 0 });
+    }
   };
   const toes = (toe: V, heel: V, top: V) => {
     const u: V = [(top[0] - heel[0]) / 4.8, (top[1] - heel[1]) / 4.8];
@@ -539,20 +596,25 @@ export function drawCat(c: Ctx, p: Pose, x: Extras) {
     // The fur on its chest, where the head isn't in front of it.
     pen.seed = 50;
     const [a, b] = within([flat(chest(0.82, 0)), flat(chest(0.74, -0.8))], flat(chest(0, 0)), 1.8);
-    if (b[1] > hy + 15 && !x.away) pen.scribble(a, b, 3, 1.6);
+    if (b[1] > hy + 15 * K && !x.away) pen.scribble(a, b, 3, 1.6 + B.ruff * 2);
+    if (B.ruff > 0.3 && !x.away) {
+      const [u, v] = flat(chest(0.45, -0.1));
+      pen.line([[u - 4.4, v - 2], [u - 3, v + 3 * B.ruff], [u - 1, v + 0.6], [u + 0.6, v + 5 * B.ruff], [u + 2.6, v + 0.8], [u + 4.4, v + 3.4 * B.ruff]], { curve: false, shake: 0.3 });
+    }
   };
   /** All of the head, in its own space, or what can be seen of it on one side. */
   const drawHead = (only = 0) => {
     c.save();
     c.translate(hx, hy);
     c.rotate(tilt);
+    c.scale(K, K);
     const sides = only ? [only] : [-1, 1];
     for (const s of sides) {
       pen.seed = 70 + s * 5;
-      const tip = spin([s * 16.6 + k * 0.5, -23.8], [s * 11, -8], back(s));
-      const base: V = [s * 14.6, -7.6];
-      const inner: V = [s * 5.6 + k * 0.6, -8.2];
-      if (s < 0) {
+      const tip = spin([s * (11 + 5.6 * eh) + k * 0.5, -8 - 15.8 * eh - (eh < 0.8 ? 1.5 : 0)], [s * 11, -8], back(s));
+      const base: V = [s * (11 + 3.6 * ew), -7.6];
+      const inner: V = [s * (11 - 5.4 * ew) + k * 0.6, -8.2];
+      if (s < 0 && B.torn) {
         // The one that has been in a fight.
         const a = lerp(base, tip, 0.62);
         pen.line([base, lerp(base, tip, 0.3), a, [a[0] - s * 2.7, a[1] + 0.4], lerp(base, tip, 0.76), tip], { curve: false });
@@ -569,6 +631,11 @@ export function drawCat(c: Ctx, p: Pose, x: Extras) {
     pen.tick(2.8 + u, -8.6, 2.2, 0.4);
     pen.line([[14.8, -7.4], [16.6, -1], [13.8, 4.6], [8.8, 9.6], [2, 10.2], [-3, 9.9]], { gaps: [[0.3, 0.36]] });
     pen.line([[-3.6, 10.1], [-9, 9.7], [-14, 4.4], [-16.6, -0.6], [-14.8, -7.4]], { gaps: [[0, 0.07], [0.6, 0.66]] });
+    if (B.ruff > 0.05) for (const s of sides) {
+      pen.seed = 85;
+      const r = B.ruff;
+      pen.line([[s * 15.6, 1], [s * (15.6 + 4.4 * r), 5], [s * (13.6 + 1.6 * r), 6], [s * (12 + 4 * r), 10.6], [s * 9.4, 9.4]], { curve: false, shake: 0.3 });
+    }
     if (!behind) {
       pen.seed = 90;
       for (const [a, b, d] of [[-2.6, -6.4, 0.6], [0.4, -6.9, 0.1], [3.2, -6.5, -0.6]]) pen.tick(a + k * 0.9, b + down * 0.4, d, 2.3, pen.w * 0.75);
@@ -581,6 +648,7 @@ export function drawCat(c: Ctx, p: Pose, x: Extras) {
           pen.seed = 110 + s * 6;
           c.save();
           c.translate(s * 7.4 + k * 0.8, 0.4 + s * m * 0.9 + down);
+          c.scale(B.eye, B.eye);
           eye(pen, p, s, s * way > 0, lost ? 0 : side, lost ? (s * way > 0 ? -1 : 1) : p.lookY, x);
           c.restore();
         }
@@ -605,7 +673,7 @@ export function drawCat(c: Ctx, p: Pose, x: Extras) {
     return [s * (Math.cos(lean) * gap - Math.sin(lean) * slid), s * (Math.sin(lean) * gap + Math.cos(lean) * slid)];
   };
 
-  const raised = p.ay < -7 || (p.sy > 0 && p.ay < p.sy - 12);
+  const raised = raw.ay < -7 || (p.sy > 0 && p.ay < p.sy - 12);
   const arms = asleep ? [] : [fore(p.bx, p.by, -4.4), fore(p.ax, p.ay, 4.4)];
   const legs = asleep ? [] : [hind(p.dx, p.dy, -6.2), hind(p.cx, p.cy, 6.2)];
   // From the side one of each pair is on the far side. From in front or behind they're next to each other.
@@ -649,7 +717,7 @@ export function drawCat(c: Ctx, p: Pose, x: Extras) {
       c.restore();
     }
   } else {
-    paper([face, ear(-1), ear(1)], 1.2);
+    paper([...cheeks, face, ear(-1), ear(1)], 1.2);
     drawHead();
   }
   if (over) {
@@ -661,6 +729,7 @@ export function drawCat(c: Ctx, p: Pose, x: Extras) {
   c.save();
   c.translate(hx, hy);
   c.rotate(tilt);
+  c.scale(K, K);
   if (x.shades && !behind) shades(pen, k * 1.1, 0.4 + down);
   if (x.phones) phones(pen);
   if (x.hat) {
@@ -676,7 +745,7 @@ export function drawCat(c: Ctx, p: Pose, x: Extras) {
   if (x.cable !== undefined && !behind) {
     const [a, b] = half(way);
     c.translate(a + k * 1.5 + way * 3.6, b + 8.4 + down * 0.8);
-    cable(pen, x.cable, -hy - b - 8.4 - down * 0.8, way, x.t);
+    cable(pen, x.cable, -hy / K - b - 8.4 - down * 0.8, way, x.t);
   }
   c.restore();
 

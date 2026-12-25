@@ -51,9 +51,10 @@ export function board(c: Ctx, t: number) {
   pen.tick(-14, -6.6, 9, -0.2, 1);
   pen.tick(3, -6.8, 13, 0.2, 1);
 }
+board.low = true;
 
 /** A carton over it, with two eyes in the handle. */
-export const carton = (up: () => number, eyes: () => { open: number; x: number }) => (c: Ctx, t: number) => {
+export const carton = (up: () => number, eyes: () => { open: number; x: number }) => Object.assign((c: Ctx, t: number) => {
   const pen = holding(c, t);
   const y = -up();
   c.save();
@@ -88,7 +89,7 @@ export const carton = (up: () => number, eyes: () => { open: number; x: number }
     }
   }
   c.restore();
-};
+}, { low: true });
 
 const NS = 'http://www.w3.org/2000/svg';
 export function svg(w: number, h: number, inner: string): HTMLElement {

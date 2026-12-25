@@ -28,7 +28,7 @@ export function Cat() {
           const a = album(saved[Math.floor(Math.random() * saved.length)].albumId);
           return { id: a.id, bg: a.cover.bg, src: a.art ? artUrl(a, 80) : '' };
         }
-      });
+      }, todayKey());
       setLiving(living);
     }), 1500);
     return () => {
@@ -66,6 +66,8 @@ function Tells({ cat }: { cat: Living }) {
     if (said) cat.heard('toast');
   }, [cat, said]);
   useEffect(() => cat.playing(playing), [cat, playing]);
+  const today = todayKey();
+  useEffect(() => cat.dated(today), [cat, today]);
   // Before anything of the new page is on the screen, so the cat never goes with the old one.
   const first = useRef(route);
   useLayoutEffect(() => {

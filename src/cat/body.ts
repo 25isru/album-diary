@@ -1,4 +1,4 @@
-import { AMBER, drawCat, RED, STAND, STANCES, type Extras, type Pose, type StanceName } from './draw';
+import { AMBER, built, drawCat, GROWN, RED, STAND, STANCES, type Build, type Extras, type Pose, type StanceName } from './draw';
 import { CREAM, heart, Pen, ring, star, type V } from './pen';
 
 // A cat's body: a pose that springs towards the one it wants, legs that walk without sliding, and the laws of physics.
@@ -55,6 +55,8 @@ const GAITS: Record<Pace, { v: number; stride: number; down: number; at: [number
 };
 
 export type Bits = Bit['kind'];
+/** Something it holds, drawn in its own space. It's held in a paw, or it's on the floor. */
+export type Prop = ((c: CanvasRenderingContext2D, t: number, p: Pose) => void) & { low?: boolean };
 
 export class Body {
   readonly root = document.createElement('div');
@@ -93,9 +95,11 @@ export class Body {
   over: Partial<Pose> = {};
   /** And of everything: the page rushing by. */
   gust: Partial<Pose> = {};
-  extras: Omit<Extras, 't'> = {};
-  /** Drawn with it, in its own space: a balloon, a rod, a board. */
-  prop: ((c: CanvasRenderingContext2D, t: number, p: Pose) => void) | null = null;
+  extras: Omit<Extras, 't' | 'build'> = {};
+  /** What it's made of, at its age. */
+  build: Build = GROWN;
+  /** Drawn with it: a balloon, a rod, a board. */
+  prop: Prop | null = null;
   propBehind = false;
   /** What it looks at, on the screen. */
   look: { x: number; y: number } | null = null;
@@ -256,9 +260,18 @@ export class Body {
     this.shut = s;
   }
 
+  /** Where a point of what it holds is, in its own space. A kitten is small, but a balloon is as big as balloons are. */
+  held(x: number, y: number): V {
+    if (this.build === GROWN) return [x, y];
+    const k = 1 / this.build.size;
+    if (this.prop?.low) return [x * k, y * k];
+    const p = this.pose;
+    const b = built(p, this.build);
+    return [b.ax + (x - p.ax) * k, b.ay + (y - p.ay) * k];
+  }
   /** Where its head is, in its layer. */
   headAt() {
-    const p = this.pose;
+    const p = built(this.pose, this.build);
     return { x: this.x + (p.sx * Math.cos(this.yaw) + p.nx * Math.cos(this.headYaw)) * this.size, y: this.y + (p.sy + p.ny + p.sink) * this.size };
   }
   screen(x = this.x, y = this.y) {
@@ -510,7 +523,7 @@ export class Body {
     want.ny -= breath * 0.5;
 
     // Its steps: a paw on the ground stays where it is while the body moves over it.
-    const speed = this.tread || Math.abs(this.vx) / this.size;
+    const speed = (this.tread || Math.abs(this.vx) / this.size) / this.build.len;
     const moving = m === 'ground' && speed > 6 && !this.glide;
     this.stepping = clamp(this.stepping + (moving ? dt / 0.07 : -dt / 0.09), 0, 1);
     if (moving) {
@@ -631,11 +644,15 @@ export class Body {
       if (!this.prop) return;
       c.save();
       c.scale(Math.abs(f) < 0.2 ? 0.2 * (f < 0 ? -1 : 1) : f, 1);
+      const [x, y] = this.held(0, 0);
+      const k = this.build === GROWN ? 1 : 1 / this.build.size;
+      c.translate(x, y);
+      c.scale(k, k);
       this.prop(c, this.t, p);
       c.restore();
     };
     if (this.propBehind) hold();
-    drawCat(c, p, { ...this.extras, t: this.t, wave: this.wave, size: s, f, hf: Math.cos(this.headYaw), away: aside < 0, edge: this.extras.behind ? this.edge() : undefined });
+    drawCat(c, p, { ...this.extras, build: this.build, t: this.t, wave: this.wave, size: s, f, hf: Math.cos(this.headYaw), away: aside < 0, edge: this.extras.behind ? this.edge() : undefined });
     if (!this.propBehind) hold();
     for (const b of this.bits) this.bit(b);
     return true;

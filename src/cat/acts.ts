@@ -1,6 +1,7 @@
+import { buildAt, FITS, JUMPS, SEES, WALKS } from './ages';
 import { Body, GRAVITY, chance, clamp, pick, rnd, type Act, type Ledge } from './body';
 import type { Cat } from './cat';
-import { RED, type Pose } from './draw';
+import { built, RED, type Pose } from './draw';
 import { arm, balloon, board, carton, catchOf, claws, fishing, flake, moth, umbrella, yarn } from './props';
 import { Copy, Thing, all, hop, press, sway } from './room';
 
@@ -15,6 +16,9 @@ export interface Trick {
   /** For while a popup is open. */
   popup?: boolean;
   rare?: boolean;
+  /** From which day of its life, and until when. With an end, it's something only a kitten does. */
+  from?: number;
+  to?: number;
   /** What it needs from the page, if it's there. */
   can?: (c: Cat) => unknown;
   run: (c: Cat, what: any) => Act;
@@ -57,9 +61,15 @@ const along = (L: Ledge, x: number) => x - box(L.host).left;
 function* jump(c: Cat, dx: number, high: number, quick = true): Act {
   const L = c.ledge;
   if (!L || c.mode !== 'ground') return;
+  if (c.blind) {
+    // It would if it could.
+    c.bump(-0.3);
+    yield 0.24;
+    return;
+  }
   yield* c.leap({ x: clamp(c.x + dx, L.l + 8, L.r - 8), y: L.y, host: L.host, ledge: L }, high, quick);
 }
-/** Jumps at a point on the screen, and comes down where it may. */
+/** Jumps at a point on the screen, and comes down where it may. A kitten doesn't always get there. */
 function* fling(c: Cat, x: number, y: number, hit?: () => void): Act {
   if (c.mode !== 'ground') return;
   const p = c.screen();
@@ -67,16 +77,18 @@ function* fling(c: Cat, x: number, y: number, hit?: () => void): Act {
   c.look = { x, y };
   c.hold('crouch', { squash: 0.18 });
   yield 0.17;
-  const up = Math.max(p.y - y - 34 * c.size, 14);
+  const far = Math.max(p.y - y - 34 * c.size, 14);
+  const up = Math.min(far, c.spring || 44 * c.base);
   const vy = -Math.sqrt(2 * GRAVITY * up);
   c.hold('leap', { ax: 20, ay: -36, bx: 15, by: -33, squash: -0.12 });
   c.puff('dust', 3);
-  c.drop(((x - p.x) * GRAVITY) / -vy, vy);
+  const vx = ((x - p.x) * GRAVITY) / -vy;
+  c.drop(c.spring === Infinity ? vx : clamp(vx, -500, 500), vy);
   let did = false;
   yield () => {
     if (!did && c.vy > -40) {
       did = true;
-      hit?.();
+      if (up > far - 12) hit?.();
       c.look = null;
       c.hold('fall', { shock: 0 });
     }
@@ -113,7 +125,8 @@ function* home(c: Cat, t: Copy, secs?: number): Act {
 /** How far a thing is from its paw, and which way, in its own numbers. Under 0: it's touching it. */
 function reachOf(c: Cat, t: Thing) {
   const s = c.size;
-  const paw = c.screen(c.x + c.pose.ax * c.dir * s, c.y + (c.pose.ay - 2) * s);
+  const own = built(c.pose, c.build);
+  const paw = c.screen(c.x + own.ax * c.dir * s, c.y + (own.ay - 2) * s);
   const o = box(t.host);
   const x = o.left + t.cx;
   const y = o.top + t.cy;
@@ -123,13 +136,17 @@ function reachOf(c: Cat, t: Thing) {
 /** Goes for a thing with its paw. It gets hit when the paw is there, and not at all if it isn't. */
 function* strike(c: Cat, t: Thing, hit: () => void): Generator<number | (() => boolean) | undefined, boolean, unknown> {
   const was = c.mods;
-  c.mods = { ...was, ax: clamp(reachOf(c, t).ahead * 0.55, 6, 15), ay: -21 };
+  // Shorter legs have to go further.
+  const { len } = c.build;
+  const own = built(c.pose, c.build);
+  const low = own.sy / Math.min(-4, c.pose.sy);
+  c.mods = { ...was, ax: clamp((reachOf(c, t).ahead / len) * 0.55, 6, 15), ay: -21 };
   yield 0.1;
   const until = c.now() + 0.3;
   let got = false;
   yield () => {
     const q = reachOf(c, t);
-    c.mods = { ...was, ax: clamp(q.ahead + 2, 8, 27), ay: clamp(q.up + 2, -24, 1) };
+    c.mods = { ...was, ax: clamp(q.ahead / len + 2, 8, 27), ay: clamp(q.up / low + 2, -24, 1) };
     if (q.gap < 0) {
       got = true;
       hit();
@@ -151,12 +168,13 @@ function* fetch(c: Cat, t: Thing, L: Ledge, secs = 5): Act {
     const x = at();
     const gap = Math.abs(x - c.x) / c.size;
     const low = t.y > t.floor - t.h - 6;
-    if (low && Math.abs(t.vx) < 26 && gap > 12 && gap < 25) break;
+    if (low && Math.abs(t.vx) < 26 && gap > 12 * c.build.len && gap < 25 * c.build.len) break;
     // Where it's going to be, not where it is.
     const stop = clamp(x + (t.rolls ? t.vx / t.drag : t.vx * 0.12), l, r);
     const side = c.x < stop ? -1 : 1;
-    let to = stop + side * 18 * c.size;
-    if (to < l || to > r) to = stop - side * 18 * c.size;
+    const arm = 18 * c.size * c.build.len;
+    let to = stop + side * arm;
+    if (to < l || to > r) to = stop - side * arm;
     if (Math.abs(to - c.x) > 5) yield* c.walk(to, Math.abs(to - c.x) > 90 * c.size && chance(0.7) ? 'run' : 'trot');
     else {
       c.hold('crouch');
@@ -242,7 +260,18 @@ export function* arrive(c: Cat): Act {
   const others = ledges.filter((L) => L.r - L.l > 46 * c.size && L !== floor && L.kind !== 'corner');
   const L = others.length && chance(0.6) ? pick(others) : floor;
   const x = somewhere(c, L);
-  const how = Math.random();
+  if (c.blind) {
+    // Found asleep.
+    c.extras = { ...c.extras, behind: true };
+    c.place(floor, clamp(x, c.room.left() + 60, window.innerWidth - 60));
+    c.snap('curl', { sink: 44 });
+    c.root.style.removeProperty('visibility');
+    c.hold('curl');
+    yield 0.5;
+    c.extras = { ...c.extras, behind: false };
+    return;
+  }
+  const how = c.day >= 0 && c.day < 24 ? rnd(0.24, 1) : Math.random();
   if (how < 0.24) {
     c.into(c.sky);
     c.x = c.on(L, x).x;
@@ -263,7 +292,9 @@ export function* arrive(c: Cat): Act {
       yield* c.walk(side < 0 ? floor.l + 2 : floor.r - 2, 'walk');
       yield rnd(0.4, 1);
     }
-    yield* c.walk(somewhere(c, floor), pick(['walk', 'trot', 'run'] as const));
+    // That's far, on legs like that.
+    const far = c.day >= 0 && c.day < WALKS ? clamp(c.x - side * rnd(70, 150), ...seen(c, floor)) : somewhere(c, floor);
+    yield* c.walk(far, pick(['walk', 'trot', 'run'] as const));
     return;
   }
   yield* c.popUp(L, x);
@@ -288,6 +319,7 @@ function* lands(c: Cat, vx: number, vy: number): Generator<number | (() => boole
 /** What it was on is gone, or something new is there: one hop, and it stands on that. */
 export function* aboard(c: Cat, vx = rnd(-55, 55), vy = -rnd(330, 450)): Act {
   c.root.style.removeProperty('visibility');
+  vy *= Math.sqrt(c.build.size);
   // Not out of the top of the window.
   const over = Math.max(6, c.screen().y - 74 * c.size);
   vy = Math.max(vy, -Math.sqrt(2 * GRAVITY * over));
@@ -310,6 +342,19 @@ export function* climb(c: Cat): Act {
   const y = o.top + c.room.rests(L);
   const p = c.screen();
   const x = clamp(p.x, o.left + L.l + 26 * c.size, o.left + L.r - 26 * c.size);
+  if (c.day >= 0 && c.day < WALKS && c.mode === 'ground' && L.kind === 'sheet') {
+    // It can't get up there. It gets taken along.
+    const till = c.now() + 1.2;
+    yield () => L.el!.getBoundingClientRect().top < c.screen().y + 2 || c.now() > till;
+    if (!L.el!.isConnected) return;
+    c.place(L, x - o.left);
+    c.bump(0.2);
+    c.hold('crouch', { earL: 30, earR: 30, lookY: 0.8, shock: 1 });
+    yield 0.9;
+    c.hold('loaf');
+    yield 0.5;
+    return;
+  }
   if (c.mode === 'ground' && p.y > y - 6) yield* c.leap({ x: x - o.left, y: y - o.top, host: L.host, ledge: L }, clamp(y / c.size - 74, 5, 34), true);
   else {
     // It's above it: just let go.
@@ -359,8 +404,18 @@ export function* chase(c: Cat, x: number, y: number): Act {
     dot.animate({ scale: [1, 0] }, { duration: 120, fill: 'forwards' });
     t.vy = 0;
   };
-  if (y < p.y - 20) yield* fling(c, x, Math.max(y, p.y - 330 * c.size), gone);
-  else {
+  if (y < p.y - 20) {
+    let got = false;
+    yield* fling(c, x, Math.max(y, p.y - 330 * c.size), () => { got = true; gone(); });
+    if (!got && c.mode === 'ground') {
+      // Too high. It could also just come down.
+      c.look = { x, y };
+      c.hold('sit', { ny: -16, mouth: 0.5 });
+      yield 1.3;
+      gone();
+      yield 0.2;
+    }
+  } else {
     yield* c.paw(clamp(Math.abs(x - p.x) / c.size, 10, 26), clamp((y - p.y) / c.size, -20, 2), 1, gone);
     yield* jump(c, 0, 12);
   }
@@ -537,6 +592,10 @@ export function* booped(c: Cat, n: number): Act {
   if (c.mode !== 'ground') return;
   c.look = null;
   c.bump(0.35);
+  if (c.blind) {
+    yield* hears(c, c.user.x);
+    return;
+  }
   if (n >= 9) {
     c.hold('flop', { lid: 0.5 });
     c.puff('star', 3);
@@ -595,10 +654,11 @@ export function* booped(c: Cat, n: number): Act {
 
 /** Something happened in the app. */
 export function feels(c: Cat, what: string, value = 0): Act | null {
+  if (c.blind) return what === 'toast' ? null : warm(c, what === 'log' ? 4 : 2);
   if (what === 'log') return logged(c, value);
   if (what === 'play') return dance(c, () => c.playing);
   if (what === 'like') return liked(c);
-  if (what === 'toast') return chance(0.4) ? onToast(c) : null;
+  if (what === 'toast') return (c.day < 0 || c.day >= WALKS) && chance(0.4) ? onToast(c) : null;
   if (what === 'new') return pricks(c);
   return null;
 }
@@ -986,6 +1046,190 @@ trick('slowpoke', 3, function* (c) {
 }, { name: 'wander', w: 16, popup: true });
 
 // ---------------------------------------------------------------------------
+// While it's little
+// ---------------------------------------------------------------------------
+
+/** Its legs went somewhere else. */
+export function* spill(c: Cat): Act {
+  if (c.mode !== 'ground') return;
+  c.look = null;
+  c.hold('flop', { shock: 1 });
+  c.bump(0.2);
+  c.puff('dust', 4);
+  yield 0.7;
+  c.hold('flop', { lid: 0.3 });
+  yield 0.7;
+  c.hold('crouch');
+  yield 0.35;
+}
+/** Its eyes are still shut, but there's nothing wrong with its ears, or its voice. */
+export function* hears(c: Cat, x: number): Act {
+  if (c.mode !== 'ground') return;
+  c.look = null;
+  yield* c.turnTo(c.x + x - c.screen().x);
+  c.hold('loaf', { ny: -13, tilt: -8 });
+  yield 0.4;
+  yield* squeal(c, Math.round(rnd(1, 3)));
+}
+function* squeal(c: Cat, n: number): Act {
+  for (let i = 0; i < n; i++) {
+    c.hold('loaf', { ny: -14, tilt: i % 2 ? 7 : -9, mouth: 1 });
+    c.bump(-0.16);
+    yield 0.42;
+    c.mods = { ny: -12.5, tilt: i % 2 ? 4 : -5 };
+    yield rnd(0.2, 0.4);
+  }
+  c.hold('loaf');
+  yield 0.4;
+}
+/** Something nice happened. It doesn't know what, but it's warm. */
+export function* warm(c: Cat, hearts: number): Act {
+  if (c.mode !== 'ground') return;
+  c.hold('loaf', { ny: -14, tilt: -8, mouth: 0.6 });
+  c.puff('heart', hearts);
+  yield 0.6;
+  for (let i = 0; i < 6; i++) {
+    c.mods = { ny: -12.5, tilt: i % 2 ? 8 : -8 };
+    yield 0.24;
+  }
+  c.hold('curl');
+  yield 1.2;
+}
+/** The year starts over, and so does it. */
+export function* reborn(c: Cat, day: number): Act {
+  try {
+    if (c.mode === 'ground') {
+      if (c.ledge?.kind !== 'floor') {
+        // The page is new as well: what it stood on may already be gone.
+        c.moveTo(c.sky);
+        c.ledge = null;
+        const f = floorOf(c);
+        yield* c.leap({ x: clamp(along(f, c.screen().x), ...seen(c, f)), y: f.y, host: f.host, ledge: f }, 20, true);
+      }
+      yield* c.duck();
+    }
+    c.root.style.visibility = 'hidden';
+    yield 1;
+  } finally {
+    c.age(day);
+  }
+  c.extras = { ...c.extras, behind: false };
+  yield* arrive(c);
+}
+/** A short way from here, and not off the edge. */
+const bit = (c: Cat, a: number, b: number) => {
+  const [l, r] = seen(c, c.ledge ?? floorOf(c));
+  const by = rnd(a, b) * c.base;
+  const way = c.x + c.dir * by > r || c.x + c.dir * by < l || chance(0.25) ? -c.dir : c.dir;
+  return clamp(c.x + way * by, l, r);
+};
+trick('crawl', 16, function* (c) {
+  // On its belly, to wherever that is.
+  for (let i = 0; i < Math.round(rnd(1, 3)); i++) {
+    yield* c.walk(bit(c, 16, 44), 'walk', { ny: -7, tilt: 7 });
+    for (const tilt of [-10, 9]) {
+      c.hold('stand', { ny: -12, tilt });
+      yield 0.5;
+    }
+  }
+  c.hold('curl');
+  yield 1.5;
+}, { popup: true, to: SEES });
+trick('squeal', 8, function* (c) {
+  // Isn't anybody coming?
+  yield* squeal(c, Math.round(rnd(2, 5)));
+  c.hold('loaf', { ny: -12, tilt: 10 });
+  yield 1.1;
+}, { popup: true, to: 24 });
+trick('toddle', 16, function* (c) {
+  // Four legs is a lot.
+  const to = bit(c, 60, 150);
+  yield* c.walk((c.x + to) / 2, 'walk', { ny: -10, tilt: 6 });
+  if (chance(0.6)) yield* spill(c);
+  yield* c.walk(to, 'walk', { ny: -11, tilt: -6 });
+  if (chance(0.3)) yield* spill(c);
+  c.hold('sit', { tilt: 14, mouth: chance(0.5) ? 0.6 : 0 });
+  yield 0.4;
+  c.hold('sit', { tilt: 14, smile: 1 });
+  yield 1.2;
+}, { popup: true, from: SEES, to: WALKS });
+trick('nod off', 7, function* (c) {
+  // In the middle of what it was doing.
+  yield* c.walk(bit(c, 20, 60), 'walk');
+  c.hold('sit', { lid: 0.4 });
+  yield 0.8;
+  for (const ny of [-12, -10, -8]) {
+    c.hold('sit', { open: 0, ny, tilt: (ny + 13) * 3 });
+    yield 0.7;
+    c.hold('sit', { lid: 0.3 });
+    yield 0.35;
+  }
+  c.hold('sit', { open: 0, ny: -6, tilt: 18 });
+  yield 0.5;
+  c.hold('flop', { open: 0 });
+  c.bump(0.25);
+  c.calm = true;
+  for (let i = 0; i < Math.round(rnd(3, 6)); i++) {
+    c.puff('z');
+    yield 1.35;
+  }
+  c.calm = false;
+  c.hold('sit', { shock: 1 });
+  c.puff('bang');
+  yield 0.8;
+  c.hold('sit', { tilt: -8 });
+  yield 0.7;
+}, { popup: true, from: SEES, to: 60 });
+with_('too high', 7, (c) => c.room.ledges(c.size).some((L) => L.kind === 'cover' && c.on(L).y < c.screen().y - 70 * c.base), function* (c) {
+  // Up there must be where everything is.
+  const L = c.ledge ?? floorOf(c);
+  const over = c.room.ledges(c.size).filter((q) => q.kind === 'cover' && c.on(q).y < c.screen().y - 70 * c.base).at(-1);
+  if (!over) return;
+  const x = c.screen().x;
+  const at = c.on(over);
+  c.look = { x: clamp(x + c.dir * 30, at.x + over.l, at.x + over.r), y: at.y };
+  c.hold('sit', { ny: -16 });
+  yield 1.2;
+  for (let i = 0; i < Math.round(rnd(1, 3)) && c.mode === 'ground'; i++) {
+    yield* wiggle(c, rnd(0.5, 1));
+    yield* c.leap({ x: clamp(c.x + c.dir * 12 * c.base, L.l + 8, L.r - 8), y: L.y, host: L.host, ledge: L }, rnd(34, 52));
+    yield* spill(c);
+  }
+  c.look = null;
+  c.hold('sit', { lookX: 0, lid: 0.25, slant: -0.6 });
+  yield 0.9;
+  yield* squeal(c, 1);
+}, { from: 10, to: WALKS, idle: 1 });
+trick('practice', 6, function* (c) {
+  // Jumping is mostly getting ready.
+  for (let i = 0; i < Math.round(rnd(2, 4)); i++) {
+    yield* wiggle(c, rnd(0.6, 1.2));
+    yield* jump(c, bit(c, 40, 90) - c.x, 30, false);
+    if (chance(0.35)) yield* spill(c);
+    else {
+      c.hold('sit', { smile: 1, ny: -16 });
+      yield 0.7;
+    }
+  }
+}, { from: 32, to: JUMPS, idle: 1 });
+trick('skid', 7, function* (c) {
+  // Too fast, too far.
+  const L = floorOf(c);
+  const [l, r] = seen(c, L);
+  yield* c.go(L, c.screen().x < window.innerWidth / 2 ? l : r, 'trot');
+  yield* wiggle(c, 0.4);
+  yield* c.walk(c.x < (l + r) / 2 ? r - 60 * c.size : l + 60 * c.size, 'run');
+  c.hold('stretch', { shock: 1 });
+  yield 0.12;
+  yield* spill(c);
+  if (chance(0.5)) yield* innocent(c);
+  else {
+    c.hold('sit', { lid: 0.42, slant: 0.5, tilt: -8 });
+    yield 1.3;
+  }
+}, { from: JUMPS, to: FITS, idle: 1 });
+
+// ---------------------------------------------------------------------------
 // With what's on the page
 // ---------------------------------------------------------------------------
 
@@ -1145,7 +1389,7 @@ with_('juggle', 3, (c) => { const v = c.room.covers(40, 200); return v.length > 
   yield* c.go(L, clamp(somewhere(c, L), 80, window.innerWidth - 80), 'trot');
   const three = [...all_].sort(() => Math.random() - 0.5).slice(0, 3).map((e) => add(c, new Copy(e, c.room.air)));
   c.hold('beg', { lookY: -0.9, lookX: 0.2 });
-  const size = 34 * c.size;
+  const size = 34 * c.base;
   const p = c.screen();
   const from = three.map((t) => ({ x: t.cx, y: t.cy }));
   let time = 0;
@@ -1237,7 +1481,7 @@ with_('tail down', 4, (c) => { const v = c.ledges().filter((L) => L.kind === 'co
   yield 3;
 });
 
-with_('box', 9, (c) => { const v = all('.screen .day-plus, .screen .add-tile, .screen .ask-strip > i').filter((e) => { const r = box(e); return r.width > 40 && r.width < 200 && r.top > c.room.top() + 20 && r.bottom < c.room.foot(); }); return v.length ? pick(v) : null; }, function* (c, e) {
+with_('box', 9, (c) => { const v = all('.screen .day-plus, .screen .add-tile, .screen .ask-strip > i').filter((e) => { const r = box(e); return r.width > 40 && r.width < 200 && r.top > c.room.top() + 20 && r.bottom < c.room.foot() && c.screen().y - r.bottom < c.spring; }); return v.length ? pick(v) : null; }, function* (c, e) {
   // If it fits, it sits.
   const r = box(e);
   const L = c.spot(e, r.top, r.left, r.right);
@@ -1549,7 +1793,7 @@ with_('pounce', 7, (c) => { const u = c.user; const f = c.room.foot(); return (u
 
 trick('yarn', 5, function* (c) {
   const L = pick(c.ledges().filter((q) => q.r - q.l > 170 && q.kind !== 'corner')) ?? floorOf(c);
-  const s = 19 * c.size;
+  const s = 19 * c.base;
   const [l, r] = seen(c, L);
   const t = add(c, new Thing(yarn(), L.host, clamp(rnd(l, r), l, r - s), L.y - 200 * c.size, s, s));
   Object.assign(t, { gravity: 1500, floor: L.y, rolls: true, bounce: 0.62, l, r, vx: rnd(-60, 60) });
@@ -1564,7 +1808,7 @@ trick('yarn', 5, function* (c) {
 
 trick('moth', 5, function* (c) {
   const host = c.room.air;
-  const s = 20 * c.size;
+  const s = 20 * c.base;
   const right = chance(0.5);
   const t = add(c, new Thing(moth(), host, right ? window.innerWidth + 20 : c.room.left() - 30, window.innerHeight * 0.3, s, s * 0.75));
   t.el.animate([{ scale: '1 1' }, { scale: '.35 1' }, { scale: '1 1' }], { duration: 170, iterations: Infinity });
@@ -1666,7 +1910,7 @@ trick('balloon', 3, function* (c) {
     return;
   }
   const h = c.headAt();
-  c.puff('crumb', 8, { x: h.x, y: h.y - 60 * c.size });
+  c.puff('crumb', 8, { x: h.x, y: h.y - 60 * c.base });
   c.hold('fall');
   c.mode = 'float';
   yield 0.45;
@@ -1734,7 +1978,7 @@ with_('fishing', 5, (c) => { const v = c.ledges().filter((L) => L.kind !== 'corn
   // Something bites.
   pull = 1;
   c.hold('stand', { hx: -15, sx: 3, sy: -22, ax: 12, ay: -14, cx: -7, dx: -13, lid: 0.3, slant: 0.4, mouth: 0.3 });
-  const s = 30 * c.size;
+  const s = 30 * c.base;
   const cover = c.room.covers(30, 400);
   const what = Math.random();
   const e = cover.length && what < 0.6 ? pick(cover).cloneNode(true) as HTMLElement : catchOf(what < 0.8);
@@ -1746,8 +1990,9 @@ with_('fishing', 5, (c) => { const v = c.ledges().filter((L) => L.kind !== 'corn
   c.each = (dt) => {
     hold(dt);
     swing += dt;
-    t.x = c.x + c.dir * 45 * c.size - s / 2;
-    t.y = c.y + deep * c.size;
+    const [hx, hy] = c.held(45, deep);
+    t.x = c.x + c.dir * hx * c.size - s / 2;
+    t.y = c.y + hy * c.size;
     t.rot = Math.sin(swing * 5) * 12;
   };
   t.el.animate({ opacity: [0, 1] }, 260);
@@ -1819,7 +2064,9 @@ trick('carton', 4, function* (c) {
   // A box that wasn't there before. It only moves while you don't.
   const L = floorOf(c);
   yield* c.go(L, somewhere(c, L), 'trot');
-  let up = 170;
+  // From as high as there's room to draw it.
+  const high = 330 * c.build.size - 60;
+  let up = Math.min(170, high);
   let open = 1;
   let v = 0;
   c.hold('sit', { lookY: -0.9 });
@@ -1870,7 +2117,7 @@ trick('carton', 4, function* (c) {
   c.each = (dt) => {
     v += 300 * dt;
     up -= v * dt;
-    if (up > 260) {
+    if (up > Math.min(260, high)) {
       c.prop = null;
       c.each = null;
     }
@@ -2000,7 +2247,10 @@ trick('parade', 1.6, function* (c) {
   c.snap('stand');
   c.root.style.removeProperty('visibility');
   const small = Array.from({ length: 5 }, (_, i) => {
-    const b = new Body(c.room.air, s * (0.62 - i * 0.05), Math.min(2, window.devicePixelRatio || 1));
+    // Every one of them a bit younger.
+    const build = buildAt(32 - i * 4);
+    const b = new Body(c.room.air, c.base * build.size, Math.min(2, window.devicePixelRatio || 1));
+    b.build = build;
     b.place({ ...L, l: -9999, r: 99999 }, start - way * (52 + i * 36) * s);
     b.snap('stand');
     c.others.add(b);
@@ -2037,6 +2287,7 @@ trick('giant', 2, function* (c) {
   const wide = window.innerWidth - c.room.left();
   const size = clamp(wide / 58, 5.5, 13);
   const g = new Body(c.room.air, size, Math.min(window.devicePixelRatio || 1, 1700 / (size * 90)), { w: 90, h: 84, x: 45, y: 82 });
+  g.build = c.build;
   c.others.add(g);
   // Down behind the edge, where it can't be seen.
   const tail = { tail: 84, curl: 0, wag: 0 };
@@ -2137,6 +2388,7 @@ with_('double', 2, (c) => c.ledges().length > 2, function* (c) {
   const L = pick(c.ledges().filter((q) => q !== own && Math.abs(c.on(q).y - p.y) < 400 && (Math.abs(c.on(q).y - p.y) > 60 || q.l > own.r || q.r < own.l)));
   if (!L) return;
   const b = new Body(L.host, c.size, Math.min(2, window.devicePixelRatio || 1));
+  b.build = c.build;
   c.others.add(b);
   const x = somewhere(c, L);
   b.place(L, x);
@@ -2181,7 +2433,7 @@ with_('double', 2, (c) => c.ledges().length > 2, function* (c) {
 const sheet = (c: Cat) => {
   if (c.room.popup()) return c.ledges().at(-1)!;
   const e = all('.menu').at(-1);
-  if (!e || box(e).top < 62 * c.size) return null;
+  if (!e || box(e).top < 62 * c.size || c.screen().y - box(e).top > c.spring) return null;
   const r = box(e);
   return c.spot(e, r.top, r.left + 18, r.right - 18, c.room.over);
 };
@@ -2208,4 +2460,23 @@ with_('hang on', 4, sheet, function* (c, L) {
   yield 1.4;
 }, { popup: true, name: 'popup stretch' });
 
+// ---------------------------------------------------------------------------
+// Growing up
+// ---------------------------------------------------------------------------
 
+/** What it learns, and on which day of its life: small things first, then whatever needs long legs, strength, or a plan. */
+const LEARNS: [number, string[]][] = [
+  [0, ['nap', 'yawn']],
+  [SEES, ['blink', 'sneeze', 'hiccups', 'snow', 'perch', 'popup stretch']],
+  [10, ['groom', 'stretch', 'tail', 'carton']],
+  [16, ['yarn', 'moth', 'pounce', 'apart']],
+  [24, ['tabs', 'cable', 'balloon', 'sly', 'over the edge']],
+  [32, ['beg', 'dance', 'shades']],
+  [WALKS, ['wander', 'zoomies', 'keys', 'knead', 'box', 'dig']],
+  [50, ['scratch', 'hang', 'ghost', 'tail down']],
+  [60, ['knock', 'star', 'letter', 'umbrella']],
+  [JUMPS, ['moles', 'peek at a rating', 'open', 'back', 'gift', 'fishing']],
+  [105, ['bell', 'ride', 'board']],
+  [FITS, ['juggle', 'stomp', 'parade', 'giant', 'double', 'big paw']]
+];
+for (const [from, names] of LEARNS) for (const t of TRICKS) if (names.includes(t.name)) t.from = from;

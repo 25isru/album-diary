@@ -1,11 +1,13 @@
 import { Body, chance, clamp, pick, rnd, type Act, type Ledge, type Pace } from './body';
 import type { Pose } from './draw';
+import { BORN, buildAt, FITS, JUMPS, SEES, WALKS } from './ages';
 import { Copy, Room, type Thing } from './room';
-import { TRICKS, aboard, arrive, booped, caught, chase, climb, feels, huh, hurt, judge, oops, petted, swat, tumble, type Trick } from './acts';
+import { TRICKS, aboard, arrive, booped, caught, chase, climb, feels, hears, huh, hurt, judge, oops, petted, reborn, spill, swat, tumble, warm, type Trick } from './acts';
 
 /** How often each trick has been seen, and when, so there's always something new. */
 type Diary = Record<string, { n: number; at: number }>;
 const DIARY = 'rotation-cat-diary';
+const FIRST = new Date(`${BORN}T00:00`).getTime();
 
 /** What it may know and do in the app. */
 export interface AppSide {
@@ -49,9 +51,17 @@ export class Cat extends Body {
   /** Every frame, for as long as the trick lasts. */
   each: ((dt: number) => void) | null = null;
 
-  constructor(room: Room, size: number, readonly app: AppSide) {
+  /** How big it is here once it's grown, and so how big things are. */
+  base: number;
+  /** How many days old it is. Below 0 it hasn't been born yet, and it's as it always was. */
+  day: number;
+
+  constructor(room: Room, size: number, readonly app: AppSide, day: number) {
     super(room.air, size);
     this.room = room;
+    this.base = size;
+    this.day = day;
+    this.build = buildAt(day);
     this.root.classList.add('the-cat');
     this.hit.className = 'cat-hit';
     this.grow(size);
@@ -70,11 +80,41 @@ export class Cat extends Body {
   now() {
     return performance.now() / 1000;
   }
-  override grow(size: number) {
-    super.grow(size);
-    this.room.size = size;
-    this.hit.style.width = `${62 * size}px`;
-    this.hit.style.height = `${58 * size}px`;
+  /** `base`: how big it is here once it's grown. */
+  override grow(base: number) {
+    this.base = base;
+    super.grow(base * this.build.size);
+    this.room.size = this.size;
+    // However small it is, a finger isn't.
+    this.reachable = { w: Math.max(46, 62 * this.size), h: Math.max(46, 58 * this.size) };
+    this.hit.style.width = `${this.reachable.w}px`;
+    this.hit.style.height = `${this.reachable.h}px`;
+  }
+  private reachable = { w: 62, h: 58 };
+  /** This old, from now on. */
+  age(day: number) {
+    this.day = day;
+    this.build = buildAt(day);
+    this.grow(this.base);
+  }
+  /** Another day in the app. */
+  aged(day: number) {
+    if (day === this.day) return;
+    // From one day to the next you don't see it. But once a cat turns into a kitten.
+    if (this.free && this.here() && Math.abs(buildAt(day).size - this.build.size) > 0.1) this.start(reborn(this, day), 'born');
+    else this.age(day);
+  }
+  /** It can't see yet. */
+  get blind() {
+    return this.day >= 0 && this.day < SEES;
+  }
+  /** How far up it can jump. */
+  get spring() {
+    return this.day < 0 || this.day >= JUMPS ? Infinity : this.day < WALKS ? 0 : 230 * this.base;
+  }
+  /** Can it do this at its age? */
+  knows(t: Trick) {
+    return this.day < 0 ? t.to === undefined : this.day >= (t.from ?? 0) && this.day < (t.to ?? Infinity);
   }
   /** The layer over everything that's open now. */
   get sky() {
@@ -170,7 +210,7 @@ export class Cat extends Body {
 
   /** One trick, now. Without a name: one you've seen least. */
   trick(name?: string): string {
-    const all = name ? TRICKS.filter((t) => t.name === name) : TRICKS.filter((t) => t.w > 0 && (t.popup || !this.room.busy())).sort((a, b) => (this.diary[a.name]?.n ?? 0) - (this.diary[b.name]?.n ?? 0) || Math.random() - 0.5);
+    const all = name ? TRICKS.filter((t) => t.name === name) : TRICKS.filter((t) => t.w > 0 && this.knows(t) && (t.popup || !this.room.busy())).sort((a, b) => (this.diary[a.name]?.n ?? 0) - (this.diary[b.name]?.n ?? 0) || Math.random() - 0.5);
     for (const t of all) {
       const what = t.can ? t.can(this) : true;
       if (!what) continue;
@@ -182,6 +222,7 @@ export class Cat extends Body {
   private *now_(t: Trick, what: unknown): Act {
     this.tidy();
     if (!this.here() || this.mode === 'air') yield* arrive(this);
+    else if (this.mode === 'float') yield* tumble(this);
     yield* this.show(t, what);
     yield* this.live();
   }
@@ -193,10 +234,14 @@ export class Cat extends Body {
     const popup = this.room.busy();
     const night = new Date().getHours();
     const score = (t: Trick) => {
-      if (this.recent.includes(t.name) || (t.idle ?? 0) > idle || (popup && !t.popup)) return 0;
-      const d = this.diary[t.name];
+      if (!this.knows(t) || this.recent.includes(t.name) || (t.idle ?? 0) > idle || (popup && !t.popup)) return 0;
+      // What it did before it was born, it has yet to learn.
+      const last = this.diary[t.name];
+      const d = last && last.at < FIRST && Date.now() > FIRST ? undefined : last;
       const rested = d ? clamp((Date.now() - d.at) / 1000 / (t.rare ? 900 : 240), 0.05, 1) : 1;
-      return t.w * (d ? 1 : 3.2) * rested * (t.name === 'nap' && (night >= 23 || night < 7) ? 4 : 1);
+      // Kittens sleep most of the day.
+      const sleepy = t.name !== 'nap' ? 1 : (night >= 23 || night < 7 ? 4 : 1) * (this.day < 0 || this.day >= WALKS ? 1 : this.blind ? 5 : 2.5);
+      return t.w * (d ? 1 : 3.2) * rested * sleepy;
     };
     const list = TRICKS.map((t) => ({ t, s: score(t) })).filter((x) => x.s > 0);
     while (list.length) {
@@ -217,6 +262,11 @@ export class Cat extends Body {
     const side = 36 * this.size;
     const inside = clamp(p.x, side, window.innerWidth - side);
     if (Math.abs(inside - p.x) > 4 && this.ledge && this.mode === 'ground') yield* this.walk(this.x + inside - p.x);
+    if (this.blind) {
+      if (this.stance !== 'loaf' && this.stance !== 'curl') this.hold(pick(['loaf', 'curl'] as const));
+      yield rnd(1.2, 3.2);
+      return;
+    }
     // Some minutes it can't sit still, others it can't be bothered.
     const secs = rnd(1.1, 4.2) * (1.35 + Math.sin(this.now() / 47) * 0.95);
     if (this.stance === 'stand' || this.stance === 'crouch') this.hold(pick(['stand', 'sit', 'sit', 'loaf'] as const));
@@ -255,8 +305,14 @@ export class Cat extends Body {
     const p = this.screen();
     return this.root.style.visibility !== 'hidden' && this.pose.sink < 40 && p.x > -20 && p.x < window.innerWidth + 20 && p.y > 4 && p.y - 30 * this.size < window.innerHeight;
   }
+  /** Every edge it could get to. */
   ledges() {
-    return this.room.ledges(this.size);
+    const all = this.room.ledges(this.size);
+    const up = this.spring;
+    if (up === Infinity) return all;
+    const floor = all[all.length - 1];
+    const y = (up && this.here() ? this.screen() : this.on(floor)).y;
+    return all.filter((L) => L === floor || (up > 0 && L.kind !== 'corner' && this.on(L).y > y - up));
   }
   /** Where a point of a ledge is on the screen. */
   on(L: Ledge, x = 0) {
@@ -273,6 +329,11 @@ export class Cat extends Body {
     return { el: e, els: [], host, kind: 'spot', l: l - o.left, r: r - o.left, y: y - o.top };
   }
 
+  /** It doesn't run before it can walk. */
+  override *walk(x: number, pace: Pace = 'walk', keep: Partial<Pose> = {}, backwards = false): Act {
+    const slow = this.day < 0 || this.day >= 24 ? pace : this.blind || pace === 'walk' ? 'walk' : 'trot';
+    yield* super.walk(x, slow, keep, backwards);
+  }
   /** Walks and jumps to a place, or ducks behind an edge and comes up there if it's too far. */
   *go(L: Ledge, x: number, pace: Pace = 'walk', keep: Partial<Pose> = {}): Act {
     x = clamp(x, L.l + Math.min(8, (L.r - L.l) / 2), L.r - Math.min(8, (L.r - L.l) / 2));
@@ -293,6 +354,8 @@ export class Cat extends Body {
       if (far < 620 * s && this.mode === 'ground') {
         if (far > 8) yield* this.turnTo(this.x + to.x - here.x);
         yield* this.leap({ x, y: L.y, host: L.host, ledge: L }, rnd(16, 34) + far * 0.1);
+        // Its legs are new, or a size too big.
+        if (this.doing === 'wander' && this.day >= 0 && this.day < FITS && chance(0.35)) yield* spill(this);
         return;
       }
     }
@@ -387,7 +450,8 @@ export class Cat extends Body {
     // Not in the page: that may be going somewhere.
     if (!this.host.isConnected) this.moveTo(this.sky, this.was);
     else if (this.inPage) this.moveTo(this.sky);
-    this.spots = this.ledges().map((L) => ({ L }));
+    // Where it can't get up to, it can still be put.
+    this.spots = this.room.ledges(this.size).map((L) => ({ L }));
     super.drop(vx, vy);
   }
   /** What it comes down on. The page may well be moving meanwhile, so everything is where it is now, not where it was. */
@@ -460,7 +524,7 @@ export class Cat extends Body {
       this.hit.style.display = off ? 'none' : '';
     }
     const s = this.size;
-    this.hit.style.transform = `translate3d(${(this.was.left + this.x - 31 * s + this.dir * 3 * s).toFixed(1)}px, ${(this.was.top + this.y - 57 * s).toFixed(1)}px, 0)`;
+    this.hit.style.transform = `translate3d(${(this.was.left + this.x - this.reachable.w / 2 + this.dir * 3 * s).toFixed(1)}px, ${(this.was.top + this.y + s - this.reachable.h).toFixed(1)}px, 0)`;
     return super.paint();
   }
 
@@ -680,6 +744,10 @@ export class Cat extends Body {
   /** You tapped the page. `blank`: where there's nothing to press. */
   touched(x: number, y: number, blank = false) {
     if (!this.easy || this.moving()) return;
+    if (this.blind) {
+      if (this.doing !== 'nap' || Math.hypot(this.screen().x - x, this.screen().y - y) < 150) this.start(hears(this, x), 'hears');
+      return;
+    }
     const p = this.screen();
     const d = Math.hypot(p.x - x, p.y - 26 - y);
     if (this.doing === 'nap') {
@@ -726,7 +794,7 @@ export class Cat extends Body {
   /** You put your finger on some stars, or took them away (0): then it never said anything. */
   rated(stars: number) {
     if (stars) {
-      if (this.easy) this.start(judge(this, stars), 'judge');
+      if (this.easy) this.start(!this.blind ? judge(this, stars) : stars >= 3 ? warm(this, 2) : hears(this, this.user.x), 'judge');
     } else if (this.doing === 'judge') this.start(huh(this), 'huh');
   }
   /** Another page opened, just now: the old one isn't there any more, and the new one hasn't been seen yet. */
@@ -750,12 +818,12 @@ export class Cat extends Body {
   }
   /** The window is another size. */
   sized(size: number) {
-    if (size !== this.size) this.grow(size);
+    if (size !== this.base) this.grow(size);
     if (this.free && !this.here()) this.start(arrive(this), 'arrive');
   }
   /** Something happened in the app. */
   heard(what: string, value?: number) {
-    if (!this.free || this.mode === 'air' || !this.here()) return;
+    if (this.mode !== 'ground' || !this.here()) return;
     const act = feels(this, what, value);
     if (act) this.start(act, what);
   }
