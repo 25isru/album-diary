@@ -12,13 +12,13 @@ import { GARMENTS } from './wear';
 const DPR = () => Math.min(3, window.devicePixelRatio || 1);
 const eyes = (t = performance.now()) => ({ open: Math.sin(t / 700) > -0.93 ? 1 : 0, x: Math.sin(t / 1300) * 0.9 });
 
-/** How she holds each of her toys, and where that is on a square of 100 by 100. */
-const TOYS: Record<string, { prop: () => Prop; stance: StanceName; mods: Partial<Pose>; at: [x: number, y: number, z: number]; behind?: boolean; mug?: boolean; hides?: boolean }> = {
+/** How she holds each of her toys, where that is on a square of 100 by 100, and how far out in front of her it reaches. */
+const TOYS: Record<string, { prop: () => Prop; stance: StanceName; mods: Partial<Pose>; at: [x: number, y: number, z: number]; reach?: number; behind?: boolean; mug?: boolean; hides?: boolean }> = {
   carton: { prop: () => carton(() => 0, eyes) as Prop, stance: 'loaf', mods: { sink: 400 }, at: [52, 92, 0.98], hides: true },
   balloon: { prop: () => balloon as Prop, stance: 'beg', mods: { ax: 12, ay: -39, lookY: -0.6, smile: 1 }, at: [46, 105, 0.74] },
-  umbrella: { prop: () => umbrella as Prop, stance: 'beg', mods: { ax: 12, ay: -34, smile: 1 }, at: [46, 104, 0.86] },
-  fishing: { prop: () => fishing(() => 40, () => 0.1) as Prop, stance: 'sit', mods: { ax: 12, ay: -13, lookX: 1, lookY: 0.6 }, at: [40, 92, 1] },
-  guitar: { prop: () => guitar as Prop, stance: 'beg', mods: { ax: 3, ay: -12, bx: 27, by: -27, smile: 1, tilt: -9 }, at: [40, 94, 1.06] },
+  umbrella: { prop: () => umbrella as Prop, stance: 'beg', mods: { ax: 12, ay: -34, smile: 1 }, at: [46, 104, 0.86], reach: 42 },
+  fishing: { prop: () => fishing(() => 40, () => 0.1) as Prop, stance: 'sit', mods: { ax: 12, ay: -13, lookX: 1, lookY: 0.6 }, at: [40, 92, 1], reach: 50 },
+  guitar: { prop: () => guitar as Prop, stance: 'beg', mods: { ax: 3, ay: -12, bx: 27, by: -27, smile: 1, tilt: -9 }, at: [40, 94, 1.06], reach: 54 },
   board: { prop: () => board as Prop, stance: 'crouch', mods: { sink: -8.5, smile: 1 }, at: [50, 90, 1], behind: true },
   rocket: { prop: () => rocket(() => 0) as Prop, stance: 'sit', mods: { lookX: 0 }, at: [66, 95, 0.66], behind: true, mug: true }
 };
@@ -145,7 +145,9 @@ export class Den {
   }
   private get mid() {
     const w = this.host.clientWidth;
-    return w * (w > 420 ? 0.62 : 0.66);
+    // A guitar takes more room than she does.
+    const reach = (TOYS[this.look.toy]?.reach ?? 0) * this.base * buildAt(this.look.day).size;
+    return Math.min(w * (w > 420 ? 0.62 : 0.66), w - reach - 8);
   }
   private make() {
     // As much as fits in the room above her.
@@ -168,6 +170,7 @@ export class Den {
     if (was.day !== next.day) {
       b.build = buildAt(next.day);
       b.grow(this.base * b.build.size);
+      if (TOYS[next.toy]?.reach) b.x = this.mid;
     }
     const j = next.joke;
     b.extras = { on: j && GARMENTS[j] ? [...next.on, j] : next.on, ink: j === 'brat' ? '#8ace00' : undefined, mug: !!TOYS[next.toy]?.mug };
