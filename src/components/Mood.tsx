@@ -113,7 +113,7 @@ const MIDDLE = { x: 0.5, y: 0.5, share: 1 };
 /** Where it is on the field, and how big. */
 const spot = (d: Mood, w: number, h: number) => {
   const z = 1.45 + 1.5 * Math.sqrt(d.share);
-  return { x: clamp(d.x * w, 31 * z, w - 31 * z), y: clamp(d.y * h, 39 * z, h - 17 * z), z };
+  return { x: clamp(d.x * w, 31 * z, w - 31 * z), y: clamp(d.y * h, 38 * z, h - 19 * z), z };
 };
 
 /** Put her where it felt like. Up to three times, each as big as it's much of the album. Everything counts as soon as you let go. */

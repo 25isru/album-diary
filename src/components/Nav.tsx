@@ -1,4 +1,5 @@
 import { openInbox, openSheet, unreadCount, useData, userName } from '../data/store';
+import { forYou } from '../data/signs';
 import { useCat } from '../data/cat';
 import { useRoute } from '../router';
 import { Icon } from './Icon';
@@ -11,6 +12,7 @@ export function SideNav({ compact }: { compact: boolean }) {
   const tab = useTab();
   const n = ready ? unreadCount(state, state.me) : 0;
   const cat = useCat();
+  const sign = ready && forYou(state).length > 0;
   const openLog = () => openSheet({ kind: 'log' });
   const tabs = TABS.map((t) => {
     const on = tab.is(t.path);
@@ -40,7 +42,7 @@ export function SideNav({ compact }: { compact: boolean }) {
       {tabs}
       <button type="button" className="btn side-log" title="Log an album (L)" onClick={openLog}><Icon name="plus" size={20} stroke={2.6} />Log an album</button>
       <span className="grow" />
-      {cat && <a href="#/fiona" className="side-item" aria-current={path === '/fiona' ? 'page' : undefined}><Icon name="cat" size={23} />Fiona</a>}
+      {cat && <a href="#/fiona" className="side-item" aria-current={path.startsWith('/fiona') ? 'page' : undefined}><Icon name="cat" size={23} />Fiona{sign && <i className="new" aria-hidden="true" />}</a>}
       <button type="button" className="side-item" aria-label={n ? `Notifications, ${n} new` : 'Notifications'} onClick={openInbox}>
         <Icon name="bell" size={23} />Notifications{n > 0 && <i className="new" aria-hidden="true" />}
       </button>

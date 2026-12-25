@@ -72,7 +72,7 @@ function* into(c: Cat, x: number): Act {
   yield 0.3;
 }
 /** And out of it again. */
-function* out(c: Cat): Act {
+export function* out(c: Cat): Act {
   if (c.ledge?.kind !== 'bowl') return;
   const L = c.ledges().at(-1)!;
   const [l, r] = [L.l + 40 * c.size, L.r - 40 * c.size];

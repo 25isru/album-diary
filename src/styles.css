@@ -1189,6 +1189,31 @@ html[data-cut][data-nav='back']::view-transition-old(cover-active) { z-index: 1;
 .her-secrets { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); padding: 0 16px; gap: 4px; }
 .her-secrets > button { position: relative; aspect-ratio: 1; }
 
+.her-signs { display: block; }
+.her-signs canvas { display: block; width: calc(100% - 32px); height: 112px; margin: -4px 16px 0; }
+
+/* ---- signs: Fiona holds the one you write on, and the old ones are on the wall behind her ---- */
+
+.phone .page.signs, .page.signs { padding-bottom: 0; }
+.signs-wall { display: flex; justify-content: space-between; gap: 8px; padding: 10px 12px 500px; }
+.signs-wall > div { flex: none; display: flex; flex-direction: column; gap: 14px; }
+.hung { display: block; border-radius: 4px; }
+.hung canvas { display: block; }
+.hung.fresh { animation: hang 0.32s cubic-bezier(.2, .9, .3, 1.2) backwards; }
+@keyframes hang { from { opacity: 0; transform: scale(1.35) rotate(3deg); } }
+.desk { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; pointer-events: none; }
+.page-in > .desk { position: fixed; left: var(--nav-w); bottom: var(--strip); }
+.desk-room { position: relative; height: 640px; overflow: hidden; }
+.desk-room input { position: absolute; z-index: 40; padding: 0; border: 0; border-radius: 0; background: none; color: transparent; caret-color: transparent; font-size: 17px; text-align: center; outline: 0; cursor: text; pointer-events: auto; }
+.desk-room input::selection { background: none; }
+.desk > .mainbar { position: relative; pointer-events: auto; }
+.desk > p.mainbar { background: var(--c); color: var(--ink); }
+.frame.typing .desk > .mainbar { height: 60px; padding-bottom: 0; }
+.frame:is(.typing, .gliding) .desk::after { content: ''; position: absolute; left: 0; right: 0; top: calc(100% - 1px); height: 70vh; background: var(--ink); pointer-events: none; }
+.signs-wide { display: grid; grid-template-columns: 440px minmax(0, 1fr); }
+.signs-side { position: sticky; top: var(--bar-h); align-self: start; height: calc(100vh - var(--bar-h) - var(--strip)); min-height: 440px; overflow: hidden; }
+.signs-wide .signs-wall { padding: 10px 24px 40px 12px; }
+
 /* The menu stays where it is while the page beside it moves. */
 ::view-transition-group(side) { z-index: 5; }
 ::view-transition-old(side) { display: none; }

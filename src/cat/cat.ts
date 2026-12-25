@@ -5,6 +5,7 @@ import { GROWN, type Build, type Pose } from './draw';
 import { BORN, buildAt, FITS, JUMPS, SEES, WALKS } from './ages';
 import { Copy, glass, Room, type Thing } from './room';
 import { comes, meal, snubs, wakes } from './meals';
+import { brings, walks, type Mail } from './sign';
 import { jokeOf, unwraps } from './toys';
 import { GARMENTS, worn } from './wear';
 import { TRICKS, aboard, arrive, booped, caught, chase, climb, feeling, feels, hears, huh, hurt, judge, oops, petted, reborn, spill, swat, tumble, warm, type Trick } from './acts';
@@ -30,6 +31,10 @@ export interface AppSide {
   open: (albumId: string) => void;
   /** You've seen her get this. */
   showed: (id: string) => void;
+  /** You've had this sign. */
+  gave: (id: string) => void;
+  /** You tapped her while she held it up: where you write one back. */
+  answer: () => void;
 }
 
 /** What she's been given. */
@@ -184,6 +189,19 @@ export class Cat extends Body {
       if (on) this.app.showed(id);
     }
   }
+  /** A sign she has for you (see sign.ts). */
+  mail: Mail | null = null;
+  /** May she bring it now? */
+  private get posts() {
+    return !!this.mail && !this.supper?.gone && !this.indoors && !this.blind && !this.moving(0.9) && !this.room.busy() && this.idle() > 0.5 && !document.querySelector('.toast');
+  }
+  private *delivers(): Act {
+    const m = this.mail!;
+    yield* brings(this, m, () => {
+      if (this.mail?.id === m.id) this.mail = null;
+      this.app.gave(m.id);
+    });
+  }
   /** She's on her own page, where she has a room to herself. */
   indoors = false;
   inside(yes: boolean) {
@@ -324,7 +342,7 @@ export class Cat extends Body {
       this.feel();
     }
     // It can smell that in its sleep.
-    if (this.calm && this.called && this.easy) this.start(wakes(this), 'wakes');
+    if (this.calm && (this.called || this.posts) && this.easy) this.start(wakes(this), 'wakes');
     if (bowl.taken && this.ledge?.kind !== 'bowl' && this.doing !== 'dinner') bowl.taken = false;
     bowl.tick(dt, this.base);
   }
@@ -422,8 +440,20 @@ export class Cat extends Body {
   *live(): Act {
     while (!this.absent) {
       this.doing = 'rest';
-      if (!this.here()) yield* arrive(this);
-      yield* this.rest();
+      // With a sign for you she comes in from the side, whatever she'd have done.
+      const straight = this.posts && walks(this);
+      if (!this.here() && !straight) yield* arrive(this);
+      if (!straight) yield* this.rest();
+      if (this.posts) {
+        this.doing = 'sign';
+        try {
+          yield* this.delivers();
+        } finally {
+          this.tidy();
+        }
+        yield 0.3;
+        continue;
+      }
       const dinner = this.moving(0.9) ? null : meal(this);
       if (dinner) {
         this.doing = 'dinner';
@@ -545,7 +575,7 @@ export class Cat extends Body {
     if (this.stance === 'stand' || this.stance === 'crouch') this.hold(pick(['stand', 'sit', 'sit', 'loaf'] as const));
     for (let t = 0; t < secs;) {
       // Dinner, or something to show, or it has had enough.
-      if (this.called || this.proud) return;
+      if (this.called || this.proud || this.posts) return;
       const u = this.user;
       // Not where you were, but where you are.
       if (this.now() - u.moved < 2 && u.mouse) this.look = u;
@@ -969,7 +999,8 @@ export class Cat extends Body {
   private through(x: number, y: number) {
     const on = document.elementsFromPoint(x, y).find((e) => e !== this.hit && !this.root.contains(e));
     const b = on?.closest<HTMLElement>('button, a, input, textarea, label, [role="button"]');
-    if (!b?.closest('.sheet, .menu, .toast, .strip, .mainbar, .tabbar, .nav, .side, .rail')) return false;
+    // In the page only the ones so small that it hides them.
+    if (!b?.closest('.sheet, .menu, .toast, .strip, .mainbar, .tabbar, .nav, .side, .rail, .text-btn, .ib')) return false;
     if (this.mode === 'ground') this.start(aboard(this, (x < window.innerWidth / 2 ? 1 : -1) * rnd(190, 300), -rnd(360, 430)), 'hop');
     if (b.matches('input, textarea')) b.focus();
     else b.click();
@@ -992,7 +1023,7 @@ export class Cat extends Body {
 
   poke() {
     this.user.tapped = this.now();
-    if (this.doing === 'balloon' || this.doing === 'giant') {
+    if (this.doing === 'balloon' || this.doing === 'giant' || (this.doing === 'sign' && this.prop)) {
       this.poked = true;
       return;
     }

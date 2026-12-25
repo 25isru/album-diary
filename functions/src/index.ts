@@ -1,5 +1,5 @@
 // Rotation's push notifications.
-// When your friend logs, picks an album for you, likes your log or comments (on your log, or on theirs), you get a push
+// When your friend logs, picks an album for you, likes your log, comments (on your log, or on theirs) or gives Fiona a sign, you get a push
 // (each can be turned off in Settings), and the morning and evening reminders go out at your times.
 // Tapping one opens what's under the bell. It also looks up saved albums' genres and links.
 import { initializeApp } from 'firebase-admin/app';
@@ -76,6 +76,16 @@ export const onPick = onDocumentCreated({ ...opts, document: 'recs/{id}' }, asyn
   await Promise.all(everyone
     .filter((p) => p.id !== rec.from && (!rec.to || rec.to === p.id) && p.settings.notifyPicks)
     .map((p) => pushTo(p.id, { title, body: rec.note ? String(rec.note) : '', url: BELL, tag: `pick-${event.params.id}` })));
+});
+
+/** Your friend gave Fiona a sign. What's on it is hers to show: she brings it once the app is open. */
+export const onSign = onDocumentCreated({ ...opts, document: 'signs/{id}' }, async (event) => {
+  const sign = event.data?.data();
+  if (!sign || !(await once(`sign-${event.params.id}`))) return;
+  const everyone = await people();
+  await Promise.all(everyone
+    .filter((p) => p.id !== sign.userId && p.settings.notifySocial && p.settings.cat)
+    .map((p) => pushTo(p.id, { title: 'Fiona has something for you', url: '#/today', tag: 'sign' })));
 });
 
 /** Morning and evening reminders, checked every minute against everyone's times. */

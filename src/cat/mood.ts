@@ -1,7 +1,7 @@
 import { axis, bySize, LAST, wordAt } from '../data/mood';
 import type { Mood } from '../data/types';
 import { ageOn, buildAt } from './ages';
-import { drawCat, STAND, STANCES, type Build, type Pose } from './draw';
+import { built, drawCat, STAND, STANCES, type Build, type Pose } from './draw';
 
 // Her face for every mood there is (the words are in src/data/mood.ts). It goes from one to the next without a jump.
 
@@ -93,8 +93,9 @@ export function mug(c: CanvasRenderingContext2D, x: number, y: number, z: number
   c.translate(x, y);
   c.scale(z, z);
   const b = { ...build, head: 1, size: 1 };
-  // Up from where her shoulders would be.
-  c.translate(-(STANCES.sit.sx * b.len), 36);
+  // Up from where her shoulders would be: a small one holds it lower.
+  const on = built(NEUTRAL, b);
+  c.translate(-on.sx, -on.sy - on.ny);
   drawCat(c, p, { t, size: z, build: b, mug: true, ink: line });
   c.restore();
 }

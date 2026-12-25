@@ -5,12 +5,14 @@ import { addDays, daysBetween, fmtTiny, monthDays, MONTHS, weekdayShort, YEAR, Y
 import { dinner } from '../data/dinner';
 import { dressIn, useHoard } from '../data/hoard';
 import { useSize } from '../data/media';
-import { friendOf, useData, userName } from '../data/store';
+import { onWall, signsLeft, untilSign } from '../data/signs';
+import { friendJoined, friendOf, useData, userName } from '../data/store';
 import { tone, toneVars } from '../data/tone';
 import { put, SECRETS, thingBy, type Ahead, type Got } from '../data/unlocks';
 import { back } from '../router';
 import { openAlbum } from '../components/Log';
 import { Cover } from '../components/Cover';
+import { useDesk } from './Signs';
 import { BackBar, Page } from '../components/Page';
 
 // Fiona's page: her room, her dinners, and everything she's been given for what the two of you listen to.
@@ -88,6 +90,7 @@ export function Fiona() {
           {born && <Dinners d={d} run={h.run} today={today} />}
         </div>
         <div className="her-things">
+          {born && friendJoined() && <SignsRow left={signsLeft(state, h)} more={untilSign(h)} />}
           {next.length > 0 && (
             <section>
               <h2>Next</h2>
@@ -159,6 +162,23 @@ function Room({ d, day, on, toy, joke, gone, color, children }: { d: Drawings | 
       <canvas ref={marks} className="her-marks" aria-hidden="true" />
       <div className="her-label">{children}</div>
     </div>
+  );
+}
+
+/** The next one to write, and the latest on the wall. */
+function SignsRow({ left, more }: { left: number; more: number }) {
+  const { state } = useData();
+  const d = useDesk();
+  const wall = onWall(state).filter((x) => x.seen || x.userId === state.me).slice(0, 8).map((x) => ({ text: x.text, mine: x.userId === state.me }));
+  const first = left ? { text: `Write to ${userName(friendOf(state.me))}`, mine: true } : { text: `${more} more ${more === 1 ? 'dinner' : 'dinners'}`, mine: false, hint: true };
+  const row = [first, ...wall];
+  return (
+    <section>
+      <a href="#/fiona/signs" className="her-signs" aria-label={`Signs, ${left} left`}>
+        <h2>Signs{left > 0 && <i>{`${left} left`}</i>}</h2>
+        <Drawn deps={[d, JSON.stringify(row)]} draw={(v) => d?.row(v, row)} />
+      </a>
+    </section>
   );
 }
 

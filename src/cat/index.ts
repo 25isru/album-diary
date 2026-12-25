@@ -3,9 +3,11 @@ import { ageOn } from './ages';
 import type { Supper } from './bowl';
 import { Cat, EVERYTHING, type AppSide, type Dress } from './cat';
 import { Room } from './room';
+import type { Mail } from './sign';
 
 export type { Supper } from './bowl';
 export type { AppSide, Dress } from './cat';
+export type { Mail } from './sign';
 
 /** What the app tells it. */
 export interface Living {
@@ -21,6 +23,8 @@ export interface Living {
   dined: (supper: Supper | null | undefined) => void;
   /** Her clothes, her toys, and what's new. `null`: before the year she has what she always had. */
   dressed: (dress: Dress | null) => void;
+  /** A sign she has for you, from the other phone. */
+  carries: (mail: Mail | null) => void;
   /** She's on a page of her own. */
   inside: (yes: boolean) => void;
   /** The date in the app. */
@@ -143,6 +147,7 @@ export function letIn(app: AppSide, today: string, home: boolean, supper: Supper
     paged: (home) => cat.paged(home),
     dined: (supper) => cat.dined(supper),
     dressed: (dress) => cat.dressed(dress ?? BEFORE),
+    carries: (mail) => { cat.mail = mail; },
     inside: (yes) => cat.inside(yes),
     dated: (key) => {
       cat.aged(ageOn(key));

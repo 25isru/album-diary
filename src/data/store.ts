@@ -6,7 +6,7 @@ import { addDays, toKey, toStamp, YEAR_START } from './dates';
 import { clock, demo, demoDay, setDemo, setDemoDay } from './demo';
 import { inbox, newer } from './inbox';
 import { writeSaved, type Saved } from './saved';
-import type { Album, Comment, LaterItem, LaterSource, Log, Mood, Notification, Profile, Rec, Settings, State, UserId } from './types';
+import type { Album, Comment, LaterItem, LaterSource, Log, Mood, Notification, Profile, Rec, Settings, Sign, State, UserId } from './types';
 
 // ---------------------------------------------------------------------------
 // The app's data, kept in sync with Firestore.
@@ -62,7 +62,7 @@ export interface Snapshot {
   ui: UI;
 }
 
-const emptyState = (me: UserId = ''): State => ({ me, users: {}, logs: [], comments: [], recs: [], later: [], revealed: [], lastSeen: {}, settings: {} });
+const emptyState = (me: UserId = ''): State => ({ me, users: {}, logs: [], comments: [], recs: [], later: [], signs: [], revealed: [], lastSeen: {}, settings: {} });
 
 let state: State = emptyState();
 export const getState = (): State => state;
@@ -151,9 +151,9 @@ document.addEventListener('visibilitychange', () => {
 // Firestore
 // ---------------------------------------------------------------------------
 
-type Coll = 'logs' | 'comments' | 'recs' | 'later';
-const COLLS: Coll[] = ['logs', 'comments', 'recs', 'later'];
-type Item = Log | Comment | Rec | LaterItem;
+type Coll = 'logs' | 'comments' | 'recs' | 'later' | 'signs';
+const COLLS: Coll[] = ['logs', 'comments', 'recs', 'later', 'signs'];
+type Item = Log | Comment | Rec | LaterItem | Sign;
 
 export const defaultSettings = (): Settings => ({
   morning: '09:00', morningOn: true, evening: '21:00', eveningOn: true, notifyLogs: true, notifyPicks: true, notifySocial: true, playIn: ''
@@ -169,7 +169,8 @@ const DEFAULTS: Record<Coll, Record<string, unknown>> = {
   logs: { review: '', favTrack: '', relisten: false, mood: [], likes: [] },
   comments: { text: '' },
   recs: { note: '', status: 'pending' },
-  later: { source: 'self', scheduledFor: null }
+  later: { source: 'self', scheduledFor: null },
+  signs: { text: '', seen: false, down: false }
 };
 
 const ALBUM_DEFAULTS: Omit<Album, 'id'> = {
@@ -178,7 +179,7 @@ const ALBUM_DEFAULTS: Omit<Album, 'id'> = {
 
 /** Who may write a document: its author. */
 function owns(c: Coll, x: Item, me: UserId): boolean {
-  return c === 'recs' ? (x as Rec).from === me : (x as Log | Comment | LaterItem).userId === me;
+  return c === 'recs' ? (x as Rec).from === me : (x as Log | Comment | LaterItem | Sign).userId === me;
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -248,7 +249,7 @@ const mineOf = (s: State, me: UserId) => ({
   revealed: s.revealed.filter((k) => k.startsWith(`${me}:`)).map((k) => k.slice(me.length + 1))
 });
 
-/** Write what an action changed: your own documents, plus likes and pick statuses you're allowed to set. */
+/** Write what an action changed: your own documents, plus likes, pick statuses and which signs you've seen. */
 function push(prev: State, next: State) {
   const me = next.me;
   if (!me || demo) return; // nothing done in the demo is ever saved
@@ -273,6 +274,9 @@ function push(prev: State, next: State) {
         n++;
       } else if (old && c === 'recs' && (x as Rec).from !== me && same({ ...old, status: (x as Rec).status }, x)) {
         batch.update(ref, { status: (x as Rec).status });
+        n++;
+      } else if (old && c === 'signs' && same({ ...old, seen: (x as Sign).seen }, x)) {
+        batch.update(ref, { seen: (x as Sign).seen });
         n++;
       }
     }
@@ -327,9 +331,9 @@ async function showDemo(me: UserId, base: State) {
 }
 let demoOn: ((base: State) => State) | null = null;
 
-type Own = Pick<State, 'logs' | 'comments' | 'recs' | 'later'>;
+type Own = Pick<State, Coll>;
 /** What you did in the demo yourself, on whatever day. */
-let own: Own = { logs: [], comments: [], recs: [], later: [] };
+let own: Own = { logs: [], comments: [], recs: [], later: [], signs: [] };
 const madeAt = (x: Item): string => ('addedAt' in x ? x.addedAt : x.createdAt);
 /** Another day in the demo. What you did in it stays where you did it. */
 export function moveDemo(day: string) {
@@ -339,7 +343,7 @@ export function moveDemo(day: string) {
     // Still to come from where you were, and what's there now: anything else you took away yourself.
     ...(own[c] as T[]).filter((x) => madeAt(x) > was), ...list.filter((x) => !x.id.startsWith('demo-'))
   ];
-  own = { logs: yours('logs', state.logs), comments: yours('comments', state.comments), recs: yours('recs', state.recs), later: yours('later', state.later) };
+  own = { logs: yours('logs', state.logs), comments: yours('comments', state.comments), recs: yours('recs', state.recs), later: yours('later', state.later), signs: yours('signs', state.signs) };
   setDemoDay(day);
   shownDay = day;
   const now = nowStamp();
@@ -353,6 +357,7 @@ export function moveDemo(day: string) {
     logs: [...next.logs.filter((l) => !mine.has(`${l.userId} ${l.date}`)), ...logs],
     comments: [...next.comments, ...then(own.comments)],
     recs: [...next.recs, ...then(own.recs)],
+    signs: [...next.signs, ...then(own.signs)],
     later: [...next.later.filter((i) => !heard.has(i.albumId)), ...then(own.later).filter((i) => !next.later.some((x) => x.albumId === i.albumId))]
   };
   emit();
@@ -881,6 +886,21 @@ export function recommend(albumId: string, note: string) {
 export function passRec(albumId: string) {
   const me = state.me;
   commit({ ...state, recs: state.recs.map((r) => (r.from !== me && r.albumId === albumId && r.status === 'pending' ? { ...r, status: 'passed' } : r)) });
+}
+
+/** Fiona takes it from here. */
+export function sendSign(text: string): string {
+  const id = uid('sign');
+  commit({ ...state, signs: [...state.signs, { id, userId: state.me, text, createdAt: nowStamp(), seen: false, down: false }] });
+  return id;
+}
+/** She's shown it to you. */
+export function sawSign(id: string) {
+  if (state.signs.some((x) => x.id === id && !x.seen)) commit({ ...state, signs: state.signs.map((x) => (x.id === id ? { ...x, seen: true } : x)) });
+}
+/** One of yours. If she was still on her way with it, you have it back. */
+export function takeDown(id: string) {
+  commit({ ...state, signs: state.signs.flatMap((x) => (x.id !== id ? [x] : x.seen ? [{ ...x, down: true }] : [])) });
 }
 
 export function markSeen() {

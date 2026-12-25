@@ -187,7 +187,8 @@ export function holdFrame(frame: HTMLElement | null): (() => void) | undefined {
   const make = (px: number, now = false) => {
     if (px === room) return;
     const bar = frame.querySelector<HTMLElement>('.action-bar');
-    const parts = bar ? [bar, page] : [];
+    // What's behind it can also stay where it is.
+    const parts = !bar ? [] : bar.hasAttribute('data-still') ? [bar] : [bar, page];
     const was = parts.map((el) => el.getBoundingClientRect().top);
     parts.forEach((el) => el.getAnimations().forEach((a) => a.id === 'glide' && a.cancel()));
     // The comments reach down behind the bar while it's on its way up, or they'd be cut off where it's going to be.
@@ -206,7 +207,8 @@ export function holdFrame(frame: HTMLElement | null): (() => void) | undefined {
     root.classList.toggle('held', px > 0);
     if (!bar) return;
     // Writing a comment: the newest ones are what you're answering. Closing it leaves everything where it is.
-    scroll.scrollTop = opens ? scroll.scrollHeight : top + barTop - bar.getBoundingClientRect().top;
+    if (bar.hasAttribute('data-still')) scroll.scrollTop = top;
+    else scroll.scrollTop = opens ? scroll.scrollHeight : top + barTop - bar.getBoundingClientRect().top;
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const duration = now ? NUDGE : GLIDE;
     const delay = opens && !now ? LAG : 0;

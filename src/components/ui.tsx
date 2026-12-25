@@ -3,6 +3,7 @@ import { dayAt, dayNumber, demo, demoDay, LAST_DAY, setDemo } from '../data/demo
 import { fmtLong, fmtShort, fmtTiny } from '../data/dates';
 import { deviceName, useBreakpoint } from '../data/media';
 import { dismissToast, holdToast, initialOf, moveDemo, openInbox, openSheet, unreadCount, useData, useStore } from '../data/store';
+import { forYou } from '../data/signs';
 import { TAB_GROUPS, useRoute } from '../router';
 import { Icon, type IconName } from './Icon';
 
@@ -99,7 +100,9 @@ export function BellButton() {
 /** To her own page. */
 export function FionaButton() {
   const { path } = useRoute();
-  return <a href="#/fiona" className="ib" aria-label="Fiona" aria-current={path === '/fiona' ? 'page' : undefined}><Icon name="cat" /></a>;
+  const { state } = useData();
+  const sign = forYou(state).length > 0;
+  return <a href="#/fiona" className="ib" aria-label={sign ? 'Fiona, a new sign' : 'Fiona'} aria-current={path.startsWith('/fiona') ? 'page' : undefined}><Icon name="cat" />{sign && <i className="dot" aria-hidden="true" />}</a>;
 }
 
 export function MeButton() {

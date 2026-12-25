@@ -6,7 +6,8 @@ import { YEAR_START } from '../data/dates';
 import { dinner } from '../data/dinner';
 import { hoardOf, saw, unseen } from '../data/hoard';
 import { usePlaying } from '../data/player';
-import { friendOf, getState, hasNoDay, isFresh, toast, todayKey, unreadCount, useStore } from '../data/store';
+import { forYou } from '../data/signs';
+import { friendOf, getState, hasNoDay, isFresh, sawSign, toast, todayKey, unreadCount, userName, useStore } from '../data/store';
 import type { State } from '../data/types';
 import { thingBy, wearing } from '../data/unlocks';
 import { currentPath, go, useRoute } from '../router';
@@ -15,6 +16,7 @@ import { openAlbum } from './Log';
 /** Where her bowl stands, and where she has a room to herself. */
 const HOME = '/today';
 const ROOM = '/fiona';
+const atHers = (path: string) => path.startsWith(ROOM);
 /** The last day this device was sure of what everyone had logged. */
 let sure = '';
 /** Her dinner, with the covers. `undefined` when this device may be behind: then she'd be hungry, or gone, for nothing. */
@@ -56,8 +58,10 @@ export function Cat() {
         open: openAlbum,
         showed: (id) => {
           saw(id);
-          if (currentPath() !== ROOM) toast(`Fiona got ${thingBy(id)!.a}`, { label: 'Show', run: () => go(ROOM) });
+          if (!atHers(currentPath())) toast(`Fiona got ${thingBy(id)!.a}`, { label: 'Show', run: () => go(ROOM) });
         },
+        gave: sawSign,
+        answer: () => go(`${ROOM}/signs`),
         gift: () => {
           const s = getState();
           const saved = s.later.filter((i) => i.userId === s.me && hasNoDay(i, todayKey()));
@@ -65,7 +69,7 @@ export function Cat() {
           const a = album(saved[Math.floor(Math.random() * saved.length)].albumId);
           return { id: a.id, bg: a.cover.bg, src: a.art ? artUrl(a, 80) : '' };
         }
-      }, todayKey(), currentPath() === HOME, supper(getState(), isFresh(), todayKey()), dress(getState(), todayKey()), currentPath() === ROOM);
+      }, todayKey(), currentPath() === HOME, supper(getState(), isFresh(), todayKey()), dress(getState(), todayKey()), atHers(currentPath()));
       setLiving(living);
     }), 1500);
     return () => {
@@ -126,11 +130,13 @@ function Tells({ cat }: { cat: Living }) {
   const nowOn = useRef(wears);
   nowOn.current = wears;
   useEffect(() => cat.dressed(nowOn.current), [cat, wearsKey]);
+  const sign = forYou(state)[0];
+  useEffect(() => cat.carries(sign ? { id: sign.id, from: userName(sign.userId), text: sign.text } : null), [cat, sign?.id]);
   // Before anything of the new page is on the screen, so the cat never goes with the old one.
   const first = useRef(route);
   useLayoutEffect(() => {
     if (first.current !== route) {
-      cat.inside(route.path === ROOM);
+      cat.inside(atHers(route.path));
       cat.paged(route.path === HOME);
     }
     first.current = route;

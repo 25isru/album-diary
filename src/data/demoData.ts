@@ -5,7 +5,7 @@ import { clock } from './demo';
 import albums from './demoAlbums.json';
 import { tidy } from './mood';
 import { TONE_VERSION } from './tone';
-import type { Album, Comment, LaterItem, Log, Mood, Rec, State, UserId } from './types';
+import type { Album, Comment, LaterItem, Log, Mood, Rec, Sign, State, UserId } from './types';
 
 const REVIEWS = [
   'Knew it was good. Didn’t know it was this good.',
@@ -259,6 +259,16 @@ const AWAY: Record<'me' | 'friend', string[]> = {
   me: ['2027-01-19', '2027-05-16', '2027-08-09', '2027-08-10', '2027-08-11', '2027-08-12'],
   friend: ['2027-02-08', '2027-04-20', '2027-04-21', '2027-05-16', '2027-08-09', '2027-08-10', '2027-08-11', '2027-08-12', '2027-08-13']
 };
+/** What you wrote on signs, and when. Never more than you had: see STREAKS. */
+const SIGNS: [string, 'me' | 'friend', string][] = [
+  ['2027-01-08', 'friend', 'it works!!'], ['2027-01-09', 'me', 'your turn to pick'],
+  ['2027-03-06', 'friend', 'listen to track 4 again'], ['2027-03-08', 'me', 'I did. still no'], ['2027-03-14', 'friend', 'told you'],
+  ['2027-03-21', 'me', 'you still owe me 20 kr'], ['2027-03-27', 'friend', 'record shop on saturday?'], ['2027-04-01', 'me', 'happy birthday!!'],
+  ['2027-06-21', 'friend', 'a whole week'], ['2027-06-28', 'me', 'you pick tomorrow, I pick thursday'], ['2027-06-30', 'friend', 'stop logging live albums'],
+  ['2027-09-08', 'me', 'we’re back'], ['2027-09-12', 'friend', 'my mum likes your album'], ['2027-10-03', 'friend', 'who even told you about that one'],
+  ['2027-10-04', 'me', 'my cousin'], ['2027-10-31', 'friend', 'boo'], ['2027-11-14', 'me', 'track 7. trust me'], ['2027-12-05', 'friend', 'ok you were right'],
+  ['2027-12-24', 'me', 'merry christmas!'], ['2027-12-24', 'friend', 'merry christmas :)']
+];
 /** Once you both had the same idea. */
 const TWINS = '2027-02-14';
 
@@ -402,12 +412,16 @@ export function demoState(base: State, friend: UserId, { told, passed, left }: Y
       later.push({ ...item, scheduledFor: from && settle(from) && log.date > today ? log.date : null });
     }
   }
+  // Today's she still has with her.
+  const signs = SIGNS.filter(([date]) => settle(date)).map(([date, who, text], i): Sign => (
+    { id: `demo-sign-${i}`, userId: who === 'me' ? me : friend, text, createdAt: `${date}T0${date === today ? 0 : 9}:0${i % 10}:00`, seen: who === 'me' || date < today, down: false }
+  ));
   for (const { rec, on } of passed) if (rec.createdAt <= now) recs.push({ ...rec, status: settle(on) ? 'passed' : 'pending' });
   later.push(...left.filter((i) => i.addedAt <= now));
   return {
     ...base,
     users: { ...base.users, [me]: { ...base.users[me], joined: `${YEAR_START}T09:00:00` }, [friend]: { ...base.users[friend], joined: `${YEAR_START}T09:20:00` } },
-    logs, comments, recs, later, revealed,
+    logs, comments, recs, later, signs, revealed,
     lastSeen: { [me]: `${addDays(today, -1)}T12:00:00`, [friend]: now }
   };
 }

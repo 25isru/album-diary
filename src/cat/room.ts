@@ -143,12 +143,23 @@ export class Room {
     if (p) return this.perch(p);
     return this.typing() ?? this.ground();
   }
+  private lows: HTMLElement[] = [];
+  private looked = -1000;
+  /** All there is along the bottom. Where it is she sees every frame, what it is ten times a second. */
+  private along() {
+    const now = performance.now();
+    if (now - this.looked > 100 || this.lows.some((e) => !e.isConnected)) {
+      this.looked = now;
+      this.lows = [...document.querySelectorAll<HTMLElement>('.tabbar, .strip, .toast, .frame > .mainbar, .frame > .composer, .page-in > .mainbar, .page-in > .composer')];
+    }
+    return this.lows.filter((e) => !e.matches('.toast:is(.leaving, [data-drag])'));
+  }
   /** The same, whatever is open over the page. */
   ground(): Ledge {
     const end = this.bottom();
     const wide = document.documentElement.clientWidth;
     // A message as wide as the screen would cover it. A narrow one leaves room beside it.
-    const low = [...document.querySelectorAll<HTMLElement>('.tabbar, .strip, .toast:not(.leaving, [data-drag]), .frame > .mainbar, .frame > .composer, .page-in > .mainbar, .page-in > .composer')].map((e) => ({ e, r: glass(e) }))
+    const low = this.along().map((e) => ({ e, r: glass(e) }))
       .filter((x) => x.r.height && x.r.right > 0 && x.r.left < wide && x.r.bottom > end - 170 && x.r.top < end && (!x.e.matches('.toast') || x.r.width > wide * 0.8))
       .sort((a, b) => a.r.top - b.r.top)[0];
     const side = low?.e.matches('.toast') ? undefined : low?.r;

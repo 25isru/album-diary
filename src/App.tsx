@@ -12,6 +12,7 @@ import { AlbumScreen } from './screens/Album';
 import { Artist } from './screens/Artist';
 import { Feed } from './screens/Feed';
 import { Fiona } from './screens/Fiona';
+import { Signs } from './screens/Signs';
 import { Later } from './screens/Later';
 import { Library } from './screens/Library';
 import { MonthScreen } from './screens/Month';
@@ -48,7 +49,7 @@ function pageFor(path: string): ReactNode {
     case 'month': return <MonthScreen id={id} />;
     case 'settings': return <SettingsScreen />;
     case 'search': return <Search />;
-    case 'fiona': return <Fiona />;
+    case 'fiona': return id === 'signs' ? <Signs /> : <Fiona />;
     default: return null;
   }
 }

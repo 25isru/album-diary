@@ -117,6 +117,9 @@ export function secretOf(a: Album): string | null {
   return SECRETS.find((x) => (!x.by || by === x.by || by === `the ${x.by}` || by.startsWith(`${x.by} and `)) && (!x.title || title === x.title || title.startsWith(`${x.title} `)))?.id ?? null;
 }
 
+/** This many dinners in a row, and you each get a sign. */
+export const PER_SIGN = 7;
+
 export interface Got {
   id: string;
   /** When: what was logged last of what it took. */
@@ -142,6 +145,8 @@ export interface Hoard {
   today: Got | null;
   /** How many days in a row you've both logged, up to today, or yesterday if today isn't over. */
   run: number;
+  /** How many signs that got each of you, all in all (see signs.ts). */
+  signs: number;
 }
 
 type Known = (id: string) => Album;
@@ -167,6 +172,11 @@ export function hoard({ logs, recs, me, friend, today, album }: { logs: Log[]; r
   const now_ = daysBetween(YEAR_START, today);
   let run = 0;
   for (let d = both[now_] ? now_ : now_ - 1; both[d]; d--) run++;
+  let signs = 0;
+  for (let d = 0, n = 0; d <= now_; d++) {
+    n = both[d] ? n + 1 : 0;
+    if (n && n % PER_SIGN === 0) signs++;
+  }
   /** This many days from the first one on, all fed: the last thing that made it so. */
   const fed = (first: number, n: number) => {
     let last: { at: string; albumId: string } | null = null;
@@ -238,7 +248,7 @@ export function hoard({ logs, recs, me, friend, today, album }: { logs: Log[]; r
     if (!secrets.some((s) => s.id === id)) secrets.push({ id, at, albumId: l.albumId });
     if (l.date === today && at < now) last = { id, at, albumId: l.albumId };
   }
-  return { got, ahead, secrets, today: last, run };
+  return { got, ahead, secrets, today: last, run, signs };
 }
 
 /** What she has on: what either of you last dressed her in, and on top of that whatever she got since. */

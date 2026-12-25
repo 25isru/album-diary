@@ -99,6 +99,21 @@ export interface LaterItem {
   scheduledFor: string | null;
 }
 
+/**
+ * What one of you wrote on a piece of cardboard, for Fiona to take to the other. You each get one for every seven dinners in
+ * a row (see signs.ts).
+ */
+export interface Sign {
+  id: string;
+  userId: UserId;
+  text: string;
+  createdAt: string;
+  /** She's held it up to them. */
+  seen: boolean;
+  /** Off the wall again. It still counts. */
+  down: boolean;
+}
+
 export interface Settings {
   /** Morning push: today's planned album, or a nudge to pick one. "HH:MM". */
   morning: string;
@@ -126,6 +141,7 @@ export interface State {
   comments: Comment[];
   recs: Rec[];
   later: LaterItem[];
+  signs: Sign[];
   /** `${viewer}:${logId}` for ratings the viewer has revealed. */
   revealed: string[];
   lastSeen: Record<UserId, string>;
