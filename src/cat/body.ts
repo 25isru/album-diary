@@ -82,6 +82,7 @@ export class Body {
   glide = false;
   private phase = 0;
   private stepping = 0;
+  private wave = 0;
   t = rnd(0, 9);
   pose: Pose = { ...STAND };
   private v = Object.fromEntries(KEYS.map((k) => [k, 0])) as Record<Key, number>;
@@ -545,6 +546,7 @@ export class Body {
       this.pose[k] = p;
       this.v[k] = v;
     }
+    this.wave += dt * this.pose.beat * 2;
     this.pose.squash = clamp(this.pose.squash, -0.35, 0.5);
     this.pose.slip = clamp(this.pose.slip, -0.5, 7);
 
@@ -614,7 +616,7 @@ export class Body {
       c.restore();
     };
     if (this.propBehind) hold();
-    drawCat(c, p, { ...this.extras, t: this.t, size: s, f, hf: Math.cos(this.headYaw), away: aside < 0, edge: this.extras.behind ? this.edge() : undefined });
+    drawCat(c, p, { ...this.extras, t: this.t, wave: this.wave, size: s, f, hf: Math.cos(this.headYaw), away: aside < 0, edge: this.extras.behind ? this.edge() : undefined });
     if (!this.propBehind) hold();
     for (const b of this.bits) this.bit(b);
     return true;

@@ -62,6 +62,8 @@ export type StanceName = keyof typeof STANCES;
 export interface Extras {
   /** Seconds, for what moves by itself. */
   t: number;
+  /** How far the tail is in its swing. It adds up over time, or a new beat would make it jump. */
+  wave?: number;
   /** Which way the body and the head face: 1 right, 0 at you, -1 left. */
   f?: number;
   hf?: number;
@@ -124,15 +126,15 @@ function cutOff(pts: V[], [ox, oy]: V, a: number, keep: number): V[] {
 }
 
 /** Where the tail bends: three straight pieces, each in three, for when it stands on end. */
-function tailOf(p: Pose, t: number): V[] {
+function tailOf(p: Pose, wave: number): V[] {
   const pts: V[] = [[p.hx - p.hr * 0.7, p.hy + p.hr * 0.05]];
   let a = p.tail;
   for (let i = 0; i < 9; i++) {
-    a += p.curl * (i > 1 ? 1 : 0.4) + Math.sin(t * p.beat * 2 - i * 0.62) * p.wag * (0.25 + i / 9);
+    a += p.curl * (i > 1 ? 1 : 0.4) + Math.sin(wave - i * 0.62) * p.wag * (0.25 + i / 9);
     const [x, y] = pts[i];
     // A tail lies on the floor rather than going through it.
     const ny = y + Math.sin(rad(a)) * 5.3;
-    pts.push([x + Math.cos(rad(a)) * 5.3, p.cy <= 0 && p.hy < 0 ? Math.min(-3.6, ny) : ny]);
+    pts.push([x + Math.cos(rad(a)) * 5.3, p.cy < 0.5 && p.hy < 0 ? Math.min(-3.6, ny) : ny]);
   }
   return pts.map((_, i) => lerp(pts[Math.floor(i / 3) * 3], pts[Math.min(9, Math.floor(i / 3) * 3 + 3)], (i % 3) / 3));
 }
@@ -434,7 +436,7 @@ export function drawCat(c: Ctx, p: Pose, x: Extras) {
       at(heel[0] + 4.6, heel[1] - 0.6 * up - 3 * (1 - up)), ...foot, at(heel[0] - 0.2, heel[1] + 1 - 0.6 * up), at(from[0] - q * 0.9, from[1] + q * 0.7)
     ];
   };
-  const joints = tailOf(p, x.t).map(([a, b], i): V => [X(a) + front * Math.sin(i * 0.5) * 3.4, b]);
+  const joints = tailOf(p, x.wave ?? x.t * p.beat * 2).map(([a, b], i): V => [X(a) + front * Math.sin(i * 0.5) * 3.4, b]);
   const wide = band(joints, 8, 7, p.puff);
   const tail = [...wide[0], ...wide[1].reverse()];
   // Asleep, the tail lies around the front of it; from behind you see it in front too.

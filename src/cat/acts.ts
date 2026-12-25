@@ -322,6 +322,12 @@ export function* chase(c: Cat, x: number, y: number): Act {
   c.hold('sit', { tilt: 13, lookX: 0, pupil: 1 });
   yield 0.6;
 }
+/** Never mind, then. */
+export function* huh(c: Cat): Act {
+  c.look = null;
+  c.hold('sit', { tilt: 12, lookX: 0 });
+  yield 0.7;
+}
 /** What it thinks of your stars. */
 export function* judge(c: Cat, stars: number): Act {
   c.look = null;

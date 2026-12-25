@@ -63,7 +63,8 @@ export function letIn(app: AppSide): Living {
     // "4½ stars"
     const star = e.isTrusted && e.target instanceof Element ? e.target.closest('.star-input button') : null;
     const n = parseFloat((star?.getAttribute('aria-label') ?? '').replace('½', '.5'));
-    if (n) cat.rated(n);
+    // The rating it already had: that takes it away.
+    if (n) cat.rated(star?.getAttribute('aria-pressed') === 'true' ? 0 : n);
   };
   const typed = (e: Event) => e.target instanceof Element && cat.typed(e.target);
   const move = (e: PointerEvent) => cat.moved(e.clientX, e.clientY, e.pointerType === 'mouse');

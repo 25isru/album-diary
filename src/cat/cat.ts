@@ -1,7 +1,7 @@
 import { Body, chance, clamp, pick, rnd, type Act, type Ledge, type Pace } from './body';
 import type { Pose } from './draw';
 import { Copy, Room, type Thing } from './room';
-import { TRICKS, aboard, arrive, booped, caught, chase, climb, feels, hurt, judge, oops, petted, swat, tumble, type Trick } from './acts';
+import { TRICKS, aboard, arrive, booped, caught, chase, climb, feels, huh, hurt, judge, oops, petted, swat, tumble, type Trick } from './acts';
 
 /** How often each trick has been seen, and when, so there's always something new. */
 type Diary = Record<string, { n: number; at: number }>;
@@ -690,9 +690,11 @@ export class Cat extends Body {
     this.flick(this.left ? 'earL' : 'earR', 200);
   }
   private left = false;
-  /** You put your finger on some stars. */
+  /** You put your finger on some stars, or took them away (0): then it never said anything. */
   rated(stars: number) {
-    if (this.easy) this.start(judge(this, stars), 'judge');
+    if (stars) {
+      if (this.easy) this.start(judge(this, stars), 'judge');
+    } else if (this.doing === 'judge') this.start(huh(this), 'huh');
   }
   /** Another page opened, just now: the old one isn't there any more, and the new one hasn't been seen yet. */
   paged() {
