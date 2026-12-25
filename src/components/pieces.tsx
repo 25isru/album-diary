@@ -166,7 +166,9 @@ export function wall(s: Setting, key: string, figure: string, text: string, albu
       const { L, best } = fit(w, h);
       if (!best) return null;
       const covers = <div className="stat-wall" style={{ gridTemplateColumns: `repeat(${best.c}, ${best.q}px)`, gridAutoRows: best.q }}>{albums.slice(0, best.c * best.r).map((a) => <button key={a.id} type="button" className="flat" aria-label={a.title} title={a.title} onClick={() => onAlbum(a)}><Cover album={a} px={best.q} /></button>)}</div>;
-      if (!L) return <><button type="button" className="flat wall-line" style={{ paddingInline: s.pad }} onClick={onOpen}><b className="title amber-text">{figure}</b><span>{text}</span></button>{covers}</>;
+      // Beside it there's always room for the rest on two lines.
+      const line = fitTitle(figure, w - s.pad * 2 - 12 - 150, 56, 56, { min: 24, lh: 1, track: -0.05 }).size;
+      if (!L) return <><button type="button" className="flat wall-line" style={{ paddingInline: s.pad }} onClick={onOpen}><b className="title amber-text" style={{ fontSize: line, lineHeight: `${line}px` }}>{figure}</b><span>{text}</span></button>{covers}</>;
       const f = fitTitle(figure, L - s.pad - 12, 108, 108, { min: 40, lh: 0.96, track: -0.055 });
       return (
         <div className="wall-side">
@@ -236,7 +238,7 @@ export function split(s: Setting, key: string, title: string, rows: { a: Album; 
         const num = (name: string, r: number) => <span className="split-num"><span className="soft ellipsis">{name}</span><b className="title">{say(r)}</b></span>;
         return (
           <Opens key={a.id} className="split-row tone" style={{ ...colour(a), height: q, width: W }} label={`${a.title}, you ${say(mine.rating)}, ${friend} ${say(theirs.rating)}`} onClick={() => onAlbum(a)}>
-            <Cover album={a} size={q} /><span className="split-text"><Title text={a.title} w={W - q - 158} h={46} max={wide ? 22 : 19} min={14} track={-0.02} /><By a={a} className="soft" /></span>{num('You', mine.rating)}{num(friend, theirs.rating)}
+            <Cover album={a} size={q} /><span className="split-text"><Title text={a.title} w={W - q - 170} h={46} max={wide ? 22 : 19} min={14} track={-0.02} /><By a={a} className="soft" /></span>{num('You', mine.rating)}{num(friend, theirs.rating)}
           </Opens>
         );
       };

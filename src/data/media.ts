@@ -39,7 +39,8 @@ export interface Size {
 
 const measure = (): Size => {
   const bp = get();
-  return { bp, w: document.documentElement.clientWidth - NAV_W[bp], h: window.innerHeight };
+  // Not clientWidth: that counts the scrollbar's room in until there's something to scroll, and then nothing says it changed.
+  return { bp, w: document.documentElement.offsetWidth - NAV_W[bp], h: window.innerHeight };
 };
 let size = measure();
 const sized = new Set<() => void>();

@@ -119,6 +119,7 @@ input[type='search'] { -webkit-appearance: none; appearance: none; }
 
 /* ---------- controls ---------- */
 .flat { display: block; padding: 0; color: inherit; min-width: 0; }
+.flat.tone { color: var(--ink); }
 .ib { position: relative; width: 44px; height: 44px; flex: none; display: flex; align-items: center; justify-content: center; }
 .ib:disabled { color: #4a4a4f; }
 .dot { position: absolute; top: 9px; right: 10px; width: 9px; height: 9px; border-radius: 50%; background: var(--new); box-shadow: 0 0 0 2px var(--c); }
@@ -348,6 +349,8 @@ nav.side::-webkit-scrollbar { display: none; }
 .block-text { flex: 1; min-height: 0; width: 100%; display: flex; flex-direction: column; justify-content: flex-start; }
 .block-text .title { margin-top: 1px; }
 .block-text .by { line-height: 20px; margin-top: 1px; }
+/* Room for a whole name beside the heart. */
+.block-foot .act.from { padding: 0 2px; gap: 5px; }
 .block-foot { height: 40px; flex: none; display: flex; align-items: center; justify-content: space-between; }
 @media (max-width: 349px) {
   .sheet-top .h-24 { font-size: 21px; }
@@ -640,7 +643,7 @@ section.half { position: static; width: auto; display: flex; flex-direction: col
 .stat-wall { display: grid; }
 .stat-wall .flat { width: 100%; }
 .wall-line { width: 100%; height: 86px; flex: none; display: flex; align-items: center; gap: 12px; }
-.wall-line .title { flex: none; font-size: 56px; line-height: 56px; letter-spacing: -0.05em; }
+.wall-line .title { flex: none; letter-spacing: -0.05em; }
 .wall-line > span { font-size: 17px; line-height: 22px; font-weight: 600; max-width: 230px; }
 .wall-side { display: flex; height: 100%; }
 .wall-side > .flat { flex: none; display: flex; flex-direction: column; justify-content: flex-end; }
@@ -656,6 +659,7 @@ section.half { position: static; width: auto; display: flex; flex-direction: col
 .split-text { flex: 1; min-width: 0; padding: 0 8px 0 14px; }
 .split-text .soft { font-size: 15px; line-height: 20px; margin-top: 2px; }
 .split-num { width: 60px; flex: none; padding-right: 8px; }
+.split-num:last-child { width: 72px; }
 .split-num .soft { font-size: 14px; line-height: 18px; }
 .split-num .title { font-size: 26px; line-height: 28px; letter-spacing: -0.04em; }
 
