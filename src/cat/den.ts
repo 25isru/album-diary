@@ -1,7 +1,7 @@
 import { buildAt } from './ages';
 import { Body, chance, pick, rnd, type Act, type Area, type Prop } from './body';
 import { drawBowl, REST, type Food } from './bowl';
-import { built, drawCat, STAND, STANCES, type Build, type Pose, type StanceName } from './draw';
+import { built, drawCat, INKS, STAND, STANCES, type Build, type Pose, type StanceName } from './draw';
 import { Pen } from './pen';
 import { balloon, board, carton, fishing, umbrella } from './props';
 import { guitar, rocket } from './toys';
@@ -173,7 +173,7 @@ export class Den {
       if (TOYS[next.toy]?.reach) b.x = this.mid;
     }
     const j = next.joke;
-    b.extras = { on: j && GARMENTS[j] ? [...next.on, j] : next.on, ink: j === 'brat' ? '#8ace00' : undefined, mug: !!TOYS[next.toy]?.mug };
+    b.extras = { on: j && GARMENTS[j] ? [...next.on, j] : next.on, ink: j ? INKS[j] : undefined, mug: !!TOYS[next.toy]?.mug };
     b.root.style.visibility = next.gone ? 'hidden' : '';
     if (was.toy !== next.toy) {
       const toy = TOYS[next.toy];

@@ -301,6 +301,22 @@ film('waves', function* (c) {
   c.each = (dt) => { k = Math.max(0.02, k - dt * 2.4); };
   yield 0.4;
 });
+film('gaze', function* (c) {
+  // Eyes on her feet, and there's more than one of everything.
+  const L = floorOf(c);
+  yield* c.go(L, somewhere(c, L));
+  c.hold('beg', { ax: 3, ay: -12, bx: 27, by: -27, lid: 0.42, lookY: 1, lookX: 0.3 });
+  c.prop = Object.assign((q: Ctx, t: number, p: { ax: number; ay: number }) => guitar(q, t, p), { hers: true });
+  c.each = (dt) => { c.echo = Math.min(1, c.echo + dt * 0.7); };
+  yield 0.5;
+  for (let i = 0; i < 22; i++) {
+    c.mods = { ax: 2 + (i % 2 ? 1.6 : -1.6), ay: i % 2 ? -8 : -15, bx: 27, by: -27, lid: 0.42, lookY: 1, lookX: 0.3, ny: -9 + Math.sin(i * 0.5) * 1.5, tilt: 13 + Math.sin(i * 0.5) * 4 };
+    if (i % 4 === 0) c.puff('note');
+    yield 0.34;
+  }
+  c.each = (dt) => { c.echo = Math.max(0.01, c.echo - dt * 1.6); };
+  yield 0.7;
+});
 film('money', function* (c) {
   // Somebody up there is having fun.
   const L = floorOf(c);

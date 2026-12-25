@@ -96,7 +96,7 @@ export const SECRETS: { id: string; by?: string; title?: string }[] = [
   { id: 'apple', by: 'fiona apple' },
   { id: 'brat', by: 'charli xcx', title: 'brat' },
   { id: 'crossing', by: 'beatles', title: 'abbey road' },
-  { id: 'blur', by: 'my bloody valentine', title: 'loveless' },
+  { id: 'gaze', by: 'my bloody valentine', title: 'loveless' },
   { id: 'prism', by: 'pink floyd', title: 'the dark side of the moon' },
   { id: 'pig', by: 'pink floyd', title: 'animals' },
   { id: 'money', by: 'nirvana', title: 'nevermind' },

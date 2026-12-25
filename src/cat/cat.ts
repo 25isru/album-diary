@@ -1,10 +1,11 @@
+import { demo } from '../data/demo';
 import type { Mood } from '../data/types';
 import { Body, chance, clamp, pick, rnd, type Act, type Ledge, type Pace } from './body';
 import { Bowl, REST, type Supper } from './bowl';
-import { GROWN, type Build, type Pose } from './draw';
+import { GROWN, INKS, type Build, type Pose } from './draw';
 import { BORN, buildAt, FITS, JUMPS, SEES, WALKS } from './ages';
 import { Copy, glass, Room, type Thing } from './room';
-import { comes, meal, snubs, wakes } from './meals';
+import { comes, meal, out, snubs, wakes } from './meals';
 import { brings, walks, type Mail } from './sign';
 import { jokeOf, unwraps } from './toys';
 import { GARMENTS, worn } from './wear';
@@ -18,7 +19,7 @@ type Diary = Record<string, { n: number; at: number }>;
 const DIARY = 'rotation-cat-diary';
 /** What this device has seen of her dinner: what she's eaten, and whether she was gone, and which way. */
 interface Seen { date: string; ate: string[]; gone: boolean; way: -1 | 1 }
-const SEEN = 'rotation-cat-dinner';
+const SEEN = demo ? 'rotation-cat-dinner-demo' : 'rotation-cat-dinner';
 /** What she still feels like on an empty stomach. */
 const QUIET = new Set(['nap', 'yawn', 'groom', 'stretch', 'sly', 'crawl', 'squeal']);
 
@@ -49,7 +50,6 @@ export interface Dress {
   joke: string | null;
 }
 /** Brat green. */
-const GREEN = '#8ace00';
 
 export class Cat extends Body {
   readonly room: Room;
@@ -151,6 +151,8 @@ export class Cat extends Body {
   // --- her things (see toys.ts and wear.ts)
 
   joke: string | null = null;
+  /** How far the others like her drift away from her, 0 to 1. */
+  echo = 0;
   private joked = -99;
   private fresh: string[] = [];
   private dress: Dress | null = null;
@@ -170,7 +172,6 @@ export class Cat extends Body {
     const same = on.join() === this.clothes.join() && this.extras.ink === this.herself.ink;
     this.clothes = on;
     if (!same || !this.prop) this.extras = { ...this.extras, ...this.herself };
-    if (this.joke !== 'blur') this.canvas.style.filter = '';
   }
   /** Is there something to show you, and are you looking? */
   private get proud() {
@@ -260,8 +261,12 @@ export class Cat extends Body {
       localStorage.setItem(SEEN, JSON.stringify(this.seen));
     } catch { /* it forgets */ }
   }
-  /** What the app knows about her dinner now. `undefined`: it can't tell, and then it's as it was here last time. */
-  dined(next: Supper | null | undefined) {
+  /**
+   * What the app knows about her dinner now. `undefined`: it can't tell, and then it's as it was here last time.
+   * On another day the bowl has that day's food at once, unless it's midnight and she's here for it (`midnight`): then she
+   * finishes what's left first. `had`: you only went to look at that day, and by now she's eaten it.
+   */
+  dined(next: Supper | null | undefined, { midnight = false, had = false } = {}) {
     const was = this.supper;
     if (!next) {
       if (next === null) {
@@ -274,10 +279,17 @@ export class Cat extends Body {
     this.supper = next;
     if (!was || was.gone) {
       // As it was when you got here, or something for her to come back to.
-      const ate = this.seen.date === next.date ? this.seen.ate : [];
-      this.bowl.fill(next.bowl, ate, !was || was.date !== next.date);
+      this.bowl.fill(next.bowl, was && had ? this.whole(next) : this.seen.date === next.date ? this.seen.ate : [], !was || was.date !== next.date);
       if (next.gone) this.vanish();
       else if (this.gone || this.seen.gone) this.home();
+    } else if (was.date !== next.date && !midnight) {
+      this.finishing = this.changing = false;
+      // Whatever she was at, that's gone.
+      if (this.ledge?.kind === 'bowl') this.start(out(this), 'rest');
+      else if (this.doing === 'dinner') this.start(this.breather(), 'rest');
+      this.bowl.empty();
+      this.bowl.fill(next.bowl, had ? this.whole(next) : this.seen.date === next.date ? this.seen.ate : [], true);
+      if (next.gone) this.vanish();
     } else if (was.date !== next.date) {
       const half = this.bowl.food.filter((f) => f && f.left > REST).length === 1;
       if (half && this.bowl.stands && this.here() && !next.gone) this.finishing = true;
@@ -291,6 +303,10 @@ export class Cat extends Body {
       }
     }
     this.feel();
+  }
+  /** All of a dinner, if there was one: half of it she leaves until the other half is there. */
+  private whole(s: Supper) {
+    return s.bowl.every(Boolean) ? s.bowl.map((p) => p!.id) : [];
   }
   /** She's had it all. */
   fed() {
@@ -413,7 +429,7 @@ export class Cat extends Body {
   /** How she looks when there's nothing going on. */
   private get herself() {
     const j = this.joke;
-    return { on: worn(j && GARMENTS[j] ? [...this.clothes, j] : this.clothes), ink: j === 'brat' ? GREEN : undefined };
+    return { on: worn(j && GARMENTS[j] ? [...this.clothes, j] : this.clothes), ink: j ? INKS[j] : undefined };
   }
   /** Stops pretending: no props, and only her own clothes. */
   tidy() {
@@ -425,6 +441,8 @@ export class Cat extends Body {
     this.tread = 0;
     this.glide = false;
     this.over = {};
+    if (this.echo) this.canvas.style.filter = '';
+    this.echo = 0;
     this.poked = false;
     this.each = null;
     this.halt();
@@ -826,10 +844,10 @@ export class Cat extends Body {
   }
   override paint() {
     if (this.absent) return false;
-    if (this.joke === 'blur') {
-      // In and out of focus.
-      const b = Math.round((1.5 + Math.sin(this.t * 0.9) * 1.7) * 4) / 4;
-      this.canvas.style.filter = b > 0.2 ? `blur(${b}px)` : '';
+    if (this.echo) {
+      // There's more than one of her, and they aren't quite in time.
+      const far = (k: number, x: number) => `${(Math.sin(this.t * k) * x * this.echo * this.size).toFixed(1)}px`;
+      this.canvas.style.filter = `drop-shadow(${far(1.3, 7)} ${far(0.9, 2)} 0 #a3195f) drop-shadow(${far(-0.8, 9)} ${far(1.1, 2)} 0 #4d1a6e)`;
     }
     for (const o of this.others) o.paint();
     if (this.frames % 8 === 0 && this.mode !== 'held') {

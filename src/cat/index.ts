@@ -20,7 +20,7 @@ export interface Living {
   /** `home`: it's Today, where her bowl is. */
   paged: (home: boolean) => void;
   /** Her dinner. `null`: there is none yet. `undefined`: no telling. */
-  dined: (supper: Supper | null | undefined) => void;
+  dined: (supper: Supper | null | undefined, how: { midnight: boolean; had: boolean }) => void;
   /** Her clothes, her toys, and what's new. `null`: before the year she has what she always had. */
   dressed: (dress: Dress | null) => void;
   /** A sign she has for you, from the other phone. */
@@ -145,7 +145,7 @@ export function letIn(app: AppSide, today: string, home: boolean, supper: Supper
       if (yes) cat.heard('play');
     },
     paged: (home) => cat.paged(home),
-    dined: (supper) => cat.dined(supper),
+    dined: (supper, how) => cat.dined(supper, how),
     dressed: (dress) => cat.dressed(dress ?? BEFORE),
     carries: (mail) => { cat.mail = mail; },
     inside: (yes) => cat.inside(yes),

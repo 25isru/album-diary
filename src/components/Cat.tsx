@@ -3,6 +3,7 @@ import type { Dress, Living, Supper } from '../cat';
 import { album, artUrl } from '../data/albums';
 import { onFelt, useCat } from '../data/cat';
 import { YEAR_START } from '../data/dates';
+import { demo } from '../data/demo';
 import { dinner } from '../data/dinner';
 import { hoardOf, saw, unseen } from '../data/hoard';
 import { usePlaying } from '../data/player';
@@ -90,18 +91,20 @@ function Tells({ cat }: { cat: Living }) {
   const mine = state.logs.filter((l) => l.userId === state.me).length;
   const likes = state.logs.filter((l) => l.userId !== state.me && l.likes.length).length;
   const unread = unreadCount(state, state.me);
-  const was = useRef({ mine, likes, unread });
+  const today = todayKey();
+  const was = useRef({ mine, likes, unread, today });
 
   useEffect(() => {
     const w = was.current;
-    was.current = { mine, likes, unread };
-    // More than a couple at once is the app loading, not you.
+    was.current = { mine, likes, unread, today };
+    // Another day has other albums, and more than a couple at once is the app loading, not you.
+    if (today !== w.today) return;
     if (mine === w.mine + 1) {
       const newest = getState().logs.filter((l) => l.userId === getState().me).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
       cat.heard('log', newest.rating);
     } else if (likes === w.likes + 1) cat.heard('like');
     else if (unread === w.unread + 1) cat.heard('new');
-  }, [cat, mine, likes, unread]);
+  }, [cat, mine, likes, unread, today]);
   const said = ui.toast?.id;
   useEffect(() => {
     if (said) cat.heard('toast');
@@ -111,7 +114,6 @@ function Tells({ cat }: { cat: Living }) {
     onFelt(cat.felt);
     return () => onFelt(null);
   }, [cat]);
-  const today = todayKey();
   useEffect(() => cat.dated(today), [cat, today]);
   // Yours: how it felt to your friend may still be hidden from you.
   const mood = state.logs.find((l) => l.userId === state.me && l.date === today)?.mood;
@@ -122,7 +124,9 @@ function Tells({ cat }: { cat: Living }) {
   now.current = eats;
   const told = useRef<string | undefined>('');
   useEffect(() => {
-    if (told.current !== key) cat.dined(now.current);
+    // The first minutes of a day are the only ones that come after the day before.
+    const t = new Date();
+    if (told.current !== key) cat.dined(now.current, { midnight: !demo && t.getHours() === 0 && t.getMinutes() < 5, had: demo });
     told.current = key;
   }, [cat, key]);
   const wears = dress(state, today);

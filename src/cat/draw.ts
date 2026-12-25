@@ -9,6 +9,8 @@ import { BLACK, CREAM, heart, lerp, mean, Pen, rad, ring, spin, trace, within, t
 
 export const AMBER = '#ffb52e';
 export const RED = '#e8341c';
+/** The ink she's drawn in on the day of an album like that. */
+export const INKS: Record<string, string> = { brat: '#8ace00', gaze: '#ff4d9d' };
 
 export interface Pose {
   /** Hips and shoulders: where, and how round. `arch` lifts the back between them. */
