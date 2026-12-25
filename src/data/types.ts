@@ -61,7 +61,15 @@ export interface Log {
   /** Up to three. None: you didn’t say. */
   mood: Mood[];
   likes: Like[];
+  /** The day you heard it, if it comes from the reserve. */
+  heard?: string;
 }
+
+/**
+ * An album in the reserve: heard and rated, but not on a day yet. Nobody sees it but you, until you log it for a day it's
+ * needed on.
+ */
+export interface Kept extends Pick<Log, 'id' | 'userId' | 'albumId' | 'createdAt' | 'rating' | 'review' | 'favTrack' | 'relisten' | 'mood'> {}
 
 export interface Comment {
   id: string;
@@ -146,6 +154,8 @@ export interface State {
   recs: Rec[];
   later: LaterItem[];
   signs: Sign[];
+  /** Yours only: the other's never gets here (in the demo it does, because there you can be either). */
+  reserve: Kept[];
   /** `${viewer}:${logId}` for ratings the viewer has revealed. */
   revealed: string[];
   /** When you last closed the bell, and what under it you've seen since then without opening it. */

@@ -407,6 +407,7 @@ section.quiet b { color: var(--ink); }
 .ask:has(.ask-saved) { padding-bottom: 0; }
 .ask .field > span { font-size: 17px; }
 .ask-more { height: 44px; padding: 0 16px; display: flex; align-items: center; gap: 4px; font-size: 16px; font-weight: 700; width: fit-content; }
+.ask-links { display: flex; justify-content: space-between; }
 .ask-strip { display: flex; overflow: hidden; }
 .ask-strip .flat, .ask-strip > i { flex: none; }
 .ask-strip > i { background: rgba(17, 17, 18, 0.14); }
@@ -563,6 +564,8 @@ section.half { position: static; width: auto; display: flex; flex-direction: col
 .album-head { padding: 14px 16px 0; }
 .album-by { display: flex; flex-wrap: wrap; gap: 0 7px; margin-top: 6px; font-size: 17px; line-height: 23px; }
 .album-by.stacked { flex-direction: column; }
+.how-long { flex-basis: 100%; min-height: 1lh; display: flex; align-items: center; font-variant-numeric: tabular-nums; }
+.stacked .how-long { flex-basis: auto; }
 .artist-link { max-width: 100%; font-weight: 700; text-align: left; }
 .album-acts { padding: 9px 16px 7px; display: flex; justify-content: space-between; gap: 14px; }
 .album-act { height: 44px; min-width: 0; display: flex; align-items: center; gap: 9px; font-size: 16px; font-weight: 700; white-space: nowrap; }
@@ -571,7 +574,7 @@ section.half { position: static; width: auto; display: flex; flex-direction: col
 @media (max-width: 359px) { .album-act > span { display: none; } }
 .desktop .album-head { padding: 26px 28px 14px; flex: none; }
 .desktop .album-by { margin-top: 8px; font-size: 20px; line-height: 28px; gap: 0 9px; }
-.desktop .album-acts { margin-top: 10px; padding: 0; height: 48px; justify-content: flex-start; gap: 34px; align-items: center; }
+.desktop .album-acts { margin-top: 10px; padding: 0; height: 48px; justify-content: flex-start; gap: clamp(14px, calc((100% - var(--w)) / 3), 34px); align-items: center; }
 .desktop .album-act { font-size: 18px; gap: 11px; }
 .album-top { display: flex; }
 .album-top > .flat { flex: none; }
@@ -616,7 +619,6 @@ section.half { position: static; width: auto; display: flex; flex-direction: col
 :is(.tablet, .desktop) .waiting-row { padding: 0 28px; }
 .desktop .lyrics { width: 56px; margin-right: 9px; }
 .tablet .track-row { height: 52px; }
-.track-row.track-sum { height: 44px; font-size: 15px; font-weight: 500; color: var(--soft); font-variant-numeric: tabular-nums; }
 .tablet .track-play { padding-left: 24px; }
 .tablet .lyrics { width: 56px; margin-right: 5px; }
 .tablet .mainbar { height: calc(80px + min(12px, var(--safe))); line-height: 80px; font-size: 26px; }
@@ -763,7 +765,12 @@ section.half { position: static; width: auto; display: flex; flex-direction: col
 .x-box { position: absolute; right: 0; top: 0; width: 44px; height: 44px; display: flex; align-items: flex-start; justify-content: flex-end; }
 .x-box span { width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; background: #f4f3f1; color: #0b0b0c; }
 .desktop .x-box span { width: 36px; height: 36px; }
+/* Small covers need most of themselves to be picked up by. */
+@media (hover: hover) { .desktop .five .x-box, .desktop .five .x-box span { width: 28px; height: 28px; } }
 .add-tile { width: 100%; aspect-ratio: 1; display: flex; align-items: center; justify-content: center; background: var(--up); color: var(--soft); }
+.day-main > .stars { margin-left: auto; padding-left: 10px; flex: none; color: var(--amber); }
+.later-side { display: flex; flex-direction: column; }
+.later-side > .waiting { flex: 1; }
 .waiting.over { background: linear-gradient(var(--amber), var(--amber)) 0 0 / 100% 3px no-repeat; }
 .waiting.over .h-24 { color: var(--amber); }
 .later-cols { flex: 1 0 auto !important; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding-bottom: 12px; }
@@ -921,6 +928,18 @@ input.set-name { overflow: visible; caret-color: var(--ink); box-shadow: inset 0
 .pick-days .day.out { color: #5b5a61; opacity: 1; }
 :is(.tablet, .desktop) .pick-days { padding-bottom: 0; }
 :is(.tablet, .desktop) .day-sheet { width: 440px; }
+/* The reserve, under the days. */
+.pick-days:has(+ .res-row) { padding-bottom: 14px; }
+.res-row { width: 100%; height: 62px; margin-bottom: var(--safe); padding: 0 16px; display: flex; align-items: center; justify-content: space-between; border-top: 1px solid var(--rule); font-size: 17px; font-weight: 700; }
+.res-row[aria-pressed='true'] { color: var(--amber); }
+.res-row:disabled { color: var(--dim); }
+.res-row:focus-visible { outline-offset: -3px; }
+.res-mini { display: flex; gap: 4px; }
+.res-mini > i { width: 30px; height: 30px; background: var(--up3); }
+.menu .res-row { height: 60px; margin: 0; }
+.menu .pick-days:has(+ .res-row) { padding-bottom: 10px; }
+.res-sub { display: flex; align-items: center; gap: 9px; }
+.res-sub .stars { color: var(--amber); }
 .menu .pick-month { height: 50px; font-size: 18px; }
 .menu .pick-days { padding: 0; }
 .menu .pick-days .day { font-size: 18px; }
@@ -1279,7 +1298,7 @@ html[data-cut][data-nav='back']::view-transition-old(cover-active) { z-index: 1;
 ::view-transition-new(side) { animation: none; }
 
 button, a { transition: opacity 0.12s; }
-:is(.btn, .ib, .text-btn, .chip, .show, .act, .track, .tab, .side-item, .rail-item, .opt, .note, .row-main, .day-main, .set-row, .today-act, .album-act, .log-row, .sort, .words button, .month-name, .ask-more, .track-play, .pick, .stat-name, .stat-bar, .add-tile, .send):active:not(:disabled) { opacity: 0.7; }
+:is(.btn, .ib, .text-btn, .chip, .show, .act, .track, .tab, .side-item, .rail-item, .opt, .note, .row-main, .day-main, .set-row, .today-act, .album-act, .log-row, .sort, .words button, .month-name, .ask-more, .track-play, .pick, .stat-name, .stat-bar, .add-tile, .res-row, .send):active:not(:disabled) { opacity: 0.7; }
 
 /* Hover only where there is a real pointer, so taps on iPhone don't leave a stuck highlight. */
 @media (hover: hover) {
@@ -1293,7 +1312,7 @@ button, a { transition: opacity 0.12s; }
   .ink-box:hover { opacity: 0.88; }
   :is(.row, .note, .pick-row, .opt, .stat-name, .fav:not(.on)):hover { background: rgba(255, 255, 255, 0.05); }
   .menu :is(.opt, .pick-row):hover { background: var(--up3); }
-  :is(.track-row:not(.track-sum, .waiting-row), .log-row, .ver:has(.ver-open)):not(.on):hover { background: color-mix(in srgb, var(--ink) 7%, var(--c)); }
+  :is(.track-row:not(.waiting-row), .log-row, .ver:has(.ver-open)):not(.on):hover { background: color-mix(in srgb, var(--ink) 7%, var(--c)); }
   .log-row:has(.yesno):hover { background: none; }
   .mood-add:hover { background: #26262a; }
   .set-row:is(button):hover { background: rgba(255, 255, 255, 0.05); }

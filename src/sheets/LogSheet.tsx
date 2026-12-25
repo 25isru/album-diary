@@ -8,10 +8,12 @@ import { useSize } from '../data/media';
 import { pushStatus } from '../data/push';
 import { words } from '../data/mood';
 import { toneVars } from '../data/tone';
-import type { Mood } from '../data/types';
+import type { Log, Mood } from '../data/types';
 import { demo } from '../data/demo';
+import { removeKept } from '../data/actions';
 import {
-  closeSheet, deleteLog, friendJoined, laterItem, logOn, logsOf, missedDays, openSheet, saveLog, schedule, scheduledOn, todayKey, toast, undoPoint, useData, type Sheet as SheetSpec
+  closeSheet, deleteLog, dropKept, friendJoined, keepAlbum, keptAs, laterItem, logOn, logsOf, missedDays, openSheet, RESERVE, RESERVED, reserveOf, reserving, saveLog, schedule, scheduledOn, todayKey,
+  toast, undoPoint, useData, type Sheet as SheetSpec
 } from '../data/store';
 import { back } from '../router';
 import { AlbumResults, Field, SavedAlbums, useAlbumSearch } from '../components/AlbumPicker';
@@ -32,7 +34,8 @@ type Layer = 'day' | 'mood' | 'track' | 'discard' | 'delete' | null;
 /**
  * Logging: find an album, then rate it. Any day works. A past day needs a rating. Today and later days can be rated now,
  * or just get the album and be rated when the day comes. A rating can be cleared: on today or a later day that leaves the
- * album planned there, even for a saved log. One album a day: days holding another album are taken.
+ * album planned there, even for a saved log. One album a day: days holding another album are taken. One without a day can
+ * go in the reserve, rated. From there it opens here just as you left it.
  */
 export function LogSheet({ spec }: { spec: Spec }) {
   const { state } = useData();
@@ -43,26 +46,34 @@ export function LogSheet({ spec }: { spec: Spec }) {
   const editing = spec.editId ? state.logs.find((l) => l.id === spec.editId && l.userId === me) : undefined;
 
   const [albumId, setAlbumId] = useState<string | null>(editing?.albumId ?? spec.albumId ?? null);
+  /** It came from the reserve. Stays so while the popup closes, whatever became of it. */
+  const [inReserve, setInReserve] = useState(() => (!editing && albumId ? keptAs(state, me, albumId) : undefined));
   const typed = useRef('');
 
   // The latest day with nothing on it, worked out once, when the popup opens.
   const [lastMissed] = useState(() => missedDays(state, me, today)[0] ?? null);
   /** The day an album is planned for, if any. */
   const ownDay = (id: string | null) => (id ? laterItem(state, me, id)?.scheduledFor ?? null : null);
-  /** Is something else on this day? */
+  /** What you said about it, if it's in the reserve. */
+  const kept = (id: string | null) => (id && !editing ? keptAs(state, me, id) : undefined);
+  /** Is something else on this day? Or is the reserve full? */
   const taken = (key: string, id: string | null): boolean => {
+    if (key === RESERVE) return !kept(id) && (!reserving(today) || reserveOf(state, me).length >= RESERVED);
     if (editing && key === editing.date) return false;
     const planned = scheduledOn(state, me, key);
     return !!logOn(state, me, key) || (!!planned && planned.albumId !== id);
   };
-  /** The day to start on: the one asked for, the album's own day if it has come, today, the album's later day, the latest missed day. */
+  /** The day to start on: the one asked for, the album's own day if it has come, today, the album's later day, the latest missed day. Or none: the reserve. */
   const defaultDay = (id: string | null): string | null => {
     const own = ownDay(id);
-    return [spec.date, own && own <= today ? own : null, today, own, lastMissed].find((k): k is string => !!k && !taken(k, id)) ?? null;
+    return [spec.date, own && own <= today ? own : null, today, own, lastMissed, RESERVE].find((k): k is string => !!k && !taken(k, id)) ?? null;
   };
   const [day, setDay] = useState<string | null>(() => editing?.date ?? defaultDay(albumId));
   const heardBefore = (id: string | null) => !!id && state.logs.some((l) => l.userId === me && l.albumId === id && l.id !== editing?.id);
-  const start = useRef({ rating: editing?.rating ?? 0, review: editing?.review ?? '', fav: editing?.favTrack ?? '', mood: editing?.mood ?? [], relisten: editing?.relisten ?? heardBefore(albumId), day: editing?.date });
+  const from = (x: Pick<Log, 'rating' | 'review' | 'favTrack' | 'mood' | 'relisten'> | undefined, id: string | null) => (
+    { rating: x?.rating ?? 0, review: x?.review ?? '', fav: x?.favTrack ?? '', mood: x?.mood ?? [], relisten: x?.relisten ?? heardBefore(id), day: editing?.date }
+  );
+  const start = useRef(from(editing ?? kept(albumId), albumId));
   const [rating, setRating] = useState(spec.rating ?? start.current.rating);
   const [review, setReview] = useState(start.current.review);
   const [fav, setFav] = useState(start.current.fav);
@@ -78,18 +89,25 @@ export function LogSheet({ spec }: { spec: Spec }) {
   // Asked for as soon as an album is chosen, so its genres are there by the time it's logged.
   useEffect(() => { if (albumId) genresOf(album(albumId)); }, [albumId]);
 
+  const fill = (x: ReturnType<typeof from>) => {
+    setRating(x.rating);
+    setReview(x.review);
+    setFav(x.fav);
+    setMood(x.mood);
+    setRelisten(x.relisten);
+  };
   const choose = (id: string) => {
     setAlbumId(id);
     if (!day || taken(day, id)) setDay(defaultDay(id));
-    start.current.relisten = heardBefore(id);
-    setRelisten(start.current.relisten);
+    setInReserve(kept(id));
+    fill(start.current = from(kept(id), id));
   };
 
   const s0 = start.current;
   const moodKey = JSON.stringify(mood);
   const was = useRef(moodKey);
-  const changed = editing
-    ? rating !== s0.rating || review !== s0.review || fav !== s0.fav || moodKey !== JSON.stringify(s0.mood) || relisten !== s0.relisten || day !== s0.day
+  const changed = editing || inReserve
+    ? rating !== s0.rating || review !== s0.review || fav !== s0.fav || moodKey !== JSON.stringify(s0.mood) || relisten !== s0.relisten || (!!editing && day !== s0.day)
     : rating > 0 || !!review.trim() || !!fav || mood.length > 0;
   /** Where you were going when it asked. */
   const onward = useRef<() => void>(closeSheet);
@@ -102,10 +120,7 @@ export function LogSheet({ spec }: { spec: Spec }) {
   };
   const toFind = () => {
     setAlbumId(null);
-    setRating(0);
-    setReview('');
-    setFav('');
-    setMood([]);
+    fill(start.current = from(undefined, null));
     setLayer(null);
   };
   /** Back to the search if that's where the album came from. */
@@ -114,21 +129,30 @@ export function LogSheet({ spec }: { spec: Spec }) {
 
   /** A review, a mood or a favourite track needs a rating to go with it. */
   const notesOnly = !rating && (!!review.trim() || !!fav || mood.length > 0);
-  const plan = !!day && day >= today && !rating && !notesOnly && ownDay(albumId) !== day;
+  const keep = day === RESERVE;
+  const plan = !!day && !keep && day >= today && !rating && !notesOnly && ownDay(albumId) !== day;
   const canSave = !!a && !!day && (rating > 0 || plan);
   const save = () => {
     if (!a || !day || !canSave) return;
     const undo = undoPoint();
+    const said = { albumId: a.id, rating, review: review.trim(), favTrack: fav, relisten, mood };
+    if (keep) {
+      keepAlbum(said, kept(a.id)?.id);
+      closeSheet();
+      toast(inReserve ? 'Saved' : 'In reserve', undo);
+      return;
+    }
     if (!rating) {
       // Not rated: the album goes on its day, and is rated when the day comes.
       if (editing) deleteLog(editing.id);
+      if (inReserve) dropKept(inReserve.id);
       schedule(a.id, day);
       closeSheet();
       toast(`Saved for ${day === today ? 'today' : fmtDay(day)}`, undo);
       return;
     }
     const first = !logsOf(state, me).length;
-    saveLog({ albumId: a.id, date: day, rating, review: review.trim(), favTrack: fav, relisten, mood }, editing?.id);
+    saveLog({ ...said, date: day }, editing?.id);
     closeSheet();
     toast(editing ? 'Saved' : day === today ? `Logged ${shortTitle(a.title)}` : `Logged for ${fmtDay(day)}`, undo);
     if (first && !editing && friendJoined() && !demo) void pushStatus().then((p) => p === 'off' && window.setTimeout(() => openSheet({ kind: 'know' }), 900));
@@ -144,16 +168,17 @@ export function LogSheet({ spec }: { spec: Spec }) {
   };
   useCtrlEnter(() => !layer && save());
 
-  const dayText = !day ? 'Which day?' : day === today ? 'Today' : fmtShort(day);
-  const dayShort = day ? fmtDay(day) : '';
+  const dayText = !day ? 'Which day?' : keep ? 'Reserve' : day === today ? 'Today' : fmtShort(day);
+  const dayShort = day && !keep ? fmtDay(day) : '';
   const saveText = editing ? 'Save'
     : !day ? 'Pick a day'
+    : keep ? (inReserve ? 'Save' : 'Put in reserve')
     : plan ? `Save for ${day === today ? 'today' : dayShort}`
     : day === today ? 'Log it' : `Log for ${dayShort}`;
 
   // --- finding the album
 
-  const find = !a && <Finder typed={typed} focus={!!spec.search} onPick={choose} big={!phone} />;
+  const find = !a && <Finder typed={typed} focus={!!spec.search} onPick={choose} big={!phone} keeping={spec.date === RESERVE} />;
   if (find) return <Sheet label="Log an album" size="full" className="finder">{find}</Sheet>;
   if (!a) return null;
 
@@ -170,13 +195,25 @@ export function LogSheet({ spec }: { spec: Spec }) {
     setLayer('track');
   };
   const none = () => setLayer(null);
+  const mine = reserveOf(state, me);
   const popup = (what: 'day' | 'track', title: string, body: ReactNode, size: 'normal' | 'tall', width: number) => layer === what && (
     phone ? <Sheet key={what} label={title} title={title} size={size} onClose={none}><div className="sheet-scroll">{body}</div></Sheet>
       : <Menu key={what} label={title} x={menu.x} y={menu.y} up={what === 'track'} width={width} onClose={none}>{body}</Menu>
   );
+  const toDay = (k: string) => { setDay(k); none(); };
+  const days = (
+    <>
+      <DayPicker mode="any" albumId={a.id} allow={editing?.date ?? ownDay(a.id) ?? undefined} selected={(!keep && day) || undefined} onPick={toDay} />
+      {!editing && (reserving(today) || inReserve) && (
+        <button type="button" className="res-row" aria-pressed={keep} disabled={taken(RESERVE, a.id)} onClick={() => toDay(RESERVE)}>
+          Reserve<span className="res-mini">{Array.from({ length: RESERVED }, (_, i) => mine[i]).map((k, i) => (k ? <Cover key={k.id} album={album(k.albumId)} size={30} /> : <i key={i} />))}</span>
+        </button>
+      )}
+    </>
+  );
   const layers = (
     <>
-      <OnTop>{popup('day', 'Which day?', <DayPicker mode="any" albumId={a.id} allow={editing?.date ?? ownDay(a.id) ?? undefined} selected={day ?? undefined} onPick={(k) => { setDay(k); none(); }} />, 'normal', 378) || null}</OnTop>
+      <OnTop>{popup('day', 'Which day?', days, 'normal', 378) || null}</OnTop>
       <OnTop>{layer === 'mood' ? <MoodSheet key="m" album={a} value={mood} onChange={setMood} onClose={() => { none(); if (moodKey !== was.current) felt(mood); }} /> : null}</OnTop>
       <OnTop>{popup('track', 'Favourite track', <TrackPicker album={a} value={fav} onPick={(v) => { setFav(v); none(); }} />, 'tall', 392) || null}</OnTop>
       <OnTop>{layer === 'discard' ? <AskSheet key="x" title={editing ? 'Discard your changes?' : 'Discard this log?'} yes="Discard" no="Keep it" danger onNo={none} onYes={() => onward.current()} />
@@ -211,6 +248,7 @@ export function LogSheet({ spec }: { spec: Spec }) {
         </span>
       </div>
       {editing && <button type="button" className="log-row" onClick={() => setLayer('delete')}><Icon name="trash" size={21} />Delete log</button>}
+      {inReserve && <button type="button" className="log-row" onClick={() => { closeSheet(); removeKept(inReserve); }}><Icon name="trash" size={21} />Remove from reserve</button>}
     </div>
   );
   const bar = <button type="button" className="mainbar" title={CTRL_ENTER} disabled={!canSave} onClick={save}>{saveText}</button>;
@@ -269,7 +307,8 @@ export function LogSheet({ spec }: { spec: Spec }) {
   );
 }
 
-function Finder({ typed, focus, onPick, big }: { typed: { current: string }; focus: boolean; onPick: (id: string) => void; big: boolean }) {
+/** `keeping`: for the reserve, so what's in it already doesn't have to be offered. */
+function Finder({ typed, focus, onPick, big, keeping }: { typed: { current: string }; focus: boolean; onPick: (id: string) => void; big: boolean; keeping: boolean }) {
   const search = useAlbumSearch(typed);
   const [auto] = useState(big || (focus && !typed.current));
   const open = search.q.trim();
@@ -281,7 +320,7 @@ function Finder({ typed, focus, onPick, big }: { typed: { current: string }; foc
       </div>
       <div className="sheet-scroll find-list">
         {open && <AlbumResults search={search} big={big} onPick={(a) => onPick(a.id)} onLogged={(a) => { closeSheet(); openAlbum(a.id); }} />}
-        {(!open || search.failed) && <SavedAlbums big={big} onPick={(a) => onPick(a.id)} />}
+        {(!open || search.failed) && <SavedAlbums big={big} reserve={!keeping} onPick={(a) => onPick(a.id)} />}
       </div>
     </>
   );

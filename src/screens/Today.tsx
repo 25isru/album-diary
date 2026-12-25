@@ -6,7 +6,7 @@ import { daysBetween, fmtLong, logWhen, relDay, YEAR, YEAR_END, YEAR_START } fro
 import { fitBox } from '../data/fit';
 import { useSize } from '../data/media';
 import {
-  friendJoined, friendOf, hasNoDay, logOn, logsOf, longestStreak, openSheet, pendingRecs, scheduledOn, startDay, todayKey, useData, userName
+  friendJoined, friendOf, hasNoDay, logOn, logsOf, longestStreak, openSheet, pendingRecs, reserveOf, scheduledOn, startDay, todayKey, useData, userName
 } from '../data/store';
 import { pickDay, removeFromDay } from '../data/actions';
 import { AMBER, toneVars } from '../data/tone';
@@ -105,9 +105,12 @@ function Ask({ w, h, short, before, wait, stacked }: { w: number; h: number; sho
   const date = first ? YEAR_START : before ? undefined : today;
   const left = daysBetween(today, YEAR_START);
   const cell = w / n;
+  // Already heard, for a day like this. Without anything saved, their covers have the strip.
+  const kept = before ? [] : reserveOf(state, me).map((k) => k.albumId);
+  const strip = saved.length ? saved : kept;
 
   const pad = phone ? 16 : 24;
-  const room = h - (stacked ? 58 : 44) - 12 - 76 - (saved.length || wait ? 46 + cell : 24) - 8;
+  const room = h - (stacked ? 58 : 44) - 12 - 76 - (strip.length || wait ? 46 + cell : 24) - 8;
   const max = phone ? Math.round(Math.min(56, w * 0.123) * (short ? 0.92 : 1)) : 120;
   const lh = phone ? 0.98 : 0.95;
   const track = phone ? -0.035 : -0.04;
@@ -124,11 +127,14 @@ function Ask({ w, h, short, before, wait, stacked }: { w: number; h: number; sho
       <button type="button" className="field dark" onClick={() => openSheet({ kind: 'log', date, search: true })}>
         <Icon name="search" size={20} stroke={2.1} /><span>{first ? 'Pick your first album' : 'Search any album'}</span>
       </button>
-      {saved.length > 0 ? (
+      {strip.length > 0 ? (
         <div className="ask-saved">
-          <a href="#/later" className="ask-more">Listen later<Icon name="right" size={phone ? 18 : 20} stroke={2.6} /></a>
+          <div className="ask-links">
+            {saved.length > 0 && <a href="#/later" className="ask-more">Listen later<Icon name="right" size={phone ? 18 : 20} stroke={2.6} /></a>}
+            {kept.length > 0 && <button type="button" className="ask-more" onClick={() => openSheet({ kind: 'log', date })}>Reserve<Icon name="right" size={phone ? 18 : 20} stroke={2.6} /></button>}
+          </div>
           <div className="ask-strip">
-            {saved.map((id) => <button key={id} type="button" className="flat" aria-label={album(id).title} title={album(id).title} style={{ width: cell }} onClick={() => openSheet({ kind: 'log', albumId: id, date })}><Cover album={album(id)} px={cell} /></button>)}
+            {strip.map((id) => <button key={id} type="button" className="flat" aria-label={album(id).title} title={album(id).title} style={{ width: cell }} onClick={() => openSheet({ kind: 'log', albumId: id, date })}><Cover album={album(id)} px={cell} /></button>)}
           </div>
         </div>
       ) : wait ? <div className="ask-saved" aria-hidden="true"><div className="ask-more" /><div className="ask-strip">{Array.from({ length: n }, (_, i) => <i key={i} style={{ width: cell, height: cell }} />)}</div></div> : null}

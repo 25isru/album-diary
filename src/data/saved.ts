@@ -34,6 +34,7 @@ export function readSaved(): Saved | null {
     // Kept by an older version of the app.
     for (const l of s.state.logs) l.mood ??= [];
     s.state.read ??= {};
+    s.state.reserve ??= [];
     return s;
   }, null);
 }

@@ -5,7 +5,7 @@ import { clock } from './demo';
 import albums from './demoAlbums.json';
 import { tidy } from './mood';
 import { TONE_VERSION } from './tone';
-import type { Album, Comment, LaterItem, Log, Mood, Rec, Sign, State, UserId } from './types';
+import type { Album, Comment, Kept, LaterItem, Log, Mood, Rec, Sign, State, UserId } from './types';
 
 const REVIEWS = [
   'Knew it was good. Didn’t know it was this good.',
@@ -243,6 +243,8 @@ interface Told {
   rec?: Rec;
   /** It was in your Listen later, from this day on, and had its day from this one. */
   saved?: LaterItem & { from: string | null };
+  /** Heard then, and in the reserve until the day it's for. */
+  kept?: string;
 }
 export interface Year {
   told: Told[];
@@ -374,6 +376,20 @@ export function demoYear(me: UserId, friend: UserId): Year {
     }
   }
 
+  // Some waited in the reserve for a day it was needed. Never more than four at a time: it holds five, and one is yours to try.
+  const r = dice(38);
+  for (const id of [me, friend]) {
+    const theirs = told.filter((t) => t.log.userId === id).sort((x, y) => (x.log.date < y.log.date ? -1 : 1));
+    const from = (t: Told) => t.kept!.slice(0, 10);
+    for (const t of theirs) {
+      const ahead = r.int(5, 34);
+      const day = addDays(t.log.date, -ahead);
+      if (t.log.relisten || t.rec || t.saved || day < addDays(YEAR_START, 3) || !r.chance(0.24)) continue;
+      const busy = theirs.filter((x) => x.kept && from(x) <= t.log.date && x.log.date >= day);
+      if (busy.length < 4 && !busy.some((x) => from(x) === day)) t.kept = `${day}T${pad(r.int(18, 23))}:${pad(r.int(0, 59))}:00`;
+    }
+  }
+
   const had = new Set(told.filter((t) => t.log.userId === me).map((t) => t.log.albumId));
   const never = d.shuffle(all.map((x) => `it${x.id}`).filter((id) => !had.has(id)));
   const passed = Array.from({ length: 11 }, (_, i) => {
@@ -396,18 +412,23 @@ export function demoState(base: State, friend: UserId, { told, passed, left }: Y
   const recs: Rec[] = [];
   const later: LaterItem[] = [];
   const revealed: string[] = [];
+  const reserve: Kept[] = [];
   const settle = (day: string) => day <= today;
-  for (const { log, comments: said, seen, rec, saved } of told) {
+  for (const { log, comments: said, seen, rec, saved, kept } of told) {
     // Today is yours to log, and your friend already has.
     const theirs = log.userId === friend && log.date === today;
     const there = theirs || (log.createdAt <= now && log.date < today);
     if (there) {
       const createdAt = theirs && log.createdAt > now ? pushed(now, -40) : log.createdAt;
-      logs.push({ ...log, createdAt: createdAt < today && theirs ? `${today}T00:00:00` : createdAt, likes: log.likes.filter((l) => l.at <= now) });
+      logs.push({ ...log, ...(kept && { heard: kept.slice(0, 10) }), createdAt: createdAt < today && theirs ? `${today}T00:00:00` : createdAt, likes: log.likes.filter((l) => l.at <= now) });
       comments.push(...said.filter((c) => c.createdAt <= now));
       if (seen && settle(seen)) revealed.push(`${log.userId === me ? friend : me}:${log.id}`);
     }
     if (rec && rec.createdAt <= now) recs.push({ ...rec, status: there ? 'logged' : 'pending' });
+    if (kept && kept <= now && !there) {
+      const { id, userId, albumId, rating, review, favTrack, relisten, mood } = log;
+      reserve.push({ id: `demo-kept-${id}`, userId, albumId, createdAt: kept, rating, review, favTrack, relisten, mood });
+    }
     if (saved && saved.addedAt <= now && !there) {
       const { from, ...item } = saved;
       later.push({ ...item, scheduledFor: from && settle(from) && log.date > today ? log.date : null });
@@ -423,6 +444,7 @@ export function demoState(base: State, friend: UserId, { told, passed, left }: Y
   const next = told.filter((t) => t.log.userId === friend && t.log.date > today).slice(0, 60);
   const taken = new Set(logs.filter((l) => l.userId === friend).map((l) => l.albumId));
   const mineToo = new Set(recs.filter((r) => r.from === me && r.status === 'pending').map((r) => r.albumId));
+  reserve.forEach((k) => k.userId === friend && taken.add(k.albumId));
   next.filter((t) => !taken.has(t.log.albumId) && !mineToo.has(t.log.albumId)).forEach((t, i) => {
     const n = i < 14 && [0, 1, 3, 4, 7, 12].includes(i) ? t.log.date : null;
     if (n || i % 2) later.push({ id: `demo-theirs-${i}`, userId: friend, albumId: t.log.albumId, addedAt: `${addDays(today, -i - 1)}T12:00:00`, source: 'self', scheduledFor: n });
@@ -430,7 +452,7 @@ export function demoState(base: State, friend: UserId, { told, passed, left }: Y
   return {
     ...base,
     users: { ...base.users, [me]: { ...base.users[me], joined: `${YEAR_START}T09:00:00` }, [friend]: { ...base.users[friend], joined: `${YEAR_START}T09:20:00` } },
-    logs, comments, recs, later, signs, revealed,
+    logs, comments, recs, later, signs, reserve, revealed,
     lastSeen: { [me]: `${addDays(today, -1)}T12:00:00`, [friend]: `${addDays(today, -1)}T12:00:00` },
     read: {}
   };

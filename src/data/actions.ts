@@ -1,7 +1,8 @@
 // Album actions shared by the album page, search rows and lists, each with its message.
 import { album, shortTitle } from './albums';
 import { fmtDay } from './dates';
-import { addToLater, getState, laterItem, openSheet, removeFromLater, schedule, todayKey, toast, undoPoint } from './store';
+import { addToLater, dropKept, getState, laterItem, openSheet, removeFromLater, saveLog, schedule, todayKey, toast, undoPoint } from './store';
+import type { Kept } from './types';
 
 /** Saves an album to Listen later, or takes it out again. */
 export function toggleLater(albumId: string) {
@@ -35,6 +36,20 @@ export function saveForDay(albumId: string, day: string) {
 
 export function pickDay(albumId: string) {
   openSheet({ kind: 'date', title: 'Which day?', mode: 'future', albumId, selected: scheduledFor(albumId) ?? undefined, onPick: (key) => saveForDay(albumId, key) });
+}
+
+/** One from the reserve, on the day it's needed. */
+export function logKept(k: Kept, day: string) {
+  const undo = undoPoint();
+  const { albumId, rating, review, favTrack, relisten, mood } = k;
+  saveLog({ albumId, date: day, rating, review, favTrack, relisten, mood });
+  toast(day === todayKey() ? `Logged ${shortTitle(album(albumId).title)}` : `Logged for ${fmtDay(day)}`, undo);
+}
+/** Out of the reserve, without a day. */
+export function removeKept(k: Kept) {
+  const undo = undoPoint();
+  dropKept(k.id);
+  toast(`Removed ${shortTitle(album(k.albumId).title)}`, undo);
 }
 
 /** Take an album off its day. It stays in Listen later, with no day. */

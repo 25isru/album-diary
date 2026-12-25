@@ -87,7 +87,7 @@ export function MoodFace({ mood, h, day, line, live, aged }: { mood: readonly Mo
 }
 
 /** On a log, beside the stars. */
-export function LogFace({ log, a, h }: { log: Log; a: Album; h: number }) {
+export function LogFace({ log, a, h }: { log: Pick<Log, 'mood' | 'date'>; a: Album; h: number }) {
   if (!log.mood.length) return null;
   return <span className="log-face" role="img" aria-label={words(log.mood)} title={words(log.mood)}><MoodFace mood={log.mood} h={h} day={log.date} line={lineOn(a.cover.bg)} /></span>;
 }

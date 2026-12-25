@@ -1753,7 +1753,7 @@ with_('tabs', 4, () => { const v = all('.tabbar a'); return v.length > 3 ? v : n
   yield 0.2;
 }, { idle: 1 });
 
-const OPENS = '.screen .covers button';
+const OPENS = '.screen .covers:not(.five) button'; // Not the reserve: those open the log popup.
 with_('open', 5, (c) => {
   if (c.playing || !/^#\/(library|later)/.test(location.hash) || document.querySelector('.later .x-box:not(.on-hover)')) return null;
   const v = rows(c, 2).filter((L) => L.els.some((e) => e.closest(OPENS)));

@@ -1,6 +1,6 @@
 import { useState, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react';
 import { album } from '../data/albums';
-import { logWhen } from '../data/dates';
+import { fmtDay, logWhen } from '../data/dates';
 import { fitsLine } from '../data/fit';
 import { pickedWhen, pickOf } from '../data/picks';
 import { isHidden, reveal, todayKey, toggleLike, useData, userName } from '../data/store';
@@ -108,8 +108,16 @@ export function whenOf(v: LogView, when: string, size = 14, room = Infinity): st
   return room === Infinity || fitsLine(`${v.who} ${both}`, size, room) ? both : pick;
 }
 
-export const Who = ({ v, when, size = 14, room }: { v: LogView; when: string; size?: number; room?: number }) => (
-  <span className="who ellipsis" style={{ fontSize: size, lineHeight: `${Math.round(size * 1.3)}px` }}><b>{v.who}</b> {whenOf(v, when, size, room)}</span>
+/** On its own page, one from the reserve says when it was heard instead: "yesterday, heard 27 June". Whose pick it was is said there anyway. */
+function heardOf({ who, log }: LogView, size: number, room = Infinity): string | null {
+  if (!log.heard || log.heard === log.date) return null;
+  const heard = `heard ${fmtDay(log.heard)}`;
+  const both = `${pickedWhen(log, todayKey())}, ${heard}`;
+  return room === Infinity || fitsLine(`${who} ${both}`, size, room) ? both : heard;
+}
+
+export const Who = ({ v, when, size = 14, room, page }: { v: LogView; when: string; size?: number; room?: number; page?: boolean }) => (
+  <span className="who ellipsis" style={{ fontSize: size, lineHeight: `${Math.round(size * 1.3)}px` }}><b>{v.who}</b> {(page && heardOf(v, size, room)) || whenOf(v, when, size, room)}</span>
 );
 
 /** What was said about it, once it can be seen: the review, how it felt (`short`: in one word, beside the track) and the favourite track. */
@@ -138,7 +146,7 @@ export function LogBlock({ log, slot, when, w, cover: most = 132, title = 24, ac
   const open = () => (page ? openAlbum(a.id) : openLog(log.id));
   const text = (
     <>
-      <Who v={v} when={when ?? logWhen(log.createdAt, log.date, todayKey())} room={w - cover - 28} />
+      <Who v={v} when={when ?? logWhen(log.createdAt, log.date, todayKey())} room={w - cover - 28} page={page} />
       <Title text={a.title} as={page ? 'h1' : 'span'} w={w - cover - 28} h={cover - 98 + (cover > 140 ? 6 : 2)} max={title} min={15} track={-0.02} />
       <By a={a} />
     </>

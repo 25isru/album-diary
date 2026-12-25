@@ -51,12 +51,23 @@ service cloud.firestore {
       allow create, update: if member() && text(data().title, 300) && text(data().artist, 300);
     }
 
-    function validLog() {
-      return day(data().date) && text(data().albumId, 40)
+    // What you said about an album.
+    function said() {
+      return text(data().albumId, 40)
         && data().rating is number && data().rating >= 0 && data().rating <= 5
         && text(data().review, 5000) && text(data().favTrack, 300)
-        && data().relisten is bool && data().likes is list
+        && data().relisten is bool
         && (!('mood' in data()) || (data().mood is list && data().mood.size() <= 3));
+    }
+
+    // The reserve: heard and rated, but not on a day yet. The other can't see it.
+    match /users/{uid}/reserve/{id} {
+      allow read, delete: if member() && uid == me();
+      allow create, update: if member() && uid == me() && data().userId == me() && said();
+    }
+
+    function validLog() {
+      return day(data().date) && said() && data().likes is list && (!('heard' in data()) || day(data().heard));
     }
     match /logs/{id} {
       allow read: if member();

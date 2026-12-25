@@ -11,6 +11,17 @@ export function cleanTitle(raw: string): string {
   return title.replace(/\s+\d+(st|nd|rd|th) anniversary$/i, '') || raw.trim();
 }
 
+/**
+ * A track without its remaster tag: "Five Years (2012 Remaster)", "Hey Jude - Remastered 2015". One that says more, like
+ * "(Live, Remastered)", stays as it is.
+ */
+export function cleanTrack(raw: string): string {
+  const tag = /\s*(?:[([]([^()[\]]*)[)\]]|\s[-–—]\s+([^-–—]*))\s*$/.exec(raw);
+  const says = tag?.[1] ?? tag?.[2] ?? '';
+  if (!/\bremaster(ed)?\b/i.test(says) || norm(says).replace(/\b(re|digital|digitally|remaster|remastered|version|stereo|mono|\d{4})\b/g, '').trim()) return raw;
+  return raw.slice(0, tag!.index).trim() || raw;
+}
+
 /** A title short enough for a one-line message: "The Idler Wheel Is Wiser…". */
 export function shortTitle(title: string, max = 28): string {
   if (title.length <= max) return title;

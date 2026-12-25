@@ -2,14 +2,14 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { album, searchAlbums } from '../data/albums';
 import { artistsIn, nameKey, type Artist } from '../data/artists';
 import { fmtDay, fmtLong } from '../data/dates';
-import { friendOf, laterItem, pendingRecs, todayKey, useData, userName } from '../data/store';
+import { friendOf, keptAs, laterItem, pendingRecs, reserveOf, todayKey, useData, userName } from '../data/store';
 import { toggleLater } from '../data/actions';
 import type { Album, Log } from '../data/types';
 import { used } from '../data/usage';
 import { Cover } from './Cover';
 import { By, openArtist, Opens } from './Log';
 import { Icon, type IconName } from './Icon';
-import { BoneRow, IconButton } from './ui';
+import { BoneRow, IconButton, Stars } from './ui';
 
 // Finding an album: the search itself, its field, and what it found. The log popup and Listen later both use it.
 
@@ -154,7 +154,7 @@ export function AlbumResults({ search: s, onPick, onLogged = onPick, big, artist
         const log = logged.get(a.id);
         const day = laterItem(state, me, a.id)?.scheduledFor;
         const kind = a.kind === 'ep' ? ', EP' : a.kind === 'single' ? ', single' : '';
-        const sub = log ? <b>Logged {fmtDay(log.date)}</b> : day && day >= todayKey() ? <b>{day === todayKey() ? 'Today' : fmtLong(day)}</b> : artists ? <By a={a} year after={kind} className="" /> : <>{byLine(a)}{kind}</>;
+        const sub = log ? <b>Logged {fmtDay(log.date)}</b> : keptAs(state, me, a.id) ? <b>In reserve</b> : day && day >= todayKey() ? <b>{day === todayKey() ? 'Today' : fmtLong(day)}</b> : artists ? <By a={a} year after={kind} className="" /> : <>{byLine(a)}{kind}</>;
         const row = <AlbumRow key={a.id} a={a} big={big} sub={sub} onClick={() => { used('found', { i }); (log ? onLogged(a, log) : onPick(a)); }}><MarkButton a={a} /></AlbumRow>;
         if (i !== Math.min(after, s.results.length - 1)) return row;
         const names = who.map((x) => <ArtistRow key={`by ${x.name}`} artist={x} logged={loggedOf(x.name)} />);
@@ -164,8 +164,8 @@ export function AlbumResults({ search: s, onPick, onLogged = onPick, big, artist
   );
 }
 
-/** The albums you already have lined up: your friend's picks, then Listen later. Then the last ones they heard and you haven't. */
-export function SavedAlbums({ onPick, picksOnly, big }: { onPick: (a: Album) => void; picksOnly?: boolean; big?: boolean }) {
+/** The albums you already have lined up: the reserve if it's asked for, your friend's picks, then Listen later. Then the last ones they heard and you haven't. */
+export function SavedAlbums({ onPick, picksOnly, reserve, big }: { onPick: (a: Album) => void; picksOnly?: boolean; reserve?: boolean; big?: boolean }) {
   const { state, ready } = useData();
   const me = state.me;
   const today = todayKey();
@@ -174,7 +174,8 @@ export function SavedAlbums({ onPick, picksOnly, big }: { onPick: (a: Album) => 
   if (!ready) return <div aria-busy="true">{[170, 130, 190, 140].map((w, i) => <BoneRow key={i} w={w} />)}</div>;
   const recs = pendingRecs(state, me);
   const mine = state.later.filter((i) => i.userId === me);
-  lined.current ??= new Set([...recs, ...mine].map((x) => x.albumId));
+  const kept = reserveOf(state, me);
+  lined.current ??= new Set([...recs, ...mine, ...kept].map((x) => x.albumId));
   const known = new Set([...lined.current, ...state.logs.filter((l) => l.userId === me).map((l) => l.albumId)]);
   const theirs = picksOnly ? [] : [...new Set(state.logs
     .filter((l) => l.userId !== me && !known.has(l.albumId))
@@ -190,6 +191,10 @@ export function SavedAlbums({ onPick, picksOnly, big }: { onPick: (a: Album) => 
   };
   return (
     <>
+      {reserve && kept.length > 0 && <section aria-label="Reserve"><h2 className="list-head">Reserve</h2>{kept.map((k) => {
+        const a = album(k.albumId);
+        return <AlbumRow key={k.id} a={a} big={big} sub={<span className="res-sub"><Stars rating={k.rating} size={14} />Heard {fmtDay(k.createdAt.slice(0, 10))}</span>} onClick={pick('reserve', a)} />;
+      })}</section>}
       {recs.length > 0 && <section aria-label={`From ${userName(friendOf(me))}`}><h2 className="list-head">From {userName(friendOf(me))}</h2>{recs.map((r) => {
         const a = album(r.albumId);
         return <AlbumRow key={r.id} a={a} big={big} sub={r.note ? `“${r.note}”` : byLine(a)} onClick={pick('picks', a)} />;

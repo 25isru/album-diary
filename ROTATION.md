@@ -23,8 +23,8 @@ This is what it's for, what never bends, how it looks, everything it can do, and
 
 ## Rules that don't bend
 
-1. **A rating is a spoiler.** The other's stars, review, favourite track and moods are hidden until you tap, or until you've logged that album yourself. Nothing else may give them away: no push, no order in a list, no number, nothing Fiona does or is given. Comments are the exception: both of you can always read and write them.
-2. **One album a day, on any day.** Today, one you missed, one that's coming. A log always has a rating. An album on a day without one is a plan. There is no separate thing called scheduling.
+1. **A rating is a spoiler.** The other's stars, review, favourite track and moods are hidden until you tap, or until you've logged that album yourself. Nothing else may give them away: no push, no order in a list, no number, nothing Fiona does or is given. Comments are the exception: both of you can always read and write them. What's in the reserve isn't seen at all until it's used.
+2. **One album a day, on any day.** Today, one you missed, one that's coming. A log always has a rating. An album on a day without one is a plan. There is no separate thing called scheduling. A second album goes on a day you missed, or in the reserve: up to five, heard and rated, for days you can't.
 3. **It doesn't punish and it doesn't boss you around.** Miss a day and the square stays empty, the run starts over, Fiona gets hungry. No points, nothing earned is ever taken back, and the app suggests but never tells you what to do.
 4. **You decide what reaches you.** Every kind of push has a switch of its own in Settings.
 5. **Everything can be taken back.** It has Undo, or the same tap undoes it, or it asks first. Nothing is logged, sent or used up by itself.
@@ -48,7 +48,7 @@ The direction is called **Bold**. One rule carries it: *one album is a block in 
 - **Movement** says where something came from: a cover grows into its page. It moves only position and opacity.
 - **Stats** pack themselves: every one says which sizes it can take, the most interesting comes first, and one without enough to say stays away. Comparing the two of you is *one* of them, never the theme.
 
-**Words.** Only what a real app would say. No explaining, no cheering, no jokes in the interface. Say what happened: "Moved to 9 January". Call a thing the same everywhere: *log*, *Listen later*, *Coming up*, *No day yet*, *pick*, *sign*, *Fiona*. Titles in messages go through `shortTitle`.
+**Words.** Only what a real app would say. No explaining, no cheering, no jokes in the interface. Say what happened: "Moved to 9 January". Call a thing the same everywhere: *log*, *Listen later*, *Coming up*, *No day yet*, *Reserve*, *pick*, *sign*, *Fiona*. Titles in messages go through `shortTitle`.
 
 ## Fiona
 
@@ -72,7 +72,8 @@ Paths are in `src/`.
 |---|---|---|
 | Today | Your album, or the question. The other's log of today, and until there is one, on a wide screen, the last one they had. The month below. Countdown before the year, "That was 2027" after it | `screens/Today` |
 | Log popup | Stars in halves, review, favourite track, up to three moods, listened before, any free day. Without stars it becomes a plan. Key `L` | `sheets/LogSheet` |
-| Finding an album | Apple first, MusicBrainz for what Apple lacks. Before you type: picks, what you saved, what the other has heard and you haven't | `components/AlbumPicker`, `data/albums`, `data/musicbrainz` |
+| Reserve | Five places for albums you've heard and rated but not given a day. In under the calendar in the log popup, out again from Today, the log popup or Listen later, on the day you need one: then it's a log like any other, and its page says when you heard it. During the year only | `sheets/LogSheet`, `screens/Later`, `data/store` |
+| Finding an album | Apple first, MusicBrainz for what Apple lacks. Before you type: the reserve, picks, what you saved, what the other has heard and you haven't | `components/AlbumPicker`, `data/albums`, `data/musicbrainz` |
 | Moods | Drag her face over a map of 25 words, calm to loud and bright to dark. Fiona pulls that face herself when you set it, when you log it, and about once a minute until your next album. Only for your own | `components/Mood`, `data/mood` |
 | Calendar, month, year | Tap a day to open or fill it, drag an album to move or swap it | `components/Month`, `screens/Month`, `screens/Year` |
 
@@ -93,7 +94,7 @@ Paths are in `src/`.
 | Album | Play, lyrics, save, send, log. What each of you thought. How long it is, and its tracks with 30 seconds of each | `screens/Album` |
 | Artist | What you've logged of theirs, and what's left | `screens/Artist` |
 | Library | Yours, the other's, or both; by decade, genre, rating and mood; six ways to sort | `screens/Library`, `components/MoodPick` |
-| Listen later | Coming up by day, the rest without one, drag between them, pick for me. The other's too, with your picks they haven't got to: to look at and save from, not to change | `screens/Later`, `screens/TheirLater`, `components/LaterParts` |
+| Listen later | Coming up by day (rated ones too), the reserve, the rest without a day, drag between them, pick for me. The other's too, with your picks they haven't got to: to look at and save from, not to change | `screens/Later`, `screens/TheirLater`, `components/LaterParts` |
 | Play and lyrics | Opens the music app you chose, Genius for the words | `components/PlayLink`, `data/lyrics` |
 
 **Looking back**
@@ -136,6 +137,7 @@ Paths are in `src/`.
 | **Likes a log** | "Alex liked Blue", once | Likes and comments | yes | tap again | notices |
 | **Comments** | "Alex commented on Blue" and the comment | Likes and comments | yes | delete, then Undo | |
 | **Sends a pick** | "Alex picked Blue" and the note | Picks from … | yes | Undo | counts, once it's listened to |
+| **Puts one in reserve** | nothing: the database doesn't let them see it. Using it is logging | | no | Undo | feeds her on the day it's used |
 | **Saves or plans** | nothing; it's on the list they can look at, and plans show faintly in their calendar | | no | Undo | may drag a saved one out |
 | **Shows a rating** | nothing, ever | | | stays shown | |
 | **Gives a sign** | "Fiona has something for you", never the words | Signs from … | no: a red dot on Fiona | asks first | carries it |
@@ -148,11 +150,11 @@ Paths are in `src/`.
 - **The bell** is worked out in `data/inbox`, shared with the server so the number on the icon is right. A page about one log or album says `useSaw`, and then what's under the bell about it counts as seen, while the app is in front of you. Signs aren't in it on purpose: Fiona brings those.
 - **The spoiler.** `isHidden` in `data/store`, `v.hidden` in `components/Log`. Stats, moods in Library and Favourite tracks only count `seen` logs, and don't say how many are left out. A hidden rating goes last in every order. A block whose rating is shown keeps its size.
 - **Was it a pick?** Only `pickOf` in `data/picks` says so: sent to whoever logged it, before they did. A pick that's passed on is just gone from the list, without a word.
-- **Undo.** Take `undoPoint()` *before* the action and hand it to `toast`. It covers logs, comments, picks and Listen later. It doesn't cover signs or Settings.
+- **Undo.** Take `undoPoint()` *before* the action and hand it to `toast`. It covers logs, comments, picks, Listen later and the reserve. It doesn't cover signs or Settings.
 - **The date.** Always `todayKey()`, `now()` and `nowStamp()`, never `new Date()`: the demo has a day of its own. Days count from when you joined (`startDay`). Check 31 December to 1 January at both ends, and midnight with the app open.
 - **Before there are two.** Until the other has signed in there's nobody to name (`friendJoined`, `friendName`). Then there are the first days, when there's nearly nothing.
 - **The demo.** Has to have the new thing in it, all through the year and for both of you (`data/demoData`). Nothing may be written there. `state.me` is who you are in it, `account()` who's signed in.
-- **What's saved.** The type, the defaults for older documents (`DEFAULTS` in `data/store`), older copies on the device (`data/saved`), `firestore.rules` (each writes only their own; the other may like, answer a pick, or say a sign got there).
+- **What's saved.** The type, the defaults for older documents (`DEFAULTS` in `data/store`), older copies on the device (`data/saved`), `firestore.rules` (each writes only their own; the other may like, answer a pick, or say a sign got there). Both can read all of it, but the reserve is under `users/<you>/`, where only you can.
 - **What the server shares.** `dates`, `titles`, `types`, `inbox`, `picks`, `reminders`, `dinner`, `genreLookup` and `musicbrainz` run there too. Changed one? Deploy the functions as well.
 - **Fiona.** `components/Cat` tells her what's going on. New rows of covers and bars are places to stand, new popups are something to climb on, new buttons at the bottom something not to cover.
 - **Stats and Library.** Something you can say about an album is something to count and to narrow down by. A stat opens the Library or the month it's about.
@@ -166,6 +168,7 @@ Paths are in `src/`.
 | What a log holds | type, defaults, rules (`validLog`), log popup, `Said`, Post, `Heard` on the album page, the heights in Feed (`roomy`), Today, stats, the filters in Library, demo, usage, the spoiler |
 | What you can do with an album | album page, rows in the pickers, Listen later, artist page, Fiona's hands |
 | How albums are found or told apart | search, artist page, `nameKey`, genres on the server, her things and secrets, which go by genre, year and name |
+| What the reserve does | `RESERVE` stands where a day would in the log popup; `saveLog` takes the album out and keeps the day as `heard`; Today, Listen later, album and artist page, search, the demo |
 | Which days count | `dates`, `store` (streaks, missed days), `dinner`, `unlocks`, `reminders`, calendar, day picker, Coming up |
 | Which logs count in a year | `counting` in `data/stats`: Stats and Favourite tracks |
 | A page | `App`, `router` (which tab it belongs to), where Back goes, the bar, the opening animation, whether Fiona lives there |
@@ -190,6 +193,8 @@ Paths are in `src/`.
 - **Looks:** glow, glass and gradients; cards; a calm flat version ("too boring"); themes like vinyl or crates ("doing too much"); stats as coloured stripes; one lone coloured row; evened-out colours; stats tidied into fixed places.
 - **Texts that explain** how the app works.
 - **Scheduling as its own thing.** It's logging, for another day.
+- **Several albums on one day.** The second goes in the reserve.
+- **A row in the track list** for how many and how long. It looked like a track without a name. It's under the artist.
 - **The other's picks as a block on Today.** They're under the bell and on top of Listen later.
 - **Apple's genres.** "Alternative" says nothing. They come from MusicBrainz.
 - **Lyrics in the app**, on a page or in Fiona's paws. Not ours to show, and it felt forced. The link to Genius stays.
@@ -201,7 +206,6 @@ Paths are in `src/`.
 
 **Proposed, not decided. Don't build without a yes.**
 
-- **Reserve:** listen ahead without a day, use it on a bad one. Five at most, hidden until used, never used by itself. A second album in a day would go there, instead of a day having several.
 - **Album length** in Listen later, which also makes the hours in Stats real (now guessed from the number of tracks). The album page has it.
 - **Listening mode:** the tracks open while you listen, a heart and a note for each. After January.
 - **An ending** for the year, more than "That was 2027".

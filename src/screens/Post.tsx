@@ -76,7 +76,7 @@ export function Post({ logId }: { logId: string }) {
           <button type="button" className="flat" aria-label={`${a.title}, the album`} style={{ height: Math.min(half, h - 216) }} onClick={() => openAlbum(a.id)}><Cover album={a} px={half} slot="post" /></button>
           <BackBox onBack={goBack} />
           <div className="talk-head">
-            <div className="talk-who"><Who v={v} when={when} size={17} /><Heart v={v} size={26} /></div>
+            <div className="talk-who"><Who v={v} when={when} size={17} page /><Heart v={v} size={26} /></div>
             {name(half - 56, 56, 52)}
             <div className="talk-stars"><Rating v={v} size={38} text={18} /></div>
           </div>
@@ -96,7 +96,7 @@ export function Post({ logId }: { logId: string }) {
       <div className="album-top">
         <button type="button" className="flat" aria-label={`${a.title}, the album`} onClick={() => openAlbum(a.id)}><Cover album={a} size={cover} slot="post" /></button>
         <div className="album-side">
-          <Who v={v} when={when} size={17} room={w - cover - 44} />
+          <Who v={v} when={when} size={17} room={w - cover - 44} page />
           {name(w - cover - 44, 154, 48, 36)}
           <div className="talk-stars"><Rating v={v} size={Math.min(40, Math.floor((w - cover - 60) / 5))} text={18} /></div>
           <div className="to-end talk-who">{edit || <span />}<Heart v={v} size={26} /></div>

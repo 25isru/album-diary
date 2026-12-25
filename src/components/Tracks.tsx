@@ -50,27 +50,28 @@ const fmtLength = (ms: number) => {
   return [min >= 60 && `${Math.floor(min / 60)} h`, (min % 60 || min < 60) && `${min % 60} min`].filter(Boolean).join(' ');
 };
 
-/** How many there are, how long it all takes, and then each of them. */
+/** How many tracks there are and how long it all takes: "11 tracks, 39 min". One line, which has its place from the start. */
+export function HowLong({ album: a }: { album: Album }) {
+  const t = useTracks(a);
+  if (!t || t.status === 'loading') return <span className="how-long"><Bone on w={120} h={13} /></span>;
+  const list = t.status === 'ok' ? t.tracks : [];
+  const n = list.length || a.tracks;
+  // Without the length of every one of them, there's no saying.
+  const ms = list.every((x) => x.ms > 0) ? list.reduce((sum, x) => sum + x.ms, 0) : 0;
+  return <span className="how-long soft">{[n > 0 && `${n} ${n === 1 ? 'track' : 'tracks'}`, ms > 0 && fmtLength(ms)].filter(Boolean).join(', ')}</span>;
+}
+
+/** Each of an album's tracks. */
 export function AlbumTracks({ album: a }: { album: Album }) {
   const t = useTracks(a);
   // Ones that arrive while the page is still opening wait for it to finish.
   const still = useStill();
   const [here] = useState(t?.status === 'ok');
   if (!t || t.status === 'loading' || !(still || here)) {
-    return <div aria-busy="true" aria-label="Loading tracks">{[24, 46, 34, 58, 40, 52, 30].map((w, i) => <div key={i} className={`track-row waiting-row${i ? '' : ' track-sum'}`}><Bone on w={`${w}%`} h={13} /></div>)}</div>;
+    return <div aria-busy="true" aria-label="Loading tracks">{[24, 46, 34, 58, 40, 52, 30].map((w, i) => <div key={i} className="track-row waiting-row"><Bone on w={`${w}%`} h={13} /></div>)}</div>;
   }
   if (t.status === 'none') return null;
-  // Without the length of every one of them, there's no saying.
-  const ms = t.tracks.every((x) => x.ms > 0) ? t.tracks.reduce((sum, x) => sum + x.ms, 0) : 0;
-  return (
-    <div className="rv">
-      <div className="track-row track-sum">
-        <span className="track-play"><span className="grow">{t.tracks.length} {t.tracks.length === 1 ? 'track' : 'tracks'}</span>{ms > 0 && <span>{fmtLength(ms)}</span>}</span>
-        <span className="lyrics" />
-      </div>
-      {t.tracks.map((x, i) => <TrackRow key={`${x.disc}-${x.n}-${x.name}`} album={a} n={i + 1} name={x.name} ms={x.ms} />)}
-    </div>
-  );
+  return <div className="rv">{t.tracks.map((x, i) => <TrackRow key={`${x.disc}-${x.n}-${x.name}`} album={a} n={i + 1} name={x.name} ms={x.ms} />)}</div>;
 }
 
 function PlayButton({ albumId, name }: { albumId: string; name: string }) {

@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { COUNTRY } from './albums';
 import { musicBrainzTracks } from './musicbrainz';
+import { cleanTrack } from './titles';
 import type { Album } from './types';
 
 // Tracklists and 30-second previews from Apple's free iTunes Search API (no key needed).
@@ -18,9 +19,10 @@ export type Tracks = { status: 'loading' } | { status: 'ok'; tracks: Track[] } |
 
 const KEY = 'rotation.tracks.v4';
 const cache = new Map<string, Tracks>();
+const named = (t: Track): Track => ({ ...t, name: cleanTrack(t.name) });
 try {
   const saved = JSON.parse(localStorage.getItem(KEY) || '{}') as Record<string, Track[]>;
-  Object.entries(saved).forEach(([id, tracks]) => cache.set(id, { status: 'ok', tracks }));
+  Object.entries(saved).forEach(([id, tracks]) => cache.set(id, { status: 'ok', tracks: tracks.map(named) }));
 } catch {
   // ignore a broken cache
 }
@@ -71,7 +73,7 @@ async function fetchTracks(a: Album): Promise<Track[] | null> {
   const songs = await get<{ results: ITunesTrack[] }>(`${API}/lookup?id=${a.itunesId}&entity=song&limit=200&country=${COUNTRY}&lang=en_us`);
   const tracks = songs.results
     .filter((t) => t.wrapperType === 'track' && t.trackName)
-    .map((t) => ({ n: t.trackNumber ?? 0, disc: t.discNumber ?? 1, name: t.trackName!, ms: t.trackTimeMillis ?? 0, preview: t.previewUrl ?? null }))
+    .map((t) => ({ n: t.trackNumber ?? 0, disc: t.discNumber ?? 1, name: cleanTrack(t.trackName!), ms: t.trackTimeMillis ?? 0, preview: t.previewUrl ?? null }))
     .sort((x, y) => x.disc - y.disc || x.n - y.n);
   return tracks.length ? tracks : null;
 }

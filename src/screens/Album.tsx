@@ -1,12 +1,14 @@
+import type { CSSProperties } from 'react';
 import { album, knownAlbum, shortTitle } from '../data/albums';
 import { fmtLong, fmtTiny, relDay } from '../data/dates';
 import { useSaw } from '../data/front';
+import { lineWidth } from '../data/fit';
 import { yearAndGenres } from '../data/genres';
 import { albumLyrics } from '../data/lyrics';
 import { useSize } from '../data/media';
 import { dayName, pickDay, removeFromDay, toggleLater } from '../data/actions';
-import { friendJoined, friendName, friendOf, laterItem, openSheet, passRec, pendingRecs, todayKey, toast, undoPoint, useData, userName } from '../data/store';
-import type { Album, Log } from '../data/types';
+import { friendJoined, friendName, friendOf, keptAs, laterItem, openSheet, passRec, pendingRecs, todayKey, toast, undoPoint, useData, userName } from '../data/store';
+import type { Album, Kept, Log } from '../data/types';
 import { back } from '../router';
 import { Cover } from '../components/Cover';
 import { Icon, PlayIcon } from '../components/Icon';
@@ -15,8 +17,8 @@ import { openArtist, openLog, Rating, viewOf } from '../components/Log';
 import { BackBar, Page } from '../components/Page';
 import { PlayLink } from '../components/PlayLink';
 import { Title } from '../components/Title';
-import { AlbumTracks } from '../components/Tracks';
-import { Bone } from '../components/ui';
+import { AlbumTracks, HowLong } from '../components/Tracks';
+import { Bone, Stars } from '../components/ui';
 import { BackBox } from './Post';
 
 /** One album: play it, keep it, send it, log it; what you both thought of it; its tracks. */
@@ -30,15 +32,18 @@ export function AlbumScreen({ id }: { id: string }) {
   const mine = state.logs.filter((l) => l.albumId === id && l.userId === me).sort(newest);
   const theirs = state.logs.filter((l) => l.albumId === id && l.userId === friendOf(me)).sort(newest);
 
+  const kept = keptAs(state, me, id);
+
   const goBack = () => back('/library');
   const log = <button type="button" className="mainbar" disabled={!known} onClick={() => openSheet({ kind: 'log', albumId: id })}>{mine.length ? 'Log again' : 'Log it'}</button>;
   const by = known ? (
     <>
       <button type="button" className="flat artist-link" onClick={() => openArtist(a.artist)}>{a.artist}</button>
       <span className="soft">{yearAndGenres(a)}</span>
+      <HowLong album={a} />
     </>
   ) : <Bone on w={160} h={16} />;
-  const about = <><OnDay a={a} />{[...mine, ...theirs].map((l) => <Heard key={l.id} log={l} big={bp !== 'phone'} />)}</>;
+  const about = <><OnDay a={a} />{kept && <InReserve kept={kept} a={a} big={bp !== 'phone'} />}{[...mine, ...theirs].map((l) => <Heard key={l.id} log={l} big={bp !== 'phone'} />)}</>;
   const title = (width: number, height: number, max: number, one: number) => (known ? <Title text={a.title} as="h1" w={width} h={height} max={max} one={one} min={20} lh={1.02} track={-0.038} /> : <h1 className="sr-only">Album</h1>);
 
   if (bp === 'desktop') {
@@ -64,7 +69,7 @@ export function AlbumScreen({ id }: { id: string }) {
       <Page noTabs color={a.cover.bg} over past={cover - 90} bar={<BackBar title={a.title} late onBack={goBack} />} foot={log}>
         <div className="album-top">
           <Cover album={a} size={cover} slot="post" />
-          <div className="album-side">{title(w - cover - 40, Math.max(80, cover - 256), 56, 40)}<div className="album-by stacked">{by}</div><div className="to-end"><Actions a={a} known={known} size={22} /></div></div>
+          <div className="album-side">{title(w - cover - 40, Math.max(80, cover - 282), 56, 40)}<div className="album-by stacked">{by}</div><div className="to-end"><Actions a={a} known={known} size={22} /></div></div>
         </div>
         {about}
         {known && <AlbumTracks album={a} />}
@@ -90,14 +95,16 @@ function Actions({ a, known, size }: { a: Album; known: boolean; size: number })
   const saved = !!laterItem(state, me, a.id);
   const sent = state.recs.some((r) => r.from === me && r.albumId === a.id && r.status === 'pending');
   const pick = pendingRecs(state, me).some((r) => r.albumId === a.id);
-  const phone = useSize().bp === 'phone';
+  const { bp, w } = useSize();
   const to = `Send to ${friendJoined() ? friendName() : 'a friend'}`;
+  // On a computer they're in a row half a window wide: the name goes along if there's room. The other three take 272.
+  const send = sent ? 'Sent' : bp === 'tablet' || (bp === 'desktop' && lineWidth(to, 18, 700) <= w / 2 - 56 - 272 - 3 * 14) ? to : 'Send';
   return (
-    <div className="album-acts" inert={!known || undefined}>
+    <div className="album-acts" inert={!known || undefined} style={bp === 'desktop' ? { '--w': `${Math.ceil(272 + lineWidth(send, 18, 700))}px` } as CSSProperties : undefined}>
       <PlayLink a={a} className="album-act"><span><PlayIcon size={15} /></span>Play</PlayLink>
       <a className="album-act" href={albumLyrics(a)} target="_blank" rel="noreferrer" title="Opens Genius"><span><Icon name="mic" size={size} stroke={2.1} /></span>Lyrics</a>
       <button type="button" className="album-act" aria-pressed={saved} onClick={() => toggleLater(a.id)}><span><Icon name="mark" size={size} stroke={2.1} filled={saved} /></span>{saved ? 'Saved' : 'Later'}</button>
-      {!pick && <button type="button" className="album-act" disabled={sent} aria-label={sent ? undefined : to} onClick={() => openSheet({ kind: 'recommend', albumId: a.id })}><span><Icon name={sent ? 'check' : 'send'} size={size} stroke={2.1} /></span>{sent ? 'Sent' : phone ? 'Send' : to}</button>}
+      {!pick && <button type="button" className="album-act" disabled={sent} aria-label={sent ? undefined : to} onClick={() => openSheet({ kind: 'recommend', albumId: a.id })}><span><Icon name={sent ? 'check' : 'send'} size={size} stroke={2.1} /></span>{send}</button>}
     </div>
   );
 }
@@ -130,6 +137,17 @@ function OnDay({ a }: { a: Album }) {
         </div>
       )}
     </>
+  );
+}
+
+/** What you thought of it, if it's waiting in the reserve. Opens the popup, to use it or change it. */
+function InReserve({ kept: k, a, big }: { kept: Kept; a: Album; big: boolean }) {
+  return (
+    <div className="ver">
+      <button type="button" className="ver-open" aria-label={`In reserve, heard ${fmtTiny(k.createdAt.slice(0, 10))}`} onClick={() => openSheet({ kind: 'log', albumId: a.id })} />
+      <div className="ver-top"><b>You</b><Stars rating={k.rating} size={big ? 20 : 18} /><LogFace log={{ ...k, date: k.createdAt.slice(0, 10) }} a={a} h={38} /><span className="soft to-right">In reserve</span></div>
+      {k.review && <p className="said">{k.review}</p>}
+    </div>
   );
 }
 

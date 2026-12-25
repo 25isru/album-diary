@@ -37,12 +37,15 @@ function linesAt(words: string[], size: number, width: number, track: number): n
   return lines;
 }
 
-/** Is there room for it on one line, in the font for text? */
-export function fitsLine(text: string, size: number, width: number): boolean {
+/** How wide it is on one line, in the font for text. */
+export function lineWidth(text: string, size: number, weight = 600): number {
   ctx ??= document.createElement('canvas').getContext('2d')!;
-  ctx.font = `600 ${size}px Inter, sans-serif`;
-  return ctx.measureText(text).width <= width;
+  ctx.font = `${weight} ${size}px Inter, sans-serif`;
+  return ctx.measureText(text).width;
 }
+
+/** Is there room for it on one line, in the font for text? */
+export const fitsLine = (text: string, size: number, width: number) => lineWidth(text, size) <= width;
 
 /** The largest size from `max` down to `min` at which `text` fits a box of `width` by `height`. */
 export function fitBox(text: string, width: number, height: number, max: number, min: number, lh: number, track: number): number {

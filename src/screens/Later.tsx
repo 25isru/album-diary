@@ -1,25 +1,27 @@
 import { useMemo, useState, type CSSProperties } from 'react';
 import { album, shortTitle } from '../data/albums';
-import { dayName, pickDay, removeFromDay } from '../data/actions';
+import { dayName, logKept, pickDay, removeFromDay, removeKept } from '../data/actions';
 import { addDays, fmtDay, fmtLong, parseKey, weekdayShort, YEAR_END } from '../data/dates';
 import { useMedia, useSize } from '../data/media';
 import { usePref } from '../data/prefs';
-import { friendJoined, friendOf, getState, hasNoDay, openSheet, passRec, pendingRecs, removeFromLater, schedule, setSkipped, skipped, swapDayItems, todayKey, toast, undoPoint, useData, userName } from '../data/store';
-import type { Album, Rec } from '../data/types';
+import {
+  friendJoined, friendOf, getState, hasNoDay, openSheet, passRec, pendingRecs, removeFromLater, RESERVE, RESERVED, reserveOf, reserving, schedule, setSkipped, skipped, swapDayItems, todayKey, toast, undoPoint, useData, userName
+} from '../data/store';
+import type { Album, Log, Rec } from '../data/types';
 import { AlbumResults, Field, useAlbumSearch } from '../components/AlbumPicker';
 import { coverGrid } from '../components/Covers';
 import { Cover } from '../components/Cover';
 import { Icon } from '../components/Icon';
 import { LaterBones, PickBlock, Picks, WhoseLater } from '../components/LaterParts';
-import { By, openAlbum, Opens } from '../components/Log';
+import { By, openAlbum, openLog, Opens } from '../components/Log';
 import { Page, TitleBar } from '../components/Page';
-import { Empty, IconButton } from '../components/ui';
+import { Empty, IconButton, Stars } from '../components/ui';
 import { useDragSwap } from '../components/useDragSwap';
 import { useGrow } from '../components/useGrow';
 import { addAlbums } from '../sheets/Sheets';
 import { TheirLater } from './TheirLater';
 
-// Places for the drag: `d:<day>`, `a:<album>` in the grid, `none`, the grid itself, and `any`, the plus that opens the calendar.
+// Places for the drag: `d:<day>`, `a:<album>` in the grid, `r:<album>` in the reserve, `none`, the grid itself, and `any`, the plus that opens the calendar.
 const NONE = 'none';
 const ANY = 'any';
 const dayIn = (place: string) => (place.startsWith('d:') ? place.slice(2) : null);
@@ -28,7 +30,12 @@ const plannedOn = (day: string) => {
   return s.later.find((i) => i.userId === s.me && i.scheduledFor === day)?.albumId;
 };
 
-/** The days to show: from tomorrow (or today, if today has an album) to the next free one after the last that's planned. */
+const keptIn = (place: string) => {
+  const s = getState();
+  return place.startsWith('r:') ? reserveOf(s, s.me).find((k) => k.albumId === place.slice(2)) : undefined;
+};
+
+/** The days to show: from tomorrow (or today, if today has an album) to the next free one after the last that has one. */
 function daysAhead(planned: Set<string>, today: string, week: boolean): string[] {
   const last = [...planned].sort().at(-1);
   const end = week ? addDays(today, 7) : today;
@@ -67,11 +74,13 @@ function MyLater() {
 
   const mine = useMemo(() => state.later.filter((i) => i.userId === me), [state.later, me]);
   const planned = new Map(mine.filter((i) => i.scheduledFor && i.scheduledFor >= today).map((i) => [i.scheduledFor!, i.albumId]));
-  const logged = useMemo(() => new Set(state.logs.filter((l) => l.userId === me).map((l) => l.date)), [state.logs, me]);
+  // Rated ahead of its day, like one from the reserve. Today's is on Today.
+  const ahead = useMemo(() => new Map<string, Log>(state.logs.filter((l) => l.userId === me && l.date > today).map((l) => [l.date, l])), [state.logs, me, today]);
+  const kept = reserveOf(state, me);
   // An album whose day went by without a log is back among the ones without a day.
   const undated = mine.filter((i) => hasNoDay(i, today)).sort((a, b) => (a.addedAt < b.addedAt ? 1 : -1));
   const picks = pendingRecs(state, me).filter((r) => !mine.some((i) => i.albumId === r.albumId)).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
-  const days = daysAhead(new Set(planned.keys()), today, wide).filter((d) => planned.has(d) || !(logged.has(d) || skipped(state).includes(d)));
+  const days = daysAhead(new Set([...planned.keys(), ...ahead.keys()]), today, wide).filter((d) => planned.has(d) || ahead.has(d) || !skipped(state).includes(d));
 
   const half = wide ? Math.floor(w / 2) : w;
   const grid = coverGrid(bp, half, 103);
@@ -80,24 +89,39 @@ function MyLater() {
   // Hold an album and drop it on a day, or a planned one on another day or back among the ones without. Whatever was on
   // that day takes the place the first one had.
   const { drag, onPointerDown } = useDragSwap({
-    canDrop: (from, to) => (to === NONE ? from.startsWith('d:') : to === ANY || !!dayIn(to)),
+    // One that's rated has a day for good, and only gives it up for another.
+    canDrop: (from, to) => (to === NONE ? from.startsWith('d:') && !ahead.has(from.slice(2)) : to === ANY || (!!dayIn(to) && (from.startsWith('d:') || !ahead.has(dayIn(to)!)))),
     onDrop: (from, to) => {
       const undo = undoPoint();
       const day = dayIn(to);
       const was = dayIn(from);
       const id = was ? plannedOn(was)! : from.slice(2);
+      const k = keptIn(from);
+      const moved = was ? ahead.get(was) : undefined;
       if (to === ANY) {
-        pickDay(id);
+        if (k || moved) {
+          openSheet({ kind: 'date', title: 'Which day?', mode: 'future', albumId: (k ?? moved)!.albumId, selected: was ?? undefined, onPick: (key) => {
+            const back = undoPoint();
+            if (k) return logKept(k, key);
+            swapDayItems(was!, key);
+            toast(`Moved to ${fmtDay(key)}`, back);
+          } });
+        } else pickDay(id);
         return { mine: ANY };
+      }
+      if (k && day) {
+        const other = plannedOn(day);
+        logKept(k, day);
+        return { mine: to, theirs: other && `a:${other}` };
       }
       if (!day) {
         removeFromDay(id);
         return { mine: `a:${id}` };
       }
-      const other = plannedOn(day);
+      const other = plannedOn(day) ?? ahead.get(day)?.albumId;
       if (was) swapDayItems(was, day);
       else schedule(id, day);
-      toast(was && other ? `Swapped ${fmtDay(was)} and ${fmtDay(day)}` : `Saved for ${dayName(day)}`, undo);
+      toast(was && other ? `Swapped ${fmtDay(was)} and ${fmtDay(day)}` : moved ? `Moved to ${fmtDay(day)}` : `Saved for ${dayName(day)}`, undo);
       return { mine: to, theirs: other && (was ? from : `a:${other}`) };
     }
   });
@@ -118,7 +142,7 @@ function MyLater() {
   };
 
   const title = drag ? (overDay ? fmtLong(overDay) : over === NONE ? 'No day' : over === ANY ? 'Pick a day' : 'Listen later') : 'Listen later';
-  const some = planned.size + undated.length > 0;
+  const some = planned.size + ahead.size + undated.length + kept.length > 0;
   const bar = (
     <TitleBar title={title}>
       {editing && some ? <button type="button" className="text-btn" onClick={() => setEditing(false)}>Done</button>
@@ -137,9 +161,10 @@ function MyLater() {
 
   const coming = (
     <section aria-label="Coming up">
-      <div className="sec" style={{ paddingInline: pad }}><h2 className="h-24">Coming up</h2>{!wide && some && !editing && !drag && <button type="button" className="text-btn" onClick={() => setEditing(true)}>Edit</button>}</div>
+      <div className="sec" style={{ paddingInline: pad }}><h2 className="h-24">Coming up</h2>{(!wide || !mouse) && some && !editing && !drag && <button type="button" className="text-btn" onClick={() => setEditing(true)}>Edit</button>}</div>
       {days.map((d) => {
-        const id = planned.get(d);
+        const log = ahead.get(d);
+        const id = log?.albumId ?? planned.get(d);
         const a = id ? album(id) : null;
         const place = `d:${d}`;
         const on = over === place;
@@ -148,10 +173,11 @@ function MyLater() {
           <div key={d} className={`day-row${drag?.id === place ? ' src' : ''}${on ? ' over' : ''}`} data-drag-id={place} style={{ paddingInline: pad }}>
             {a ? (
               <>
-                <Opens className="day-main" label={`${fmtLong(d)}, ${a.title}`} onPointerDown={press(place)} onClick={() => openAlbum(a.id)}>
+                <Opens className="day-main" label={`${fmtLong(d)}, ${a.title}`} onPointerDown={press(place)} onClick={() => (log ? openLog(log.id) : openAlbum(a.id))}>
                   {day}<Cover album={a} size={56} slot="later" /><span className="row-text"><span className="ellipsis">{a.title}</span><By a={a} className="sub" /></span>
+                  {log && <Stars rating={log.rating} size={14} />}
                 </Opens>
-                {(editing || (mouse && !drag)) && <IconButton icon="x" size={20} label={`Take ${a.title} off ${dayName(d)}`} className={`off${editing ? '' : ' on-hover'}`} onClick={() => removeFromDay(a.id)} />}
+                {!log && (editing || (mouse && !drag)) && <IconButton icon="x" size={20} label={`Take ${a.title} off ${dayName(d)}`} className={`off${editing ? '' : ' on-hover'}`} onClick={() => removeFromDay(a.id)} />}
               </>
             ) : (
               <>
@@ -165,6 +191,26 @@ function MyLater() {
         );
       })}
       {!days.length && <p className="no-days" style={{ paddingInline: pad }}>Nothing planned</p>}
+    </section>
+  );
+
+  const five = Math.min(wide ? 15 : 14, Math.floor((half - pad * 2 - grid.gap * (RESERVED - 1)) / RESERVED / 5 - 2));
+  const reserve = (reserving(today) || kept.length > 0) && (
+    <section aria-label="Reserve">
+      <div className="sec" style={{ paddingInline: pad }}><h2 className="h-24">Reserve</h2></div>
+      <div className="covers five" style={{ '--n': RESERVED, gap: grid.gap, padding: `0 ${pad}px` } as CSSProperties}>
+        {kept.map((k) => {
+          const a = album(k.albumId);
+          const place = `r:${a.id}`;
+          return (
+            <div key={k.id} data-drag-id={place} className={`later-cell${drag?.id === place ? ' src' : ''}`}>
+              <button type="button" className="flat" aria-label={`${a.title}, ${a.artist}`} title={`${a.title}\n${a.artist}`} onPointerDown={press(place)} onClick={() => !editing && openSheet({ kind: 'log', albumId: a.id })}><Cover album={a} px={90} slot="kept" /><Stars rating={k.rating} size={five} /></button>
+              {(editing || (mouse && !drag)) && <button type="button" className={`x-box${editing ? '' : ' on-hover'}`} aria-label={`Remove ${a.title}`} title="Remove" onClick={() => removeKept(k)}><span><Icon name="x" size={18} stroke={2.6} /></span></button>}
+            </div>
+          );
+        })}
+        {reserving(today) && Array.from({ length: RESERVED - kept.length }, (_, i) => <button key={i} type="button" className="flat add-tile" aria-label="Put an album in reserve" onClick={() => openSheet({ kind: 'log', date: RESERVE })}><Icon name="plus" size={22} stroke={2.2} /></button>)}
+      </div>
     </section>
   );
 
@@ -191,7 +237,7 @@ function MyLater() {
   return (
     <Page bar={bar} className={wide ? 'later wide' : 'later'}>
       <Picks recs={picks} w={w} wide={wide}>{(r, width) => <Pick key={r.id} rec={r} w={width} big={bp !== 'phone'} />}</Picks>
-      {wide ? <div className="later-cols">{coming}{waiting}</div> : <>{coming}{waiting}</>}
+      {wide ? <div className="later-cols">{coming}<div className="later-side">{reserve}{waiting}</div></div> : <>{coming}{reserve}{waiting}</>}
       {drag && <div className={`any-day${over === ANY ? ' over' : ''}`} data-drag-id={ANY} data-drag-dock=""><Icon name="plus" size={26} stroke={2.4} />Pick a day</div>}
     </Page>
   );

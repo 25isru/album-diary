@@ -2,12 +2,13 @@ import { useSyncExternalStore } from 'react';
 import { collection, doc, onSnapshot, setDoc, writeBatch, type Unsubscribe, type WriteBatch } from 'firebase/firestore';
 import { db } from '../firebase';
 import { cleanTitle, freshTone, knownAlbum, NEUTRAL, onAlbumsChange, rememberAlbums } from './albums';
-import { addDays, daysBetween, toKey, toStamp, YEAR_START } from './dates';
+import { addDays, daysBetween, toKey, toStamp, YEAR_END, YEAR_START } from './dates';
 import { clock, demo, demoDay, setDemo, setDemoDay } from './demo';
 import { inbox, isNew, newer } from './inbox';
+import { cleanTrack } from './titles';
 import { writeSaved, type Saved } from './saved';
 import { used } from './usage';
-import type { Album, Comment, LaterItem, LaterSource, Log, Mood, Notification, Profile, Rec, Settings, Sign, State, UserId } from './types';
+import type { Album, Comment, Kept, LaterItem, LaterSource, Log, Mood, Notification, Profile, Rec, Settings, Sign, State, UserId } from './types';
 
 // ---------------------------------------------------------------------------
 // The app's data, kept in sync with Firestore.
@@ -65,7 +66,7 @@ export interface Snapshot {
   ui: UI;
 }
 
-const emptyState = (me: UserId = ''): State => ({ me, users: {}, logs: [], comments: [], recs: [], later: [], signs: [], revealed: [], lastSeen: {}, read: {}, settings: {} });
+const emptyState = (me: UserId = ''): State => ({ me, users: {}, logs: [], comments: [], recs: [], later: [], signs: [], reserve: [], revealed: [], lastSeen: {}, read: {}, settings: {} });
 
 let state: State = emptyState();
 export const getState = (): State => state;
@@ -154,9 +155,11 @@ document.addEventListener('visibilitychange', () => {
 // Firestore
 // ---------------------------------------------------------------------------
 
-type Coll = 'logs' | 'comments' | 'recs' | 'later' | 'signs';
-const COLLS: Coll[] = ['logs', 'comments', 'recs', 'later', 'signs'];
-type Item = Log | Comment | Rec | LaterItem | Sign;
+type Coll = 'logs' | 'comments' | 'recs' | 'later' | 'signs' | 'reserve';
+const COLLS: Coll[] = ['logs', 'comments', 'recs', 'later', 'signs', 'reserve'];
+type Item = Log | Comment | Rec | LaterItem | Sign | Kept;
+/** Where they are. Each of you can read all of it, except for the reserve: that's with your own things. */
+const pathOf = (c: Coll, me: UserId): string => (c === 'reserve' ? `users/${me}/reserve` : c);
 
 export const defaultSettings = (): Settings => ({
   morning: '09:00', morningOn: true, evening: '21:00', eveningOn: true, notifyLogs: true, notifyPicks: true, notifySocial: true, notifySigns: true, playIn: ''
@@ -173,8 +176,12 @@ const DEFAULTS: Record<Coll, Record<string, unknown>> = {
   comments: { text: '' },
   recs: { note: '', status: 'pending' },
   later: { source: 'self', scheduledFor: null },
-  signs: { text: '', seen: false, down: false }
+  signs: { text: '', seen: false, down: false },
+  reserve: { review: '', favTrack: '', relisten: false, mood: [] }
 };
+
+/** Favourite tracks saved with their remaster tag show without it. */
+const tidied = (c: Coll, x: Item): Item => ((c === 'logs' || c === 'reserve') && (x as Log).favTrack ? { ...(x as Log), favTrack: cleanTrack((x as Log).favTrack) } : x);
 
 const ALBUM_DEFAULTS: Omit<Album, 'id'> = {
   title: 'Unknown album', artist: '', year: 0, genre: '', art: '', cover: NEUTRAL, toned: false, itunesId: 0, tracks: 0, url: '', kind: 'album'
@@ -182,7 +189,7 @@ const ALBUM_DEFAULTS: Omit<Album, 'id'> = {
 
 /** Who may write a document: its author. */
 function owns(c: Coll, x: Item, me: UserId): boolean {
-  return c === 'recs' ? (x as Rec).from === me : (x as Log | Comment | LaterItem | Sign).userId === me;
+  return c === 'recs' ? (x as Rec).from === me : (x as Log | Comment | LaterItem | Sign | Kept).userId === me;
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -216,7 +223,7 @@ function failed(e: unknown) {
  */
 function albumWrites(batch: WriteBatch, s: State): string[] {
   const keys: string[] = [];
-  const ids = new Set<string>([...s.logs, ...s.later, ...s.recs].map((x) => x.albumId));
+  const ids = new Set<string>([...s.logs, ...s.later, ...s.recs, ...s.reserve].map((x) => x.albumId));
   for (const id of ids) {
     const a = knownAlbum(id);
     const have = stored.get(id);
@@ -269,7 +276,7 @@ function push(prev: State, next: State) {
     for (const [id, x] of after) {
       const old = before.get(id);
       if (old && same(old, x)) continue;
-      const ref = doc(db, c, id);
+      const ref = doc(db, pathOf(c, me), id);
       if (owns(c, x, me)) {
         batch.set(ref, strip(x));
         n++;
@@ -286,7 +293,7 @@ function push(prev: State, next: State) {
     }
     for (const [id, old] of before) {
       if (after.has(id) || !owns(c, old, me)) continue;
-      batch.delete(doc(db, c, id));
+      batch.delete(doc(db, pathOf(c, me), id));
       n++;
     }
   }
@@ -348,7 +355,7 @@ export function demoAs(id: UserId) {
 
 type Own = Pick<State, Coll>;
 /** What you did in the demo yourself, on whatever day. */
-let own: Own = { logs: [], comments: [], recs: [], later: [], signs: [] };
+let own: Own = { logs: [], comments: [], recs: [], later: [], signs: [], reserve: [] };
 const madeAt = (x: Item): string => ('addedAt' in x ? x.addedAt : x.createdAt);
 /** Another day in the demo. What you did in it stays where you did it. */
 export function moveDemo(day: string) {
@@ -358,7 +365,7 @@ export function moveDemo(day: string) {
     // Still to come from where you were, and what's there now: anything else you took away yourself.
     ...(own[c] as T[]).filter((x) => madeAt(x) > was), ...list.filter((x) => !x.id.startsWith('demo-'))
   ];
-  own = { logs: yours('logs', state.logs), comments: yours('comments', state.comments), recs: yours('recs', state.recs), later: yours('later', state.later), signs: yours('signs', state.signs) };
+  own = { logs: yours('logs', state.logs), comments: yours('comments', state.comments), recs: yours('recs', state.recs), later: yours('later', state.later), signs: yours('signs', state.signs), reserve: yours('reserve', state.reserve) };
   setDemoDay(day);
   shownDay = day;
   const now = nowStamp();
@@ -373,6 +380,7 @@ export function moveDemo(day: string) {
     comments: [...next.comments, ...then(own.comments)],
     recs: [...next.recs, ...then(own.recs)],
     signs: [...next.signs, ...then(own.signs)],
+    reserve: [...next.reserve.filter((k) => !logs.some((l) => l.userId === k.userId && l.albumId === k.albumId)), ...then(own.reserve)],
     later: [...next.later.filter((i) => !heard.has(i.albumId)), ...then(own.later).filter((i) => !next.later.some((x) => x.albumId === i.albumId))]
   };
   emit();
@@ -437,15 +445,17 @@ export function startSession(user: SessionUser) {
 
   for (const c of COLLS) {
     // The logs also say when the server has confirmed that this is all of them.
-    unsubs.push(onSnapshot(collection(db, c), { includeMetadataChanges: c === 'logs' }, (snap) => {
-      if (keep && !live && snap.metadata.fromCache && !snap.size) return; // nothing kept by Firestore yet: the saved copy is better
-      const items = snap.docs.map((d) => ({ ...DEFAULTS[c], ...d.data(), id: d.id }) as unknown as Item);
+    unsubs.push(onSnapshot(collection(db, pathOf(c, user.uid)), { includeMetadataChanges: c === 'logs' }, (snap) => {
+      // An empty reserve is nothing out of the ordinary, so there's no waiting for the server to say so.
+      const enough = !snap.metadata.fromCache || snap.size > 0 || c === 'reserve';
+      if (keep && !live && snap.metadata.fromCache && !snap.size) return void (enough && done(c)); // nothing kept by Firestore yet: the saved copy is better
+      const items = snap.docs.map((d) => tidied(c, { ...DEFAULTS[c], ...d.data(), id: d.id } as unknown as Item));
       // The same as the saved copy: nothing to redraw.
       if (!same(state[c], items)) {
         state = { ...state, [c]: items };
         emit();
       }
-      if (!snap.metadata.fromCache || snap.size) done(c);
+      if (enough) done(c);
       if (c === 'logs' && ui.fresh === snap.metadata.fromCache) setUI({ fresh: !snap.metadata.fromCache });
     }, loadFailed));
   }
@@ -626,7 +636,8 @@ export function undoPoint() {
       logs: restore(state.logs, before.logs, after.logs),
       comments: restore(state.comments, before.comments, after.comments),
       recs: restore(state.recs, before.recs, after.recs),
-      later: restore(state.later, before.later, after.later)
+      later: restore(state.later, before.later, after.later),
+      reserve: restore(state.reserve, before.reserve, after.reserve)
     });
   };
 }
@@ -686,6 +697,16 @@ export const hasNoDay = (i: LaterItem, today: string): boolean => !i.scheduledFo
 export function laterItem(s: State, u: UserId, albumId: string) {
   return s.later.find((i) => i.userId === u && i.albumId === albumId);
 }
+
+/** Instead of a day, where a day can be chosen. */
+export const RESERVE = 'reserve';
+/** So a few rainy days don't fill weeks: it's one album a day. */
+export const RESERVED = 5;
+/** What someone has in the reserve, the last one first. */
+export const reserveOf = (s: State, u: UserId): Kept[] => s.reserve.filter((k) => k.userId === u).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+export const keptAs = (s: State, u: UserId, albumId: string) => s.reserve.find((k) => k.userId === u && k.albumId === albumId);
+/** The year is on, so there are days to keep something for. */
+export const reserving = (today: string): boolean => today >= YEAR_START && today <= YEAR_END;
 
 /** Logged on a different day than the one it's for: filled in late, or rated ahead of a busy day. */
 export function otherDay(log: Log): boolean {
@@ -783,15 +804,39 @@ export function saveLog(input: LogInput, editId?: string): string {
     commit({ ...state, logs: state.logs.map((l) => (l.id === editId ? { ...l, ...input } : l)) });
     return editId;
   }
-  const log: Log = { id: uid('log'), userId: me, createdAt: nowStamp(), likes: [], ...input };
+  // From the reserve: then it says when you heard it.
+  const heard = keptAs(state, me, input.albumId)?.createdAt.slice(0, 10);
+  const log: Log = { id: uid('log'), userId: me, createdAt: nowStamp(), likes: [], ...input, ...(heard && heard !== input.date && { heard }) };
   commit({
     ...state,
     logs: [...state.logs, log],
-    // Logged albums leave Listen later; a pick becomes "logged".
-    later: state.later.filter((i) => !(i.userId === me && i.albumId === input.albumId)),
+    reserve: state.reserve.filter((k) => !(k.userId === me && k.albumId === input.albumId)),
+    // Logged albums leave Listen later, and another one planned for that day is without a day again. A pick becomes "logged".
+    later: state.later.filter((i) => !(i.userId === me && i.albumId === input.albumId)).map((i) => (i.userId === me && i.scheduledFor === input.date ? { ...i, scheduledFor: null } : i)),
     recs: state.recs.map((r) => (r.from !== me && r.albumId === input.albumId && r.status !== 'passed' ? { ...r, status: 'logged' } : r))
   });
   return log.id;
+}
+
+/** Puts an album in the reserve, or changes what you said about one that's there (`id`). */
+export function keepAlbum({ albumId, rating, review, favTrack, relisten, mood }: Omit<LogInput, 'date'>, id?: string) {
+  const me = state.me;
+  const said = { rating, review, favTrack, relisten, mood };
+  used('keep', { edit: !!id, n: reserveOf(state, me).length });
+  if (id) {
+    commit({ ...state, reserve: state.reserve.map((k) => (k.id === id ? { ...k, ...said } : k)) });
+    return;
+  }
+  commit({
+    ...state,
+    reserve: [...state.reserve, { id: uid('kept'), userId: me, albumId, createdAt: nowStamp(), ...said }],
+    // You've heard it. The other finds out once it's logged.
+    later: state.later.filter((i) => !(i.userId === me && i.albumId === albumId)),
+    recs: state.recs.map((r) => (r.from !== me && r.albumId === albumId && r.status === 'pending' ? { ...r, status: 'saved' } : r))
+  });
+}
+export function dropKept(id: string) {
+  commit({ ...state, reserve: state.reserve.filter((k) => k.id !== id) });
 }
 
 /** Delete one of your logs. Its comments stay behind (unseen), so undo brings them back too. */
