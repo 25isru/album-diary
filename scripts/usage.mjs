@@ -2,18 +2,20 @@
 // Reads the `usage` bundles (src/data/usage.ts) with the Firebase login on this computer, which has to be the project's owner's.
 // Numbers from the demo are kept apart. --raw saves everything to usage-raw.json, which git leaves alone.
 import { createRequire } from 'node:module';
+import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net';
 import { readFileSync, writeFileSync } from 'node:fs';
 const require = createRequire(import.meta.url);
 const { queryCollection } = require('firebase-tools/lib/gcp/firestore');
 const { requireAuth } = require('firebase-tools/lib/requireAuth');
-const { getGlobalDefaultAccount } = require('firebase-tools/lib/auth');
+const { getProjectDefaultAccount } = require('firebase-tools/lib/auth');
 
+setDefaultAutoSelectFamilyAttemptTimeout(3000); // the usual 250 ms is too short now and then
 const args = process.argv.slice(2);
 const days = Number(args.find((a) => /^\d+$/.test(a)) ?? 14);
 const test = args.find((a) => a.startsWith('--emulator='))?.split('=')[1];
 const project = test ? 'demo-rotation' : JSON.parse(readFileSync(new URL('../.firebaserc', import.meta.url), 'utf8')).projects.default;
 if (!test) {
-  const me = getGlobalDefaultAccount();
+  const me = getProjectDefaultAccount(process.cwd()); // the login set for this folder
   await requireAuth({ project, user: me?.user, tokens: me?.tokens });
 }
 const plain = (v) => ('integerValue' in v ? Number(v.integerValue) : 'mapValue' in v ? undefined : Object.values(v)[0]);
