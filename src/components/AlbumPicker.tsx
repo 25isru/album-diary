@@ -164,15 +164,24 @@ export function AlbumResults({ search: s, onPick, onLogged = onPick, big, artist
   );
 }
 
-/** The albums you already have lined up: your friend's picks, then Listen later. */
+/** The albums you already have lined up: your friend's picks, then Listen later. Then the last ones they heard and you haven't. */
 export function SavedAlbums({ onPick, picksOnly, big }: { onPick: (a: Album) => void; picksOnly?: boolean; big?: boolean }) {
   const { state, ready } = useData();
   const me = state.me;
   const today = todayKey();
+  // What was lined up when this opened: an album you save from their list stays where it is, instead of jumping up under your finger.
+  const lined = useRef<Set<string> | null>(null);
   if (!ready) return <div aria-busy="true">{[170, 130, 190, 140].map((w, i) => <BoneRow key={i} w={w} />)}</div>;
   const recs = pendingRecs(state, me);
-  const later = picksOnly ? [] : state.later
-    .filter((i) => i.userId === me && !recs.some((r) => r.albumId === i.albumId))
+  const mine = state.later.filter((i) => i.userId === me);
+  lined.current ??= new Set([...recs, ...mine].map((x) => x.albumId));
+  const known = new Set([...lined.current, ...state.logs.filter((l) => l.userId === me).map((l) => l.albumId)]);
+  const theirs = picksOnly ? [] : [...new Set(state.logs
+    .filter((l) => l.userId !== me && !known.has(l.albumId))
+    .sort((x, y) => (x.date < y.date ? 1 : -1))
+    .map((l) => l.albumId))].slice(0, 8);
+  const later = picksOnly ? [] : mine
+    .filter((i) => !recs.some((r) => r.albumId === i.albumId) && !theirs.includes(i.albumId))
     // Ones without a day first, newest on top; then what's planned.
     .sort((x, y) => (x.scheduledFor ?? '').localeCompare(y.scheduledFor ?? '') || (x.addedAt < y.addedAt ? 1 : -1));
   return (
@@ -185,6 +194,10 @@ export function SavedAlbums({ onPick, picksOnly, big }: { onPick: (a: Album) => 
         const a = album(i.albumId);
         const d = i.scheduledFor;
         return <AlbumRow key={i.id} a={a} big={big} sub={d ? <>{a.artist}, <b>{d === today ? 'today' : d < today ? fmtDay(d) : fmtLong(d)}</b></> : byLine(a)} onClick={() => onPick(a)} />;
+      })}</section>}
+      {theirs.length > 0 && <section aria-label={`${userName(friendOf(me))} logged`}><h2 className="list-head">{userName(friendOf(me))} logged</h2>{theirs.map((id) => {
+        const a = album(id);
+        return <AlbumRow key={id} a={a} big={big} sub={byLine(a)} onClick={() => onPick(a)}><MarkButton a={a} /></AlbumRow>;
       })}</section>}
     </>
   );

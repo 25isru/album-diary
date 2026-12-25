@@ -410,6 +410,7 @@ section.half { position: static; width: auto; display: flex; flex-direction: col
 .half-row { margin-top: auto; display: flex; flex: none; }
 .half-side { flex: 1; min-width: 0; padding: 0 20px 14px 22px; display: flex; flex-direction: column; }
 .half-side .said { margin-top: 14px; }
+.half-day { margin-bottom: 8px; font-size: 17px; line-height: 24px; }
 .half-side .star-input { margin-left: -3px; display: flex; gap: 5px; }
 .half-side .today-act { font-size: 18px; gap: 13px; }
 .half-side .today-act > span { width: 23px; }

@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { useCat } from '../data/cat';
 import { usePref } from '../data/prefs';
 import { album } from '../data/albums';
-import { daysBetween, fmtLong, logWhen, YEAR, YEAR_END, YEAR_START } from '../data/dates';
+import { daysBetween, fmtLong, logWhen, relDay, YEAR, YEAR_END, YEAR_START } from '../data/dates';
 import { fitBox } from '../data/fit';
 import { useSize } from '../data/media';
 import {
@@ -208,13 +208,14 @@ function Planned({ a, w }: { a: Album; w: number }) {
 /** Its cover in the corner, as large as the room under the title. */
 const halfCover = (w: number, h: number, stacked: boolean) => Math.floor(stacked ? h - 176 : Math.min(h - 192, w * 0.576));
 
-function HalfFrame({ a, w, h, stacked, label, top, onHead, onCover, slot, children }: {
-  a: Album; w: number; h: number; stacked: boolean; label: string; top: ReactNode; onHead: () => void; onCover: () => void; slot: string; children: ReactNode;
+/** `ground`: another colour than its own. */
+function HalfFrame({ a, w, h, stacked, label, top, onHead, onCover, slot, ground, children }: {
+  a: Album; w: number; h: number; stacked: boolean; label: string; top: ReactNode; onHead: () => void; onCover: () => void; slot: string; ground?: string; children: ReactNode;
 }) {
   const cover = halfCover(w, h, stacked);
   const max = Math.round(Math.min(72, stacked ? 60 : h * 0.104));
   return (
-    <section className={`half tone${stacked ? ' stacked' : ''}`} aria-label={label} style={{ ...colour(a), height: h }}>
+    <section className={`half tone${stacked ? ' stacked' : ''}`} aria-label={label} style={{ ...toneVars(ground ?? a.cover.bg), height: h }}>
       <div className="half-top">{top}</div>
       <Opens className="half-head" label={a.title} onClick={onHead}>
         <Title text={a.title} as="h2" w={w - 48} h={max * 1.12} max={max} one={Math.round(max * 0.62)} min={18} lh={1.02} track={-0.035} />
@@ -228,7 +229,8 @@ function HalfFrame({ a, w, h, stacked, label, top, onHead, onCover, slot, childr
   );
 }
 
-function Half({ v, w, h, stacked = false }: { v: LogView; w: number; h: number; stacked?: boolean }) {
+/** `last`: it's from another day, and there's none for today yet. In grey, so it only gets a colour once there is. */
+function Half({ v, w, h, stacked = false, last }: { v: LogView; w: number; h: number; stacked?: boolean; last?: boolean }) {
   const { log, a } = v;
   const cover = halfCover(w, h, stacked);
   const side = w - cover - 42;
@@ -236,11 +238,15 @@ function Half({ v, w, h, stacked = false }: { v: LogView; w: number; h: number; 
   const long = log.review.length * 9.6 * 27 / side > cover - 120;
   const [size, line] = long ? [17, 24] : [19, 27];
   const slot = v.mine ? 'today' : 'friend';
+  const today = todayKey();
+  const when = last ? (today < YEAR_START ? '' : 'hasn’t logged yet') : timeOf(log);
+  const day = relDay(log.date, today);
   return (
-    <HalfFrame a={a} w={w} h={h} stacked={stacked} label={v.mine ? 'Your album today' : `${v.who}’s album today`} slot={slot}
-      top={stacked && v.mine ? <b>{fmtLong(log.date)}</b> : <><b>{v.who}</b> <span className="soft">{timeOf(log)}</span></>} onHead={() => openLog(log.id)} onCover={() => openAlbum(a.id)}>
+    <HalfFrame a={a} w={w} h={h} stacked={stacked} label={v.mine ? 'Your album today' : last ? `${v.who}’s last album` : `${v.who}’s album today`} slot={slot} ground={last ? GREY : undefined}
+      top={stacked && v.mine ? <b>{fmtLong(log.date)}</b> : <><b>{v.who}</b> <span className="soft">{when}</span></>} onHead={() => openLog(log.id)} onCover={() => openAlbum(a.id)}>
+      {last && <b className="half-day">{day[0].toUpperCase() + day.slice(1)}</b>}
       <Rating v={v} size={stars} text={17} />
-      {!v.hidden && log.review && <button type="button" className="flat" tabIndex={-1} onClick={() => openLog(log.id)}><p className="said clamp" style={{ fontSize: size, lineHeight: `${line}px`, WebkitLineClamp: Math.floor((cover - stars - 30 - (log.favTrack ? 52 : 0) - (log.mood.length ? 48 : 0)) / line) }}>{log.review}</p></button>}
+      {!v.hidden && log.review && <button type="button" className="flat" tabIndex={-1} onClick={() => openLog(log.id)}><p className="said clamp" style={{ fontSize: size, lineHeight: `${line}px`, WebkitLineClamp: Math.floor((cover - stars - 30 - (last ? 32 : 0) - (log.favTrack ? 52 : 0) - (log.mood.length ? 48 : 0)) / line) }}>{log.review}</p></button>}
       {!v.hidden && (log.favTrack || log.mood.length > 0) && <div className="to-end"><MoodLine log={log} a={a} size={17} />{log.favTrack && <TrackLine albumId={a.id} name={log.favTrack} size={17} />}</div>}
     </HalfFrame>
   );
@@ -261,7 +267,10 @@ function HalfPlanned({ a, w, h, stacked }: { a: Album; w: number; h: number; sta
 
 const timeOf = (log: Log) => (log.createdAt.slice(0, 10) === log.date ? log.createdAt.slice(11, 16) : logWhen(log.createdAt, log.date, todayKey()));
 
-/** Their day: an album once they've logged one, until then a quiet line. */
+/** The ground of `.quiet-big`. */
+const GREY = '#1f1f22';
+
+/** Their day: an album once they've logged one. Until then a quiet line, or side by side with yours, their last one. */
 function Friend({ w, h = 0, two = false }: { w: number; h?: number; two?: boolean }) {
   const { state, ready } = useData();
   const [copied, setCopied] = useState(false);
@@ -277,6 +286,8 @@ function Friend({ w, h = 0, two = false }: { w: number; h?: number; two?: boolea
     if (two) return <Half v={viewOf(state, log)} w={w} h={h} />;
     return <LogBlock log={log} slot="friend" when={timeOf(log)} w={w} cover={h || undefined} title={h ? 32 : 24} acts={false} />;
   }
+  const last = two && logsOf(state, f).filter((l) => l.date < today).sort((x, y) => (x.date < y.date ? 1 : -1))[0];
+  if (last) return <Half v={viewOf(state, last)} w={w} h={h} last />;
   const name = userName(f);
   const joined = friendJoined();
   const text = !joined ? 'hasn’t joined yet' : today < YEAR_START ? 'has joined' : 'hasn’t logged yet';
