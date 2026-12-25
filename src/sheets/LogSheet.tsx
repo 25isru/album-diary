@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { album, shortTitle } from '../data/albums';
+import { felt } from '../data/cat';
 import { fmtDay, fmtShort } from '../data/dates';
 import { genresOf } from '../data/genres';
 import { useSize } from '../data/media';
 import { pushStatus } from '../data/push';
+import { words } from '../data/mood';
 import { toneVars } from '../data/tone';
+import type { Mood } from '../data/types';
 import { demo } from '../data/demo';
 import {
   closeSheet, deleteLog, friendJoined, laterItem, logOn, logsOf, missedDays, openSheet, saveLog, schedule, scheduledOn, todayKey, toast, undoPoint, useData, type Sheet as SheetSpec
@@ -19,11 +22,12 @@ import { Icon } from '../components/Icon';
 import { Title } from '../components/Title';
 import { TrackPicker } from '../components/Tracks';
 import { CTRL_ENTER, Menu, OnTop, Sheet, useCtrlEnter } from '../components/Sheet';
+import { loadFaces, MoodFace, MoodSheet } from '../components/Mood';
 import { IconButton, StarInput } from '../components/ui';
 import { AskSheet } from './AskSheet';
 
 type Spec = Extract<SheetSpec, { kind: 'log' }>;
-type Layer = 'day' | 'track' | 'discard' | 'delete' | null;
+type Layer = 'day' | 'mood' | 'track' | 'discard' | 'delete' | null;
 
 /**
  * Logging: find an album, then rate it. Any day works. A past day needs a rating. Today and later days can be rated now,
@@ -58,10 +62,11 @@ export function LogSheet({ spec }: { spec: Spec }) {
   };
   const [day, setDay] = useState<string | null>(() => editing?.date ?? defaultDay(albumId));
   const heardBefore = (id: string | null) => !!id && state.logs.some((l) => l.userId === me && l.albumId === id && l.id !== editing?.id);
-  const start = useRef({ rating: editing?.rating ?? 0, review: editing?.review ?? '', fav: editing?.favTrack ?? '', relisten: editing?.relisten ?? heardBefore(albumId), day: editing?.date });
+  const start = useRef({ rating: editing?.rating ?? 0, review: editing?.review ?? '', fav: editing?.favTrack ?? '', mood: editing?.mood ?? [], relisten: editing?.relisten ?? heardBefore(albumId), day: editing?.date });
   const [rating, setRating] = useState(spec.rating ?? start.current.rating);
   const [review, setReview] = useState(start.current.review);
   const [fav, setFav] = useState(start.current.fav);
+  const [mood, setMood] = useState<Mood[]>(start.current.mood);
   const [relisten, setRelisten] = useState(start.current.relisten);
   const [layer, setLayer] = useState<Layer>(null);
   const [menu, setMenu] = useState({ x: 0, y: 0 });
@@ -69,6 +74,7 @@ export function LogSheet({ spec }: { spec: Spec }) {
   const area = useRef<HTMLTextAreaElement>(null);
 
   const a = albumId ? album(albumId) : null;
+  useEffect(() => void loadFaces(), []);
   // Asked for as soon as an album is chosen, so its genres are there by the time it's logged.
   useEffect(() => { if (albumId) genresOf(album(albumId)); }, [albumId]);
 
@@ -80,9 +86,11 @@ export function LogSheet({ spec }: { spec: Spec }) {
   };
 
   const s0 = start.current;
+  const moodKey = JSON.stringify(mood);
+  const was = useRef(moodKey);
   const changed = editing
-    ? rating !== s0.rating || review !== s0.review || fav !== s0.fav || relisten !== s0.relisten || day !== s0.day
-    : rating > 0 || !!review.trim() || !!fav;
+    ? rating !== s0.rating || review !== s0.review || fav !== s0.fav || moodKey !== JSON.stringify(s0.mood) || relisten !== s0.relisten || day !== s0.day
+    : rating > 0 || !!review.trim() || !!fav || mood.length > 0;
   /** Where you were going when it asked. */
   const onward = useRef<() => void>(closeSheet);
   /** Leaves what you were writing, unless you say to keep it. */
@@ -97,14 +105,15 @@ export function LogSheet({ spec }: { spec: Spec }) {
     setRating(0);
     setReview('');
     setFav('');
+    setMood([]);
     setLayer(null);
   };
   /** Back to the search if that's where the album came from. */
   const canGoBack = !editing && !spec.albumId;
   const close = () => leave(canGoBack && phone ? toFind : closeSheet);
 
-  /** A review or favourite track needs a rating to go with it. */
-  const notesOnly = !rating && (!!review.trim() || !!fav);
+  /** A review, a mood or a favourite track needs a rating to go with it. */
+  const notesOnly = !rating && (!!review.trim() || !!fav || mood.length > 0);
   const plan = !!day && day >= today && !rating && !notesOnly && ownDay(albumId) !== day;
   const canSave = !!a && !!day && (rating > 0 || plan);
   const save = () => {
@@ -119,7 +128,7 @@ export function LogSheet({ spec }: { spec: Spec }) {
       return;
     }
     const first = !logsOf(state, me).length;
-    saveLog({ albumId: a.id, date: day, rating, review: review.trim(), favTrack: fav, relisten }, editing?.id);
+    saveLog({ albumId: a.id, date: day, rating, review: review.trim(), favTrack: fav, relisten, mood }, editing?.id);
     closeSheet();
     toast(editing ? 'Saved' : day === today ? `Logged ${shortTitle(a.title)}` : `Logged for ${fmtDay(day)}`, undo);
     if (first && !editing && friendJoined() && !demo) void pushStatus().then((p) => p === 'off' && window.setTimeout(() => openSheet({ kind: 'know' }), 900));
@@ -168,6 +177,7 @@ export function LogSheet({ spec }: { spec: Spec }) {
   const layers = (
     <>
       <OnTop>{popup('day', 'Which day?', <DayPicker mode="any" albumId={a.id} allow={editing?.date ?? ownDay(a.id) ?? undefined} selected={day ?? undefined} onPick={(k) => { setDay(k); none(); }} />, 'normal', 378) || null}</OnTop>
+      <OnTop>{layer === 'mood' ? <MoodSheet key="m" album={a} value={mood} onChange={setMood} onClose={() => { none(); if (moodKey !== was.current) felt(mood); }} /> : null}</OnTop>
       <OnTop>{popup('track', 'Favourite track', <TrackPicker album={a} value={fav} onPick={(v) => { setFav(v); none(); }} />, 'tall', 392) || null}</OnTop>
       <OnTop>{layer === 'discard' ? <AskSheet key="x" title={editing ? 'Discard your changes?' : 'Discard this log?'} yes="Discard" no="Keep it" danger onNo={none} onYes={() => onward.current()} />
         : layer === 'delete' ? <AskSheet key="d" title="Delete this log?" yes="Delete" no="Keep it" danger onNo={none} onYes={remove} /> : null}</OnTop>
@@ -192,6 +202,7 @@ export function LogSheet({ spec }: { spec: Spec }) {
   );
   const rows = (
     <div className="log-rows">
+      <button type="button" className="log-row mood-row" onClick={() => { was.current = moodKey; setLayer('mood'); }}><Icon name="cat" size={21} />Mood<span className="value ellipsis">{words(mood) || 'None'}</span>{mood.length > 0 && <MoodFace mood={mood} h={52} day={today} live />}</button>
       <button type="button" className="log-row" onClick={openTrack}><Icon name="note" size={21} />Favourite track<span className="value ellipsis">{fav || 'None'}</span></button>
       <div className="log-row"><Icon name="again" size={21} />Listened before
         <span className="yesno" role="group" aria-label="Listened before">

@@ -7,6 +7,7 @@ import type { Album, Log, State } from '../data/types';
 import { go } from '../router';
 import { Cover } from './Cover';
 import { Icon } from './Icon';
+import { MoodLine } from './Mood';
 import { Title } from './Title';
 import { TrackLine } from './Tracks';
 import { Stars } from './ui';
@@ -98,13 +99,17 @@ export const Who = ({ v, when, size = 14 }: { v: LogView; when: string; size?: n
   <span className="who ellipsis" style={{ fontSize: size, lineHeight: `${Math.round(size * 1.3)}px` }}><b>{v.who}</b> {when}</span>
 );
 
-/** What was said about it, once it can be seen: the review and the favourite track. */
-export function Said({ v, size = 17, className = '' }: { v: LogView; size?: number; className?: string }) {
-  if (v.hidden || (!v.log.review && !v.log.favTrack)) return null;
+/** What was said about it, once it can be seen: the review, how it felt (`short`: in one word, beside the track) and the favourite track. */
+export function Said({ v, size = 17, mood, className = '' }: { v: LogView; size?: number; mood?: 'all' | 'short'; className?: string }) {
+  const felt = mood && v.log.mood.length > 0;
+  if (v.hidden || (!v.log.review && !v.log.favTrack && !felt)) return null;
+  const small = size > 20 ? 18 : Math.max(16, size - 2);
+  const track = v.log.favTrack && <TrackLine albumId={v.a.id} name={v.log.favTrack} size={small} />;
   return (
     <div className={`said-in ${className}${shownNow.has(v.log.id) ? ' rv' : ''}`}>
       {v.log.review && <p className="said" style={{ fontSize: size, lineHeight: `${Math.round(size * 1.43)}px` }}>{v.log.review}</p>}
-      {v.log.favTrack && <TrackLine albumId={v.a.id} name={v.log.favTrack} size={size > 20 ? 18 : Math.max(16, size - 2)} />}
+      {felt && mood === 'all' && <MoodLine log={v.log} a={v.a} size={small} />}
+      {felt && mood === 'short' ? <div className="said-row">{track}<MoodLine log={v.log} a={v.a} size={small} short /></div> : track}
     </div>
   );
 }
@@ -136,7 +141,7 @@ export function LogBlock({ log, slot, when, w, cover: most = 132, title = 24, ac
           <div className="block-foot"><Rating v={v} size={w < 340 ? 15 : 17} />{acts && (page ? <span className="acts"><Heart v={v} size={21} /></span> : <Acts v={v} size={21} />)}</div>
         </div>
       </div>
-      <Said v={v} className="block-said" />
+      <Said v={v} mood={page ? 'all' : 'short'} className="block-said" />
     </article>
   );
 }

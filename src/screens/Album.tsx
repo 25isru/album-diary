@@ -9,6 +9,7 @@ import type { Album, Log } from '../data/types';
 import { back } from '../router';
 import { Cover } from '../components/Cover';
 import { Icon, PlayIcon } from '../components/Icon';
+import { LogFace } from '../components/Mood';
 import { openArtist, openLog, Rating, viewOf } from '../components/Log';
 import { BackBar, Page } from '../components/Page';
 import { PlayLink } from '../components/PlayLink';
@@ -137,7 +138,7 @@ function Heard({ log, big }: { log: Log; big: boolean }) {
   return (
     <div className="ver">
       <button type="button" className="ver-open" aria-label={`${v.who === 'You' ? 'Your' : `${v.who}’s`} log, ${fmtTiny(log.date)}`} onClick={() => openLog(log.id)} />
-      <div className="ver-top"><b>{v.who}</b><Rating v={v} size={big ? 20 : 18} text={16} /><span className="soft to-right">{fmtTiny(log.date)}{log.date.slice(0, 4) === '2027' ? '' : ` ${log.date.slice(0, 4)}`}</span></div>
+      <div className="ver-top"><b>{v.who}</b><Rating v={v} size={big ? 20 : 18} text={16} />{!v.hidden && <LogFace log={log} a={v.a} h={38} />}<span className="soft to-right">{fmtTiny(log.date)}{log.date.slice(0, 4) === '2027' ? '' : ` ${log.date.slice(0, 4)}`}</span></div>
       {!v.hidden && log.review && <p className="said">{log.review}</p>}
     </div>
   );

@@ -150,7 +150,10 @@ export function Sheet({ label, title, children, size = 'normal', className = '',
       // From the very edge, the iPhone would leave the page behind the popup instead. Taps there still count, see end().
       const edge = x < 28 && e.cancelable ? target : null;
       if (edge) e.preventDefault();
-      if (target.closest('.sheet-handle, [data-no-swipe]')) return;
+      if (target.closest('.sheet-handle, [data-no-swipe]')) {
+        if (edge) t = { x0: x, y0: y, x, y, at: e.timeStamp, down: false, back: false, on: null, edge, moved: false };
+        return;
+      }
       let down = !target.closest('input, textarea, select');
       for (let n: HTMLElement | null = target; down && n && n !== el; n = n.parentElement) down = n.scrollTop <= 0;
       // Not while moving the cursor in a field, or sliding a finger along the stars.

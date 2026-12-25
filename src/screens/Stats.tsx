@@ -11,6 +11,7 @@ import { go } from '../router';
 import { openAlbum, openLog } from '../components/Log';
 import { Page, TitleBar } from '../components/Page';
 import { bars, cols, names, nums, one, split, wall, type Piece, type Setting } from '../components/pieces';
+import { monthMoods, moods } from '../components/MoodMap';
 import { YearPicture } from '../components/Tiny';
 import { Bone, say, Words } from '../components/ui';
 import { LibraryTabs } from './Library';
@@ -109,6 +110,13 @@ function piecesOf(f: Facts, state: State, mine: boolean, friend: string, today: 
   if (mine && f.apart.length >= 2) {
     const top = f.apart.slice(0, 3);
     add(6.8 + 1.5 * fresh(top.map((x) => (x.mine.date > x.theirs.date ? x.mine.date : x.theirs.date)).sort().at(-1)!, today), split(s, 'split', `You and ${friend} disagree`, top, friend, () => library({ libraryWho: 'both', librarySort: 'apart' }), (a) => openAlbum(a.id)));
+  }
+  const felt = f.seen.filter((l) => l.mood.length);
+  if (felt.length >= 10) {
+    add(6.6, moods(s, 'moods', `Moods in ${YEAR}`, felt, monthMoods(felt, today), today, (m) => {
+      setPrefs({ todayFriend: !mine });
+      openMonth(YEAR * 12 + m);
+    }));
   }
   if (f.genres.length >= 3 && f.genres[0].n >= 2) {
     add(6 + (6 * f.genres[0].n) / n, bars(s, 'genres', 'Genres', f.genres.slice(0, 9), () => library(), (g) => library({ libraryGenre: g })));

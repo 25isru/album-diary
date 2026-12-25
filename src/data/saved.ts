@@ -30,7 +30,10 @@ export function readSaved(): Saved | null {
   if (!wasSignedIn) return null;
   return attempt(() => {
     const s = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Saved | null;
-    return s?.state?.me && Array.isArray(s.state.logs) && Array.isArray(s.albums) ? s : null;
+    if (!s?.state?.me || !Array.isArray(s.state.logs) || !Array.isArray(s.albums)) return null;
+    // Kept by an older version of the app.
+    for (const l of s.state.logs) l.mood ??= [];
+    return s;
   }, null);
 }
 

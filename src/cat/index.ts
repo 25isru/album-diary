@@ -1,3 +1,4 @@
+import type { Mood } from '../data/types';
 import { ageOn } from './ages';
 import type { Supper } from './bowl';
 import { Cat, EVERYTHING, type AppSide, type Dress } from './cat';
@@ -9,6 +10,10 @@ export type { AppSide, Dress } from './cat';
 /** What the app tells it. */
 export interface Living {
   heard: (what: string, value?: number) => void;
+  /** How an album felt to you: she pulls the face for it. */
+  felt: (mood: Mood[]) => void;
+  /** How today's felt. It stays with her. */
+  tuned: (mood: Mood[]) => void;
   playing: (on: boolean) => void;
   /** `home`: it's Today, where her bowl is. */
   paged: (home: boolean) => void;
@@ -129,6 +134,8 @@ export function letIn(app: AppSide, today: string, home: boolean, supper: Supper
 
   return {
     heard: (what, value) => cat.heard(what, value),
+    felt: (mood) => cat.felt(mood),
+    tuned: (mood) => { cat.album = mood; },
     playing: (yes) => {
       cat.playing = yes;
       if (yes) cat.heard('play');

@@ -1,7 +1,10 @@
+import { bySize } from '../data/mood';
+import type { Mood } from '../data/types';
 import { buildAt, FITS, JUMPS, SEES, WALKS } from './ages';
 import { Body, GRAVITY, chance, clamp, pick, rnd, type Act, type Ledge, type Prop } from './body';
 import type { Cat } from './cat';
 import { built, RED, type Pose } from './draw';
+import { faceAt } from './mood';
 import { arm, balloon, board, carton, catchOf, claws, fishing, flake, moth, umbrella, yarn } from './props';
 import { Copy, Thing, all, glass, hop, press, sway } from './room';
 
@@ -656,6 +659,25 @@ export function* booped(c: Cat, n: number): Act {
   yield 0.3;
 }
 
+/** Pulls the face for how an album felt: one mood after the other, each for as long as it's much of the album. */
+export function* feeling(c: Cat, mood: readonly Mood[]): Act {
+  yield 0.35;
+  for (const m of bySize(mood)) {
+    const long = mood.length > 1 ? Math.max(1.2, m.share * 6) : 2.6;
+    const loud = m.x > 0.62;
+    for (let t = 0; t < long; t += loud ? 0.22 : 0.1) {
+      const { mouth, lid, slant, lookX, lookY, open, pupil, pout, tilt, earL, earR, smile, blep } = faceAt(m.x, m.y, t);
+      const p = { mouth, lid, slant, lookX, lookY, open, pupil, pout, tilt, earL, earR, smile, blep };
+      // Loud is up and down with her head. Dark and loud is with her back up.
+      if (loud) c.hold(m.y > 0.7 ? 'arch' : 'sit', { ...p, ny: Math.round(t / 0.22) % 2 ? -9 : -16 });
+      else c.hold(m.x < 0.34 ? 'loaf' : 'sit', p);
+      yield loud ? 0.22 : 0.1;
+    }
+  }
+  c.hold('sit');
+  yield 0.4;
+}
+
 /** Something happened in the app. */
 export function feels(c: Cat, what: string, value = 0): Act | null {
   if (c.blind) return what === 'toast' ? null : warm(c, what === 'log' ? 4 : 2);
@@ -727,6 +749,8 @@ function* wash(c: Cat, n: number): Act {
     yield 0.2;
   }
 }
+// What you listened to today is still going round in her head.
+trick('feel', 5, (c) => feeling(c, c.album), { idle: 4, can: (c) => c.album.length > 0 });
 trick('groom', 5, function* (c) {
   yield* wash(c, 4);
   for (let i = 0; i < 4; i++) {

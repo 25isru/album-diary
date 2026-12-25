@@ -6,7 +6,7 @@ import { addDays, toKey, toStamp, YEAR_START } from './dates';
 import { clock, demo, demoDay, setDemo, setDemoDay } from './demo';
 import { inbox, newer } from './inbox';
 import { writeSaved, type Saved } from './saved';
-import type { Album, Comment, LaterItem, LaterSource, Log, Notification, Profile, Rec, Settings, State, UserId } from './types';
+import type { Album, Comment, LaterItem, LaterSource, Log, Mood, Notification, Profile, Rec, Settings, State, UserId } from './types';
 
 // ---------------------------------------------------------------------------
 // The app's data, kept in sync with Firestore.
@@ -166,7 +166,7 @@ function readSettings(x: unknown): Settings {
 }
 
 const DEFAULTS: Record<Coll, Record<string, unknown>> = {
-  logs: { review: '', favTrack: '', relisten: false, likes: [] },
+  logs: { review: '', favTrack: '', relisten: false, mood: [], likes: [] },
   comments: { text: '' },
   recs: { note: '', status: 'pending' },
   later: { source: 'self', scheduledFor: null }
@@ -749,6 +749,7 @@ export interface LogInput {
   review: string;
   favTrack: string;
   relisten: boolean;
+  mood: Mood[];
 }
 
 export function saveLog(input: LogInput, editId?: string): string {

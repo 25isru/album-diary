@@ -39,6 +39,13 @@ export interface Like {
   at: string;
 }
 
+/** How it felt: from calm (0) to loud (1), from bright (0) to dark (1), and how much of the album was like that. */
+export interface Mood {
+  x: number;
+  y: number;
+  share: number;
+}
+
 export interface Log {
   id: string;
   userId: UserId;
@@ -51,6 +58,8 @@ export interface Log {
   review: string;
   favTrack: string;
   relisten: boolean;
+  /** Up to three. None: you didn’t say. */
+  mood: Mood[];
   likes: Like[];
 }
 

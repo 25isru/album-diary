@@ -1,3 +1,4 @@
+import type { Mood } from '../data/types';
 import { Body, chance, clamp, pick, rnd, type Act, type Ledge, type Pace } from './body';
 import { Bowl, REST, type Supper } from './bowl';
 import { GROWN, type Build, type Pose } from './draw';
@@ -6,7 +7,7 @@ import { Copy, glass, Room, type Thing } from './room';
 import { comes, meal, snubs, wakes } from './meals';
 import { jokeOf, unwraps } from './toys';
 import { GARMENTS, worn } from './wear';
-import { TRICKS, aboard, arrive, booped, caught, chase, climb, feels, hears, huh, hurt, judge, oops, petted, reborn, spill, swat, tumble, warm, type Trick } from './acts';
+import { TRICKS, aboard, arrive, booped, caught, chase, climb, feeling, feels, hears, huh, hurt, judge, oops, petted, reborn, spill, swat, tumble, warm, type Trick } from './acts';
 
 /** What she could always do, until the year begins and she has to be given it. */
 export const EVERYTHING = ['carton', 'balloon', 'umbrella', 'fishing', 'board', 'shades', 'phones'];
@@ -1116,6 +1117,12 @@ export class Cat extends Body {
     if (this.free && !this.here()) this.start(arrive(this), 'arrive');
   }
   /** Something happened in the app. */
+  /** How today's album felt to you. */
+  album: Mood[] = [];
+  felt(mood: Mood[]) {
+    if (this.mode !== 'ground' || !this.here() || this.blind || this.mood > 1 || !mood.length) return;
+    this.start(feeling(this, mood), 'feels');
+  }
   heard(what: string, value?: number) {
     if (this.doing === 'new') return;
     if (this.mode !== 'ground' || !this.here()) return;

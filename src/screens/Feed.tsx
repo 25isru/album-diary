@@ -6,6 +6,7 @@ import { useSize } from '../data/media';
 import { friendOf, openSheet, todayKey, useData, userName } from '../data/store';
 import { Cover } from '../components/Cover';
 import { Acts, By, colour, LogBlock, openLog, Opens, Rating, shownNow, viewOf, Who, type LogView } from '../components/Log';
+import { LogFace, MoodLine } from '../components/Mood';
 import { Page, TitleBar } from '../components/Page';
 import { Title } from '../components/Title';
 import { TrackLine } from '../components/Tracks';
@@ -94,13 +95,14 @@ const TRACK = 44;
 const FOOT = 46;
 /** Never lower than what's in it. That counts while it's hidden too, so there's room for it once it's shown. */
 function roomy(c: Cell): Cell {
-  const { review, favTrack } = c.v.log;
+  const { review, favTrack, mood } = c.v.log;
+  const row = favTrack || mood.length;
   let h = c.h;
   // A higher block has a wider cover, which can cost the title some of its size: look again.
   for (let i = 0; i < 3; i++) {
     const { rw, above, nameH } = nameIn({ ...c, h });
     const said = review ? fitText(review, rw, 48, 16) : null;
-    const need = c.pad - 6 + nameH + (said || favTrack ? above : 0) + (said ? said.line * said.lines : 0) + (favTrack ? TRACK : 0) + FOOT + 12;
+    const need = c.pad - 6 + nameH + (said || row ? above : 0) + (said ? said.line * said.lines : 0) + (row ? TRACK : 0) + FOOT + 12;
     if (need <= h) break;
     h = need;
   }
@@ -182,6 +184,8 @@ function Tile(cell: Cell) {
   const when = logWhen(log.createdAt, log.date, todayKey());
   const review = v.hidden ? '' : log.review;
   const track = v.hidden ? '' : log.favTrack;
+  const felt = !v.hidden && log.mood.length > 0;
+  const row = track || felt;
   const seen = shownNow.has(log.id) ? ' rv' : '';
   const label = `${v.who}: ${a.title}`;
 
@@ -192,9 +196,10 @@ function Tile(cell: Cell) {
         <div className="tile-body" style={{ padding: `12px ${pad}px 4px` }}>
           <Opens className="tile-name" label={label} onClick={open}>
             <Who v={v} when={when} size={15} />
-            <Title text={a.title} w={w - h - pad * 2} h={Math.round(ts * 1.06)} max={ts} min={15} />
+            <Title text={a.title} w={w - h - pad * 2 - (felt ? 44 : 0)} h={Math.round(ts * 1.06)} max={ts} min={15} />
             <By a={a} style={{ fontSize: 15 }} />
           </Opens>
+          {felt && <LogFace log={log} a={a} h={42} />}
           <div className="tile-foot"><Rating v={v} size={18} text={16} /><Acts v={v} size={23} /></div>
         </div>
       </article>
@@ -210,19 +215,24 @@ function Tile(cell: Cell) {
       <By a={a} style={{ fontSize: sub, lineHeight: `${sub + 7}px`, marginTop: 3 }} />
     </Opens>
   );
-  const room = (tall ? Math.round(h * 0.4) : h - (pad - 6) - 12 - FOOT - nameH - above) - (track ? TRACK : 0);
+  const room = (tall ? Math.round(h * 0.4) : h - (pad - 6) - 12 - FOOT - nameH - above) - (row ? TRACK : 0);
   const say = review ? fitText(review, rw, room, fs) : null;
-  const said = (review || track) && (
+  const said = (review || row) && (
     <div className={`tile-said${seen}`} style={{ paddingTop: above }}>
       {say && <button type="button" className="flat" tabIndex={-1} onClick={open}><p className="said clamp" style={{ fontSize: say.size, lineHeight: `${say.line}px`, maxWidth: 700, WebkitLineClamp: say.lines }}>{review}</p></button>}
-      {track && <TrackLine albumId={a.id} name={track} size={Math.max(16, (say?.size ?? fs) - 2)} />}
+      {row && (
+        <div className="said-row">
+          {track && <TrackLine albumId={a.id} name={track} size={Math.max(16, (say?.size ?? fs) - 2)} />}
+          {felt && <MoodLine log={log} a={a} size={Math.max(16, (say?.size ?? fs) - 2)} short />}
+        </div>
+      )}
     </div>
   );
   const foot = <div className="tile-foot"><Rating v={v} size={h > 400 && !tall ? 28 : 22} text={17} /><Acts v={v} size={23} /></div>;
 
   if (tall) {
     // What's written pushes the words up over the cover's lower edge.
-    const words = 13 + nameH + FOOT + 12 + (say || track ? above : 0) + (say ? say.line * Math.min(say.lines, Math.max(1, Math.ceil(review.length / (rw / 8.6)))) : 0) + (track ? TRACK : 0);
+    const words = 13 + nameH + FOOT + 12 + (say || row ? above : 0) + (say ? say.line * Math.min(say.lines, Math.max(1, Math.ceil(review.length / (rw / 8.6)))) : 0) + (row ? TRACK : 0);
     return (
       <article className="tile tall tone" style={{ ...colour(a), width: w, height: h }} aria-label={label}>
         <button type="button" className="flat tile-pic" tabIndex={-1} aria-hidden="true" style={{ height: h - words }} onClick={open}><Cover album={a} px={w} slot="feed" /></button>

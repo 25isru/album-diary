@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Dress, Living, Supper } from '../cat';
 import { album, artUrl } from '../data/albums';
-import { useCat } from '../data/cat';
+import { onFelt, useCat } from '../data/cat';
 import { YEAR_START } from '../data/dates';
 import { dinner } from '../data/dinner';
 import { hoardOf, saw, unseen } from '../data/hoard';
@@ -103,8 +103,15 @@ function Tells({ cat }: { cat: Living }) {
     if (said) cat.heard('toast');
   }, [cat, said]);
   useEffect(() => cat.playing(playing), [cat, playing]);
+  useEffect(() => {
+    onFelt(cat.felt);
+    return () => onFelt(null);
+  }, [cat]);
   const today = todayKey();
   useEffect(() => cat.dated(today), [cat, today]);
+  // Yours: how it felt to your friend may still be hidden from you.
+  const mood = state.logs.find((l) => l.userId === state.me && l.date === today)?.mood;
+  useEffect(() => cat.tuned(mood ?? []), [cat, mood]);
   const eats = supper(state, ui.fresh, today);
   const key = JSON.stringify(eats);
   const now = useRef(eats);

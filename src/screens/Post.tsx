@@ -80,7 +80,7 @@ export function Post({ logId }: { logId: string }) {
         </div>
         <div className="split-half talk">
           <div className="talk-top">{edit}</div>
-          <div className="talk-scroll"><Said v={v} size={reading(log)} className="talk-said" />{talk}</div>
+          <div className="talk-scroll"><Said v={v} mood="all" size={reading(log)} className="talk-said" />{talk}</div>
           {write}
         </div>
       </Page>
@@ -99,7 +99,7 @@ export function Post({ logId }: { logId: string }) {
           <div className="to-end talk-who">{edit || <span />}<Heart v={v} size={26} /></div>
         </div>
       </div>
-      <Said v={v} size={reading(log) - 2} className="talk-said" />
+      <Said v={v} mood="all" size={reading(log) - 2} className="talk-said" />
       {talk}
     </Page>
   );

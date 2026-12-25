@@ -3,8 +3,9 @@
 import { addDays, daysBetween, toStamp, YEAR_END, YEAR_START } from './dates';
 import { clock } from './demo';
 import albums from './demoAlbums.json';
+import { tidy } from './mood';
 import { TONE_VERSION } from './tone';
-import type { Album, Comment, LaterItem, Log, Rec, State, UserId } from './types';
+import type { Album, Comment, LaterItem, Log, Mood, Rec, State, UserId } from './types';
 
 const REVIEWS = [
   'Knew it was good. Didn’t know it was this good.',
@@ -207,6 +208,17 @@ function dice(seed: number) {
   };
 }
 
+/** About where on the field a kind of music is, from calm to loud and from bright to dark. The first that fits. */
+const FEELS: [RegExp, number, number][] = [
+  [/bubblegum|hyperpop|digicore/i, 0.92, 0.2], [/industrial|hardcore|breakcore|deconstructed/i, 0.94, 0.9], [/noise rock|post-hardcore|math/i, 0.86, 0.84], [/rage|trap|dubstep/i, 0.86, 0.72],
+  [/electroclash|electro house|dance-punk/i, 0.84, 0.42], [/house|disco|dance|electropop|eurodance|new jack/i, 0.78, 0.1], [/funk/i, 0.66, 0.14], [/pop punk|power pop|rock and roll|merseybeat/i, 0.72, 0.2],
+  [/ambient|chill/i, 0.06, 0.36], [/slowcore|slacker/i, 0.1, 0.84], [/dream|ethereal/i, 0.12, 0.3], [/shoegaze|noise pop/i, 0.42, 0.5], [/trip hop|downtempo|witch/i, 0.28, 0.74], [/idm|techno|electronic|uk /i, 0.42, 0.62],
+  [/cloud|abstract/i, 0.26, 0.86], [/experimental|avant|free jazz/i, 0.62, 0.86], [/conscious|west coast|boom bap|hip hop|rap/i, 0.54, 0.46], [/neo soul|smooth soul|r&b/i, 0.28, 0.16], [/soul/i, 0.44, 0.12],
+  [/cool jazz|modal|vocal jazz/i, 0.14, 0.24], [/bop|jazz/i, 0.52, 0.28], [/goth|post-punk|cold/i, 0.52, 0.8], [/proto-punk|garage|punk/i, 0.88, 0.62], [/metal|hard rock|grunge/i, 0.84, 0.7], [/blues/i, 0.7, 0.46],
+  [/glam/i, 0.7, 0.26], [/psychedelic|sunshine|jangle/i, 0.36, 0.22], [/folk|singer|americana|country/i, 0.14, 0.68], [/baroque|chamber/i, 0.2, 0.44], [/prog|art rock|kraut|space/i, 0.44, 0.66], [/synth|new wave/i, 0.6, 0.34],
+  [/art pop/i, 0.38, 0.38], [/indie/i, 0.34, 0.54], [/pop/i, 0.62, 0.12]
+];
+
 const pad = (n: number) => String(n).padStart(2, '0');
 
 interface Entry {
@@ -277,6 +289,21 @@ export function demoYear(me: UserId, friend: UserId): Year {
   const review = { me: deck(REVIEWS), friend: deck(REVIEWS) };
   const thread = deck(THREADS);
   const note = deck(NOTES);
+  // By themselves, so the rest of the year stays as it was.
+  const m = dice(711);
+  const kinds = new Map(all.map((x) => [`it${x.id}`, x.genres.length ? x.genres : [x.genre]]));
+  /** How it felt: about what you'd think, never exactly, and now and then a part of it was something else. */
+  const felt = (id: string, rating: number): Mood[] => {
+    if (!m.chance(0.86)) return [];
+    const near = (v: number, by: number) => Math.min(0.98, Math.max(0.02, v + (m.int(-100, 100) / 100) * by));
+    const spots = (kinds.get(id) ?? []).flatMap((g) => FEELS.find(([re]) => re.test(g))?.slice(1) as [number, number] | undefined ?? []);
+    const [x, y] = spots.length ? [spots[0], spots[1]] : [0.5, 0.5];
+    const out = [{ x: near(x, 0.2), y: near(y, 0.2), share: 1 }];
+    if (m.chance(rating < 3 ? 0.6 : 0.34)) out.push(rating < 3 ? { x: near(0.1, 0.08), y: near(0.5, 0.06), share: 0 } : { x: near(x, 0.5), y: near(y, 0.5), share: 0 });
+    if (out.length > 1 && m.chance(0.3)) out.push({ x: near(x, 0.6), y: near(y, 0.6), share: 0 });
+    out.slice(1).forEach((q) => { q.share = m.int(20, 34) / 100; out[0].share -= q.share; });
+    return tidy(out);
+  };
   const at = (day: string, from = 8, to = 23) => `${day}T${pad(d.int(from, to))}:${pad(d.int(0, 59))}:${pad(d.int(0, 59))}`;
   const good = (date: string) => STREAKS.some(([x, y]) => date >= x && date <= y);
 
@@ -301,9 +328,10 @@ export function demoYear(me: UserId, friend: UserId): Year {
       }
       const createdAt = !good(date) && d.chance(0.05) ? at(addDays(date, d.int(1, 3))) : at(date);
       const track = favs.get(albumId) ?? [];
+      const rating = d.of([1.5, 2, 2.5, 3, 3, 3.5, 3.5, 3.5, 4, 4, 4, 4, 4.5, 4.5, 4.5, 5, 5]);
       const log: Log = {
         id: `demo-${who}-${n}`, userId: id, albumId, date, createdAt, relisten: done.includes(albumId),
-        rating: d.of([1.5, 2, 2.5, 3, 3, 3.5, 3.5, 3.5, 4, 4, 4, 4, 4.5, 4.5, 4.5, 5, 5]),
+        rating, mood: felt(albumId, rating),
         review: d.chance(0.74) ? review[who]() : '',
         favTrack: track.length && d.chance(0.8) ? d.of(track) : '',
         likes: d.chance(0.45) ? [{ userId: other, at: pushed(createdAt, d.int(20, 900)) }] : []

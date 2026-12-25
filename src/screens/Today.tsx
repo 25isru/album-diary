@@ -15,6 +15,7 @@ import { go } from '../router';
 import { Cover } from '../components/Cover';
 import { Icon, PlayIcon } from '../components/Icon';
 import { By, colour, LogBlock, openAlbum, openLog, Opens, Quiet, Rating, viewOf, type LogView } from '../components/Log';
+import { MoodLine } from '../components/Mood';
 import { MonthArrows, monthName, monthOf, useMonthDays } from '../components/Month';
 import { Page } from '../components/Page';
 import { PlayLink } from '../components/PlayLink';
@@ -159,9 +160,9 @@ function Done({ log, w }: { log: Log; w: number }) {
         <div className="today-side">
           <button type="button" className="flat" aria-label="Your log" onClick={open}>
             <Stars rating={log.rating} size={Math.min(25, Math.floor((w - cover - 36) / 5))} />
-            {log.review && <p className="said clamp" style={{ WebkitLineClamp: Math.floor((cover - 25 - 18 - (log.favTrack ? 48 : 0)) / 23) }}>{log.review}</p>}
+            {log.review && <p className="said clamp" style={{ WebkitLineClamp: Math.floor((cover - 25 - 18 - (log.favTrack ? 48 : 0) - (log.mood.length ? 42 : 0)) / 23) }}>{log.review}</p>}
           </button>
-          {log.favTrack && <TrackLine albumId={a.id} name={log.favTrack} />}
+          <div className="to-end"><MoodLine log={log} a={a} />{log.favTrack && <TrackLine albumId={a.id} name={log.favTrack} />}</div>
         </div>
       </div>
     </section>
@@ -239,8 +240,8 @@ function Half({ v, w, h, stacked = false }: { v: LogView; w: number; h: number; 
     <HalfFrame a={a} w={w} h={h} stacked={stacked} label={v.mine ? 'Your album today' : `${v.who}’s album today`} slot={slot}
       top={stacked && v.mine ? <b>{fmtLong(log.date)}</b> : <><b>{v.who}</b> <span className="soft">{timeOf(log)}</span></>} onHead={() => openLog(log.id)} onCover={() => openAlbum(a.id)}>
       <Rating v={v} size={stars} text={17} />
-      {!v.hidden && log.review && <button type="button" className="flat" tabIndex={-1} onClick={() => openLog(log.id)}><p className="said clamp" style={{ fontSize: size, lineHeight: `${line}px`, WebkitLineClamp: Math.floor((cover - stars - 30 - (log.favTrack ? 52 : 0)) / line) }}>{log.review}</p></button>}
-      {!v.hidden && log.favTrack && <div className="to-end"><TrackLine albumId={a.id} name={log.favTrack} size={17} /></div>}
+      {!v.hidden && log.review && <button type="button" className="flat" tabIndex={-1} onClick={() => openLog(log.id)}><p className="said clamp" style={{ fontSize: size, lineHeight: `${line}px`, WebkitLineClamp: Math.floor((cover - stars - 30 - (log.favTrack ? 52 : 0) - (log.mood.length ? 48 : 0)) / line) }}>{log.review}</p></button>}
+      {!v.hidden && (log.favTrack || log.mood.length > 0) && <div className="to-end"><MoodLine log={log} a={a} size={17} />{log.favTrack && <TrackLine albumId={a.id} name={log.favTrack} size={17} />}</div>}
     </HalfFrame>
   );
 }

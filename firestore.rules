@@ -55,7 +55,8 @@ service cloud.firestore {
       return day(data().date) && text(data().albumId, 40)
         && data().rating is number && data().rating >= 0 && data().rating <= 5
         && text(data().review, 5000) && text(data().favTrack, 300)
-        && data().relisten is bool && data().likes is list;
+        && data().relisten is bool && data().likes is list
+        && (!('mood' in data()) || (data().mood is list && data().mood.size() <= 3));
     }
     match /logs/{id} {
       allow read: if member();

@@ -18,7 +18,7 @@ export interface PackedRow {
 }
 
 /** Kinds with covers or colour in them. A row without any looks bare. */
-const VIVID = new Set(['one', 'wall', 'split']);
+const VIVID = new Set(['one', 'wall', 'split', 'mood']);
 
 export function pack(ms: Packable[], W: number, N: number): PackedRow[] {
   // Leaving out the last ones beats a page with holes.
