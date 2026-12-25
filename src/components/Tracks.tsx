@@ -7,7 +7,7 @@ import type { Album } from '../data/types';
 import { Icon, PlayIcon } from './Icon';
 import { Bone } from './ui';
 
-function Glyph({ size, playing, loading }: { size: number; playing: boolean; loading: boolean }) {
+export function Glyph({ size, playing, loading }: { size: number; playing: boolean; loading: boolean }) {
   return loading ? <span className="spin" style={{ width: size, height: size }} aria-hidden="true" /> : <PlayIcon size={size} on={playing} />;
 }
 

@@ -7,6 +7,8 @@ import { logger } from 'firebase-functions';
 import { onDocumentCreated, onDocumentUpdated, onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { fmtShort } from '../../src/data/dates';
+import { pickOf } from '../../src/data/picks';
+import type { Log, Rec } from '../../src/data/types';
 import { findDetails } from './genres';
 import { db, once, people, pushTo, titleOf, VAPID_PRIVATE_KEY } from './push';
 import { sendReminders } from './reminders';
@@ -20,13 +22,14 @@ const CLOCK_REGION = 'europe-west1';
 const BELL = '#/notifications';
 const opts = { region: DB_REGION, secrets: [VAPID_PRIVATE_KEY], maxInstances: 2, memory: '256MiB' as const };
 
-/** Your friend logged: "Alex logged Abbey Road", and under it "For Thu 24 Dec" when it's for another day. */
+/** Your friend logged: "Alex logged Abbey Road", or "logged your pick Abbey Road", and under it "For Thu 24 Dec" when it's for another day. */
 export const onLog = onDocumentCreated({ ...opts, document: 'logs/{id}' }, async (event) => {
   const log = event.data?.data();
   if (!log || !(await once(`log-${event.params.id}`))) return;
   const everyone = await people();
   const by = everyone.find((p) => p.id === log.userId);
-  const title = `${by?.name ?? 'Your friend'} logged ${await titleOf(log.albumId)}`;
+  const recs = (await db().collection('recs').where('albumId', '==', log.albumId).get()).docs.map((d) => d.data() as Rec);
+  const title = `${by?.name ?? 'Your friend'} logged ${pickOf({ recs }, log as Log) ? 'your pick ' : ''}${await titleOf(log.albumId)}`;
   const body = typeof log.createdAt === 'string' && log.createdAt.slice(0, 10) !== log.date ? `For ${fmtShort(log.date)}` : '';
   await Promise.all(everyone
     .filter((p) => p.id !== log.userId && p.settings.notifyLogs)

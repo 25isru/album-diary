@@ -1,9 +1,11 @@
 import { useState, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react';
 import { album } from '../data/albums';
 import { logWhen } from '../data/dates';
+import { fitsLine } from '../data/fit';
+import { pickedWhen, pickOf } from '../data/picks';
 import { isHidden, reveal, todayKey, toggleLike, useData, userName } from '../data/store';
 import { toneVars } from '../data/tone';
-import type { Album, Log, State } from '../data/types';
+import type { Album, Log, Rec, State } from '../data/types';
 import { go } from '../router';
 import { Cover } from './Cover';
 import { Icon } from './Icon';
@@ -24,6 +26,8 @@ export interface LogView {
   comments: number;
   /** You like it, or (on your own) they do. */
   liked: boolean;
+  /** Whoever didn't log it picked it for them. */
+  pick?: Rec;
 }
 
 export function viewOf(state: State, log: Log): LogView {
@@ -31,7 +35,8 @@ export function viewOf(state: State, log: Log): LogView {
   return {
     log, mine, a: album(log.albumId), who: mine ? 'You' : userName(log.userId), hidden: isHidden(state, log, state.me),
     comments: state.comments.reduce((n, c) => n + (c.logId === log.id ? 1 : 0), 0),
-    liked: log.likes.some((l) => mine || l.userId === state.me)
+    liked: log.likes.some((l) => mine || l.userId === state.me),
+    pick: pickOf(state, log)
   };
 }
 
@@ -95,8 +100,16 @@ export function Acts({ v, size }: { v: LogView; size: number }) {
   );
 }
 
-export const Who = ({ v, when, size = 14 }: { v: LogView; when: string; size?: number }) => (
-  <span className="who ellipsis" style={{ fontSize: size, lineHeight: `${Math.round(size * 1.3)}px` }}><b>{v.who}</b> {when}</span>
+/** When it was logged. If it came from a pick it says whose: "today, your pick". Where there's no room for both (`room` px), the pick. */
+export function whenOf(v: LogView, when: string, size = 14, room = Infinity): string {
+  if (!v.pick) return when;
+  const pick = `${v.mine ? `${userName(v.pick.from)}’s` : 'your'} pick`;
+  const both = `${pickedWhen(v.log, todayKey())}, ${pick}`;
+  return room === Infinity || fitsLine(`${v.who} ${both}`, size, room) ? both : pick;
+}
+
+export const Who = ({ v, when, size = 14, room }: { v: LogView; when: string; size?: number; room?: number }) => (
+  <span className="who ellipsis" style={{ fontSize: size, lineHeight: `${Math.round(size * 1.3)}px` }}><b>{v.who}</b> {whenOf(v, when, size, room)}</span>
 );
 
 /** What was said about it, once it can be seen: the review, how it felt (`short`: in one word, beside the track) and the favourite track. */
@@ -125,7 +138,7 @@ export function LogBlock({ log, slot, when, w, cover: most = 132, title = 24, ac
   const open = () => (page ? openAlbum(a.id) : openLog(log.id));
   const text = (
     <>
-      <Who v={v} when={when ?? logWhen(log.createdAt, log.date, todayKey())} />
+      <Who v={v} when={when ?? logWhen(log.createdAt, log.date, todayKey())} room={w - cover - 28} />
       <Title text={a.title} as={page ? 'h1' : 'span'} w={w - cover - 28} h={cover - 98 + (cover > 140 ? 6 : 2)} max={title} min={15} track={-0.02} />
       <By a={a} />
     </>

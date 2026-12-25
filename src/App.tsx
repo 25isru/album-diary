@@ -24,6 +24,7 @@ import { SettingsScreen } from './screens/Settings';
 import { SignIn } from './screens/SignIn';
 import { Stats } from './screens/Stats';
 import { Today } from './screens/Today';
+import { Tracks } from './screens/Tracks';
 import { Year } from './screens/Year';
 import { openedFromSaved, useAuth } from './data/auth';
 
@@ -48,6 +49,7 @@ function pageFor(path: string): ReactNode {
     case 'album': return id && <AlbumScreen key={id} id={id} />;
     case 'artist': return id && <Artist key={id} name={id} />;
     case 'year': return <Year />;
+    case 'tracks': return <Tracks />;
     case 'month': return <MonthScreen id={id} />;
     case 'settings': return <SettingsScreen />;
     case 'search': return <Search />;

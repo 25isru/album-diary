@@ -418,6 +418,14 @@ export function demoState(base: State, friend: UserId, { told, passed, left }: Y
   ));
   for (const { rec, on } of passed) if (rec.createdAt <= now) recs.push({ ...rec, status: settle(on) ? 'passed' : 'pending' });
   later.push(...left.filter((i) => i.addedAt <= now));
+  // The friend's own list: what's next for them, some of it with a day.
+  const next = told.filter((t) => t.log.userId === friend && t.log.date > today).slice(0, 60);
+  const taken = new Set(logs.filter((l) => l.userId === friend).map((l) => l.albumId));
+  const mineToo = new Set(recs.filter((r) => r.from === me && r.status === 'pending').map((r) => r.albumId));
+  next.filter((t) => !taken.has(t.log.albumId) && !mineToo.has(t.log.albumId)).forEach((t, i) => {
+    const n = i < 14 && [0, 1, 3, 4, 7, 12].includes(i) ? t.log.date : null;
+    if (n || i % 2) later.push({ id: `demo-theirs-${i}`, userId: friend, albumId: t.log.albumId, addedAt: `${addDays(today, -i - 1)}T12:00:00`, source: 'self', scheduledFor: n });
+  });
   return {
     ...base,
     users: { ...base.users, [me]: { ...base.users[me], joined: `${YEAR_START}T09:00:00` }, [friend]: { ...base.users[friend], joined: `${YEAR_START}T09:20:00` } },

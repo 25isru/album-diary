@@ -1,21 +1,23 @@
 import { useMemo, useState, type CSSProperties } from 'react';
 import { album, shortTitle } from '../data/albums';
 import { dayName, pickDay, removeFromDay } from '../data/actions';
-import { addDays, daysBetween, fmtDay, fmtLong, parseKey, relDay, weekdayShort, YEAR_END } from '../data/dates';
+import { addDays, fmtDay, fmtLong, parseKey, weekdayShort, YEAR_END } from '../data/dates';
 import { useMedia, useSize } from '../data/media';
-import { friendOf, getState, hasNoDay, openSheet, passRec, pendingRecs, removeFromLater, schedule, setSkipped, skipped, swapDayItems, todayKey, toast, undoPoint, useData, userName } from '../data/store';
+import { usePref } from '../data/prefs';
+import { friendJoined, friendOf, getState, hasNoDay, openSheet, passRec, pendingRecs, removeFromLater, schedule, setSkipped, skipped, swapDayItems, todayKey, toast, undoPoint, useData, userName } from '../data/store';
 import type { Album, Rec } from '../data/types';
 import { AlbumResults, Field, useAlbumSearch } from '../components/AlbumPicker';
 import { coverGrid } from '../components/Covers';
 import { Cover } from '../components/Cover';
 import { Icon } from '../components/Icon';
-import { By, colour, openAlbum, Opens } from '../components/Log';
+import { LaterBones, PickBlock, Picks, WhoseLater } from '../components/LaterParts';
+import { By, openAlbum, Opens } from '../components/Log';
 import { Page, TitleBar } from '../components/Page';
-import { Title } from '../components/Title';
-import { Bone, Empty, IconButton } from '../components/ui';
+import { Empty, IconButton } from '../components/ui';
 import { useDragSwap } from '../components/useDragSwap';
 import { useGrow } from '../components/useGrow';
 import { addAlbums } from '../sheets/Sheets';
+import { TheirLater } from './TheirLater';
 
 // Places for the drag: `d:<day>`, `a:<album>` in the grid, `none`, the grid itself, and `any`, the plus that opens the calendar.
 const NONE = 'none';
@@ -48,6 +50,11 @@ function daysAhead(planned: Set<string>, today: string, week: boolean): string[]
 }
 
 export function Later() {
+  const [theirs] = usePref('laterFriend');
+  return theirs && friendJoined() ? <TheirLater /> : <MyLater />;
+}
+
+function MyLater() {
   const { state, ready } = useData();
   const { bp, w } = useSize();
   const mouse = useMedia('(hover: hover)');
@@ -115,31 +122,22 @@ export function Later() {
   const bar = (
     <TitleBar title={title}>
       {editing && some ? <button type="button" className="text-btn" onClick={() => setEditing(false)}>Done</button>
-        : wide ? <Field value={search.q} onChange={search.setQ} placeholder="Add an album" className="in-bar" />
-          : <>{some && <button type="button" className="text-btn" onClick={() => setEditing(true)}>Edit</button>}<IconButton icon="search" label="Add an album" onClick={addAlbums} /></>}
+        : wide ? <><Field value={search.q} onChange={search.setQ} placeholder="Add an album" className="in-bar" /><WhoseLater /></>
+          : <><IconButton icon="search" label="Add an album" onClick={addAlbums} /><WhoseLater /></>}
     </TitleBar>
   );
 
   if (wide && search.q.trim()) {
     return <Page bar={bar}><div className="two-cols" onKeyDown={(e) => e.key === 'Escape' && search.setQ('')}><AlbumResults search={search} big artists onPick={(a) => openAlbum(a.id)} /></div></Page>;
   }
-  if (!ready) {
-    return (
-      <Page bar={bar} busy label="Loading your list">
-        <h2 className="h-24 sec" style={{ paddingInline: pad }}>Coming up</h2>
-        {[140, 190, 110].map((n) => <div key={n} className="day-row" style={{ paddingLeft: pad + 56 }}><Bone w={56} h={56} /><span className="bone-lines"><Bone w={n} h={15} /><Bone w={90} h={12} /></span></div>)}
-        <h2 className="h-24 sec" style={{ paddingInline: pad }}>No day yet</h2>
-        <div className="covers" style={{ '--n': grid.n, gap: grid.gap, padding: `0 ${pad}px` } as CSSProperties}>{Array.from({ length: grid.n * 3 }, (_, i) => <Bone key={i} h="auto" style={{ aspectRatio: '1' }} />)}</div>
-      </Page>
-    );
-  }
+  if (!ready) return <Page bar={bar} busy label="Loading your list"><LaterBones pad={pad} grid={grid} /></Page>;
   if (!some && !picks.length) {
     return <Page bar={bar}><Empty title="Nothing saved yet" top={bp === 'phone' ? 210 : 260}>{!wide && <button type="button" className="btn" onClick={addAlbums}>Find an album</button>}</Empty></Page>;
   }
 
   const coming = (
     <section aria-label="Coming up">
-      <h2 className="h-24 sec" style={{ paddingInline: pad }}>Coming up</h2>
+      <div className="sec" style={{ paddingInline: pad }}><h2 className="h-24">Coming up</h2>{!wide && some && !editing && !drag && <button type="button" className="text-btn" onClick={() => setEditing(true)}>Edit</button>}</div>
       {days.map((d) => {
         const id = planned.get(d);
         const a = id ? album(id) : null;
@@ -192,36 +190,22 @@ export function Later() {
 
   return (
     <Page bar={bar} className={wide ? 'later wide' : 'later'}>
-      {picks.length > 0 && <div className={wide && picks.length > 1 ? 'picks two' : 'picks'}>{picks.map((r) => <Pick key={r.id} rec={r} w={wide && picks.length > 1 ? half : w} big={bp !== 'phone'} />)}</div>}
+      <Picks recs={picks} w={w} wide={wide}>{(r, width) => <Pick key={r.id} rec={r} w={width} big={bp !== 'phone'} />}</Picks>
       {wide ? <div className="later-cols">{coming}{waiting}</div> : <>{coming}{waiting}</>}
       {drag && <div className={`any-day${over === ANY ? ' over' : ''}`} data-drag-id={ANY} data-drag-dock=""><Icon name="plus" size={26} stroke={2.4} />Pick a day</div>}
     </Page>
   );
 }
 
-/** Something your friend picked for you, in its colour. */
+/** Something your friend picked for you, to save, log or pass on. */
 function Pick({ rec, w, big }: { rec: Rec; w: number; big: boolean }) {
   const { state } = useData();
   const a = album(rec.albumId);
-  const cover = big ? 124 : 104;
   const friend = userName(friendOf(state.me));
-  const ago = daysBetween(rec.createdAt.slice(0, 10), todayKey());
   const pass = () => {
     const undo = undoPoint();
     passRec(a.id);
     toast(`Passed on ${shortTitle(a.title)}`, undo);
   };
-  return (
-    <article className="pick-block tone" style={colour(a)} aria-label={`${friend} picked ${a.title}`}>
-      <Opens className="pick-open" label={a.title} onClick={() => openAlbum(a.id)}>
-        <Cover album={a} size={cover} slot="pick" />
-        <span className="pick-text">
-          <span className="who ellipsis"><b>{friend}</b> {ago > 300 ? '' : relDay(rec.createdAt.slice(0, 10), todayKey())}</span>
-          <Title text={a.title} w={w - cover - 62} h={big ? 50 : 26} max={22} min={16} one={16} lh={1.1} track={-0.02} />
-          {rec.note ? <span className="pick-note">{rec.note}</span> : <By a={a} className="soft" />}
-        </span>
-      </Opens>
-      <IconButton icon="x" size={20} label={`Pass on ${a.title}`} onClick={pass} />
-    </article>
-  );
+  return <PickBlock rec={rec} who={friend} label={`${friend} picked ${a.title}`} w={w} big={big} end={<IconButton icon="x" size={20} label={`Pass on ${a.title}`} onClick={pass} />} />;
 }

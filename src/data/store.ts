@@ -37,6 +37,8 @@ export type Sheet =
   | { kind: 'recommend'; albumId: string }
   // Where to play albums: asked the first time you tap Play (then it plays `albumId`), and changed in Settings.
   | { kind: 'play'; albumId?: string }
+  // One of the moods, with how many albums felt like it.
+  | { kind: 'moods'; counts: Map<string, number>; run: (word: string) => void; at?: { x: number; y: number } }
   // A few options to choose from, like how the library is sorted.
   | { kind: 'choose'; title: string; options: Option[]; at?: { x: number; y: number } }
   // A question with two answers. The first is the safe one.

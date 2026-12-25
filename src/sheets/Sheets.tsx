@@ -11,12 +11,14 @@ import {
 } from '../data/store';
 import type { Notification } from '../data/types';
 import { addDays } from '../data/dates';
+import { pickOf } from '../data/picks';
 import { go } from '../router';
 import { byLine } from '../components/AlbumPicker';
 import { Cover } from '../components/Cover';
 import { Icon } from '../components/Icon';
 import { openAlbum } from '../components/Log';
 import { DayPicker } from '../components/Month';
+import { MoodPick } from '../components/MoodPick';
 import { playInApp } from '../components/PlayLink';
 import { onPopup } from '../data/usage';
 import { CTRL_ENTER, Menu, Sheet, SheetLeaving, useCtrlEnter } from '../components/Sheet';
@@ -51,6 +53,7 @@ export function SheetHost() {
     case 'date': body = <DateSheet key={`d-${s.albumId}`} spec={s} />; break;
     case 'recommend': body = <SendSheet key={`r-${s.albumId}`} albumId={s.albumId} />; break;
     case 'play': body = <PlaySheet key="p" albumId={s.albumId} />; break;
+    case 'moods': body = <MoodsSheet key="moods" spec={s} />; break;
     case 'choose': body = <ChooseSheet key={`c-${s.title}`} spec={s} />; break;
     case 'ask': body = <AskSheet key={`a-${s.title}`} title={s.title} text={s.text} yes={s.yes} no={s.no} danger={s.danger} onNo={() => { closeSheet(); s.onNo?.(); }} onYes={() => { closeSheet(); s.onYes(); }} />; break;
     case 'know': body = <KnowSheet key="k" />; break;
@@ -82,7 +85,7 @@ function Notifications({ since }: { since: string }) {
     const log = n.logId ? state.logs.find((l) => l.id === n.logId) : undefined;
     switch (n.kind) {
       case 'rec': return <>{friend} picked {t} for you</>;
-      case 'log': return <>{friend} logged {t}{log && otherDay(log) ? ` for ${fmtDay(log.date)}` : ''}</>;
+      case 'log': return <>{friend} logged {log && pickOf(state, log) && 'your pick '}{t}{log && otherDay(log) ? ` for ${fmtDay(log.date)}` : ''}</>;
       case 'like': return <>{friend} liked {t}</>;
       case 'comment': return <>{friend} commented on {t}</>;
     }
@@ -171,6 +174,14 @@ function PlaySheet({ albumId }: { albumId?: string }) {
       </div>
     </Sheet>
   );
+}
+
+/** A mood to narrow the library down by: from the bottom on phones, under the button on wider screens. */
+function MoodsSheet({ spec }: { spec: Extract<SheetSpec, { kind: 'moods' }> }) {
+  const { bp, w } = useSize();
+  const pick = (word: string) => { closeSheet(); spec.run(word); };
+  if (bp !== 'phone' && spec.at) return <Menu label="Mood" x={spec.at.x} y={spec.at.y} width={470}><MoodPick counts={spec.counts} onPick={pick} h={52} /></Menu>;
+  return <Sheet label="Mood" title="Mood"><div className="sheet-scroll"><MoodPick counts={spec.counts} onPick={pick} h={Math.min(48, Math.round(w * 0.118))} /></div></Sheet>;
 }
 
 /** A few options: from the bottom on phones, and a menu under the button on wider screens. */

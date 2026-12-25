@@ -40,7 +40,7 @@ const PARTS = {
   'Log an album': (p) => /Log (an album|it|again)/.test(p.says ?? ''), 'Bell': (p) => /^Notifications/.test(p.says ?? ''), 'Show rating': (p) => /Show/.test(p.says ?? ''),
   'Like': (p) => /^(Like|Unlike)/.test(p.says ?? ''), 'Comment': (p) => /comment/i.test(`${p.says} ${p.el}`), 'Undo': (p) => p.says === 'Undo', 'Play': (p) => /^Play/.test(p.says ?? ''),
   'Lyrics': (p) => /Lyrics/.test(p.says ?? ''), 'Later': (p) => /Later|Save to|Saved/.test(p.says ?? ''), 'Pick for me': (p) => /Pick for me/.test(p.says ?? ''),
-  'Recommend': (p) => /Recommend|Send/.test(p.says ?? '') || p.where === 'recommend', 'Filters': (p) => /chip/.test(p.el), 'Fiona herself': (p) => /cat-hit/.test(p.el), 'Fiona’s page': (p) => p.says === 'Fiona' || p.where === 'fiona',
+  'Recommend': (p) => /Recommend|Send/.test(p.says ?? '') || p.where === 'recommend', 'Filters': (p) => /chip/.test(p.el), 'Moods in Library': (p) => p.where === 'moods', 'Favourite tracks': (p) => p.where === 'tracks' || /fav-play/.test(p.el), 'The other’s list': (p) => p.where === 'later' && /words/.test(p.el), 'Fiona herself': (p) => /cat-hit/.test(p.el), 'Fiona’s page': (p) => p.says === 'Fiona' || p.where === 'fiona',
   'Signs': (p) => /fiona\/signs/.test(p.where), 'Mood': (p) => /mood/i.test(`${p.el} ${p.says}`), 'Month and year': (p) => /^(month|year)$/.test(p.where), 'Settings': (p) => p.where === 'settings'
 };
 

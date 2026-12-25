@@ -37,6 +37,13 @@ function linesAt(words: string[], size: number, width: number, track: number): n
   return lines;
 }
 
+/** Is there room for it on one line, in the font for text? */
+export function fitsLine(text: string, size: number, width: number): boolean {
+  ctx ??= document.createElement('canvas').getContext('2d')!;
+  ctx.font = `600 ${size}px Inter, sans-serif`;
+  return ctx.measureText(text).width <= width;
+}
+
 /** The largest size from `max` down to `min` at which `text` fits a box of `width` by `height`. */
 export function fitBox(text: string, width: number, height: number, max: number, min: number, lh: number, track: number): number {
   const words = text.split(/\s+/).filter(Boolean);

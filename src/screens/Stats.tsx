@@ -5,12 +5,13 @@ import { useSize } from '../data/media';
 import { pack } from '../data/pack';
 import { setPrefs, showLibrary, usePref } from '../data/prefs';
 import { factsOf, fresh, type Facts } from '../data/stats';
+import { heardPicks } from '../data/picks';
 import { friendOf, openSheet, todayKey, useData, userName } from '../data/store';
 import type { State } from '../data/types';
 import { go } from '../router';
 import { openAlbum, openLog } from '../components/Log';
 import { Page, TitleBar } from '../components/Page';
-import { bars, cols, names, nums, one, split, wall, type Piece, type Setting } from '../components/pieces';
+import { bars, cols, names, nums, one, split, tracks, wall, type Piece, type Setting } from '../components/pieces';
 import { monthMoods, moods } from '../components/MoodMap';
 import { YearPicture } from '../components/Tiny';
 import { Bone, say, Words } from '../components/ui';
@@ -34,7 +35,7 @@ export function Stats() {
 
   const bar = (
     <TitleBar title={<LibraryTabs on="stats" />}>
-      <Words label="Whose stats" value={who === me ? 'me' : 'friend'} onChange={(v) => { setPrefs({ statsFriend: v === 'friend', libraryWho: v, librarySort: '', libraryRating: null }); window.scrollTo(0, 0); }} options={[{ id: 'me', text: 'You' }, { id: 'friend', text: userName(friend) }]} />
+      <Words label="Whose stats" value={who === me ? 'me' : 'friend'} onChange={(v) => { setPrefs({ statsFriend: v === 'friend', libraryWho: v, librarySort: '', libraryRating: null, libraryMood: null }); window.scrollTo(0, 0); }} options={[{ id: 'me', text: 'You' }, { id: 'friend', text: userName(friend) }]} />
     </TitleBar>
   );
   if (!ready) {
@@ -111,6 +112,10 @@ function piecesOf(f: Facts, state: State, mine: boolean, friend: string, today: 
     const top = f.apart.slice(0, 3);
     add(6.8 + 1.5 * fresh(top.map((x) => (x.mine.date > x.theirs.date ? x.mine.date : x.theirs.date)).sort().at(-1)!, today), split(s, 'split', `You and ${friend} disagree`, top, friend, () => library({ libraryWho: 'both', librarySort: 'apart' }), (a) => openAlbum(a.id)));
   }
+  const sent = heardPicks(state, mine ? state.me : friendOf(state.me));
+  if (sent.heard.length >= 4) {
+    add(5.2 + 1.5 * fresh(sent.heard[0].createdAt.slice(0, 10), today), wall(s, 'picks', String(sent.heard.length), mine ? `of your ${sent.all} picks heard by ${friend}` : `of ${friend}’s ${sent.all} picks heard by you`, logAlbums(sent.heard), null, (a) => openLog(sent.heard.find((l) => l.albumId === a.id)!.id)));
+  }
   const felt = f.seen.filter((l) => l.mood.length);
   if (felt.length >= 10) {
     add(6.6, moods(s, 'moods', `Moods in ${YEAR}`, felt, monthMoods(felt, today), today, (m) => {
@@ -118,6 +123,8 @@ function piecesOf(f: Facts, state: State, mine: boolean, friend: string, today: 
       openMonth(YEAR * 12 + m);
     }));
   }
+  const favs = f.seen.filter((l) => l.favTrack).reverse();
+  if (favs.length >= 3) add(6.5, tracks(s, 'tracks', 'Favourite tracks', favs, () => go('/tracks')));
   if (f.genres.length >= 3 && f.genres[0].n >= 2) {
     add(6 + (6 * f.genres[0].n) / n, bars(s, 'genres', 'Genres', f.genres.slice(0, 9), () => library(), (g) => library({ libraryGenre: g })));
   }

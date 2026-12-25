@@ -82,7 +82,7 @@ Paths are in `src/`.
 |---|---|---|
 | Feed | Every log, newest first; both, one, or the other | `screens/Feed` |
 | A log | All of it, hearts, and comments of one line | `screens/Post`, `components/Log` |
-| Picks | Send an album with a note. It waits on top of Listen later until it's saved, logged or passed on | `sheets/Sheets`, `screens/Later` |
+| Picks | Send an album with a note. It waits on top of Listen later until it's saved, logged or passed on. Once it's logged, the push, the bell, the feed and the log say whose pick it was, and the note starts the comments | `sheets/Sheets`, `screens/Later`, `data/picks` |
 | Bell | Logs, picks, hearts and comments from the other. The number on the app's icon is what's new in it | `data/inbox` |
 | Signs | One each for every seven dinners in a row, 60 characters. Fiona carries it over and shows it | `screens/Signs`, `data/signs` |
 
@@ -92,15 +92,16 @@ Paths are in `src/`.
 |---|---|---|
 | Album | Play, lyrics, save, send, log. What each of you thought. Tracks with 30 seconds of each | `screens/Album` |
 | Artist | What you've logged of theirs, and what's left | `screens/Artist` |
-| Library | Yours, the other's, or both; by decade, genre and rating; six ways to sort | `screens/Library` |
-| Listen later | Coming up by day, the rest without one, drag between them, pick for me | `screens/Later` |
+| Library | Yours, the other's, or both; by decade, genre, rating and mood; six ways to sort | `screens/Library`, `components/MoodPick` |
+| Listen later | Coming up by day, the rest without one, drag between them, pick for me. The other's too, with your picks they haven't got to: to look at and save from, not to change | `screens/Later`, `screens/TheirLater`, `components/LaterParts` |
 | Play and lyrics | Opens the music app you chose, Genius for the words | `components/PlayLink`, `data/lyrics` |
 
 **Looking back**
 
 | | What it does | Where |
 |---|---|---|
-| Stats | Numbers, genres, ratings, moods, artists, decades, best month, where you disagree, and more | `screens/Stats`, `data/stats`, `components/pieces` |
+| Stats | Numbers, genres, ratings, moods, artists, decades, best month, where you disagree, picks that got heard, and more | `screens/Stats`, `data/stats`, `components/pieces` |
+| Favourite tracks | All of them by month, 30 seconds of each, or one after the other. Opens from Stats | `screens/Tracks`, `components/FavRow`, `data/player` |
 
 **Fiona**
 
@@ -129,13 +130,13 @@ Paths are in `src/`.
 
 | | The other gets | Its switch | Bell | Take it back | Fiona |
 |---|---|---|---|---|---|
-| **Logs an album** | "Alex logged Blue", "For Fri 8 January" if it isn't today | When … logs | yes | Undo | their half of dinner; counts towards her things; may be a secret |
+| **Logs an album** | "Alex logged Blue", or "Alex logged your pick Blue", and "For Fri 8 January" if it isn't today | When … logs | yes | Undo | their half of dinner; counts towards her things; may be a secret |
 | **Changes a log** | nothing | | keeps its place | Undo | the half changes |
 | **Deletes a log** | nothing | | goes | asks, then Undo | worked out again, as if it never was |
 | **Likes a log** | "Alex liked Blue", once | Likes and comments | yes | tap again | notices |
 | **Comments** | "Alex commented on Blue" and the comment | Likes and comments | yes | delete, then Undo | |
 | **Sends a pick** | "Alex picked Blue" and the note | Picks from … | yes | Undo | counts, once it's listened to |
-| **Saves or plans** | nothing; plans show faintly in their calendar | | no | Undo | may drag a saved one out |
+| **Saves or plans** | nothing; it's on the list they can look at, and plans show faintly in their calendar | | no | Undo | may drag a saved one out |
 | **Shows a rating** | nothing, ever | | | stays shown | |
 | **Gives a sign** | "Fiona has something for you", never the words | Signs from … | no: a red dot on Fiona | asks first | carries it |
 | **Dresses her** | nothing | | no | tap again | wears it on both phones |
@@ -145,13 +146,14 @@ Paths are in `src/`.
 
 - **Pushes.** One switch per kind of thing, in five places: `Settings` in `data/types`, `defaultSettings` in `data/store`, `people()` in `functions/src/push`, the function itself, and a row in `screens/Settings`. Short, no artist, never a rating or a mood. Send it `once()`. Decide where a tap leads (`#/notifications`, `#/today`).
 - **The bell** is worked out in `data/inbox`, shared with the server so the number on the icon is right. Signs aren't in it on purpose: Fiona brings those.
-- **The spoiler.** `isHidden` in `data/store`, `v.hidden` in `components/Log`. Stats only count `seen` logs. A hidden rating goes last in every order. A block whose rating is shown keeps its size.
+- **The spoiler.** `isHidden` in `data/store`, `v.hidden` in `components/Log`. Stats, moods in Library and Favourite tracks only count `seen` logs, and don't say how many are left out. A hidden rating goes last in every order. A block whose rating is shown keeps its size.
+- **Was it a pick?** Only `pickOf` in `data/picks` says so: sent to whoever logged it, before they did. A pick that's passed on is just gone from the list, without a word.
 - **Undo.** Take `undoPoint()` *before* the action and hand it to `toast`. It covers logs, comments, picks and Listen later. It doesn't cover signs or Settings.
 - **The date.** Always `todayKey()`, `now()` and `nowStamp()`, never `new Date()`: the demo has a day of its own. Days count from when you joined (`startDay`). Check 31 December to 1 January at both ends, and midnight with the app open.
 - **Before there are two.** Until the other has signed in there's nobody to name (`friendJoined`, `friendName`). Then there are the first days, when there's nearly nothing.
 - **The demo.** Has to have the new thing in it, all through the year (`data/demoData`). Nothing may be written there.
 - **What's saved.** The type, the defaults for older documents (`DEFAULTS` in `data/store`), older copies on the device (`data/saved`), `firestore.rules` (each writes only their own; the other may like, answer a pick, or say a sign got there).
-- **What the server shares.** `dates`, `titles`, `types`, `inbox`, `reminders`, `dinner`, `genreLookup` and `musicbrainz` run there too. Changed one? Deploy the functions as well.
+- **What the server shares.** `dates`, `titles`, `types`, `inbox`, `picks`, `reminders`, `dinner`, `genreLookup` and `musicbrainz` run there too. Changed one? Deploy the functions as well.
 - **Fiona.** `components/Cat` tells her what's going on. New rows of covers and bars are places to stand, new popups are something to climb on, new buttons at the bottom something not to cover.
 - **Stats and Library.** Something you can say about an album is something to count and to narrow down by. A stat opens the Library or the month it's about.
 - **Usage.** Pages, popups and presses are kept by themselves. Anything else worth knowing gets `used()`, and new features a line in `PARTS` in `scripts/usage.mjs`.
@@ -161,10 +163,11 @@ Paths are in `src/`.
 
 | Change | Also |
 |---|---|
-| What a log holds | type, defaults, rules (`validLog`), log popup, `Said`, Post, `Heard` on the album page, the heights in Feed (`roomy`), Today, stats, demo, usage, the spoiler |
+| What a log holds | type, defaults, rules (`validLog`), log popup, `Said`, Post, `Heard` on the album page, the heights in Feed (`roomy`), Today, stats, the filters in Library, demo, usage, the spoiler |
 | What you can do with an album | album page, rows in the pickers, Listen later, artist page, Fiona's hands |
 | How albums are found or told apart | search, artist page, `nameKey`, genres on the server, her things and secrets, which go by genre, year and name |
 | Which days count | `dates`, `store` (streaks, missed days), `dinner`, `unlocks`, `reminders`, calendar, day picker, Coming up |
+| Which logs count in a year | `counting` in `data/stats`: Stats and Favourite tracks |
 | A page | `App`, `router` (which tab it belongs to), where Back goes, the bar, the opening animation, whether Fiona lives there |
 | A popup | `Sheet` in `data/store`, `sheets/Sheets`, Back and swiping, Escape, Ctrl+Enter, asking before it throws something away |
 | A colour or size | `styles.css` on top, `data/tone`, stats, Fiona's page |
@@ -202,9 +205,3 @@ Paths are in `src/`.
 - **Listening mode:** the tracks open while you listen, a heart and a note for each. After January.
 - **An ending** for the year, more than "That was 2027".
 - **Fiona off the words:** she still stands over text more than rule and drawing allow, most of all on Stats and Listen later.
-
-**Loose ends**, found by holding everything against this page (25 December 2026):
-
-- Library can't be narrowed down by **mood**, though Stats counts them.
-- **Favourite tracks** are only on their own log. After a year that's a playlist of 365 songs each, and nowhere to see it.
-- When a **pick** gets listened to, nothing says it was one: not the push, not the bell, not the log.

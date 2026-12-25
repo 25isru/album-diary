@@ -195,7 +195,7 @@ function Tile(cell: Cell) {
         <button type="button" className="flat" tabIndex={-1} aria-hidden="true" onClick={open}><Cover album={a} size={h} slot="feed" /></button>
         <div className="tile-body" style={{ padding: `12px ${pad}px 4px` }}>
           <Opens className="tile-name" label={label} onClick={open}>
-            <Who v={v} when={when} size={15} />
+            <Who v={v} when={when} size={15} room={w - h - pad * 2 - (felt ? 44 : 0)} />
             <Title text={a.title} w={w - h - pad * 2 - (felt ? 44 : 0)} h={Math.round(ts * 1.06)} max={ts} min={15} />
             <By a={a} style={{ fontSize: 15 }} />
           </Opens>
@@ -210,7 +210,7 @@ function Tile(cell: Cell) {
   const { t, sub, gap, rw, above, nameH } = nameIn(cell);
   const name = (
     <Opens className="tile-name" label={label} onClick={open}>
-      <Who v={v} when={when} size={16} />
+      <Who v={v} when={when} size={16} room={rw} />
       <span className="title" style={{ fontSize: t.size, lineHeight: `${t.line}px`, letterSpacing: '-0.03em', marginTop: gap, marginLeft: -Math.round(t.size / 40), WebkitLineClamp: t.lines }}>{a.title}</span>
       <By a={a} style={{ fontSize: sub, lineHeight: `${sub + 7}px`, marginTop: 3 }} />
     </Opens>

@@ -298,9 +298,13 @@ export function Menu({ label, x, y, up, width = 280, children, onClose = closeSh
     const left = Math.min(x, document.documentElement.clientWidth - width - 12);
     // Its lower edge stays put, so it grows upwards when what's in it arrives.
     setAt(up ? { left, bottom: window.innerHeight - y, max: Math.min(400, y - 12) } : { left, top, max: Math.min(560, room - top) });
-    // Where the arrow keys start: what's chosen now, or the first one.
-    (el.querySelector<HTMLElement>('[aria-checked="true"]') ?? el.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true });
   }, [x, y, up, width]);
+  // Where the arrow keys start: what's chosen now, or the first one. Only once it has its place: nothing hidden takes the focus.
+  const placed = !!at;
+  useLayoutEffect(() => {
+    const el = ref.current!;
+    if (placed && !el.contains(document.activeElement)) (el.querySelector<HTMLElement>('[aria-checked="true"], [aria-pressed="true"]') ?? el.querySelector<HTMLElement>('button:not(:disabled)'))?.focus({ preventScroll: true });
+  }, [placed]);
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
     const me = { close: () => closeRef.current() };

@@ -1,10 +1,11 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { album } from './albums';
-import { findPreview, norm } from './music';
+import { findPreview, loadTracks, norm } from './music';
 import { toast } from './store';
 import { used } from './usage';
 
-// One shared audio element for 30-second previews: starting a preview stops any other.
+// One shared audio element for 30-second previews: starting a preview stops any other. A list can play from top to bottom;
+// it's the same element for all of it, because an iPhone only lets one go on by itself that you've started once.
 
 export interface PlayerState {
   key: string | null;
@@ -12,9 +13,21 @@ export interface PlayerState {
   playing: boolean;
   /** 0–1 through the preview. */
   p: number;
+  /** It's one of a list, and the next comes after it. */
+  all: boolean;
+}
+export interface Tune {
+  albumId: string;
+  track: string;
 }
 
-let s: PlayerState = { key: null, loading: false, playing: false, p: 0 };
+const OFF: PlayerState = { key: null, loading: false, playing: false, p: 0, all: false };
+let s = OFF;
+let list: Tune[] = [];
+/** How many of the list in a row had nothing to play. */
+let misses = 0;
+/** Whose sound the element has. */
+let loaded: string | null = null;
 let audio: HTMLAudioElement | null = null;
 const listeners = new Set<() => void>();
 const set = (next: Partial<PlayerState>) => {
@@ -38,50 +51,89 @@ function el(): HTMLAudioElement {
   };
   audio.addEventListener('playing', () => {
     set({ playing: true, loading: false });
+    misses = 0;
+    const soon = after();
+    if (soon) void loadTracks(album(soon.albumId)); // so there's hardly a gap
     cancelAnimationFrame(raf);
     raf = requestAnimationFrame(tick);
   });
   audio.addEventListener('pause', () => set({ playing: false }));
-  audio.addEventListener('ended', () => set({ key: null, playing: false, p: 0 }));
+  audio.addEventListener('ended', () => (s.all ? next() : set(OFF)));
   audio.addEventListener('error', () => {
-    if (s.key) toast('Couldn’t play the preview');
-    set({ key: null, playing: false, loading: false, p: 0 });
+    if (s.key && s.key === loaded) nothing('Couldn’t play the preview');
   });
   return audio;
 }
 
 export function stopPreview() {
   audio?.pause();
-  set({ key: null, playing: false, loading: false, p: 0 });
+  set(OFF);
 }
 
-/** Play or pause the 30-second preview of a track on an album. */
-export async function togglePreview(albumId: string, track: string) {
+/** What comes after the one that's on. */
+const after = (): Tune | undefined => (s.all ? list[list.findIndex((x) => previewKey(x.albumId, x.track) === s.key) + 1] : undefined);
+function next() {
+  const to = after();
+  if (to) void start(to);
+  else stopPreview();
+}
+/** This one can't be played. In a list that's no reason to stop, unless it's one after the other. */
+function nothing(why: string) {
+  if (s.all && ++misses < 5) return next();
+  stopPreview();
+  toast(why);
+}
+
+async function start({ albumId, track }: Tune) {
   const key = previewKey(albumId, track);
   const a = el();
-  if (s.key === key) {
-    if (s.loading) return;
-    if (a.paused) void a.play().catch(() => undefined);
-    else a.pause();
-    return;
-  }
   a.pause();
   set({ key, loading: true, playing: false, p: 0 });
-  used('preview');
   const found = await findPreview(album(albumId), track);
   if (s.key !== key) return; // something else started meanwhile
   if (!found.url) {
     missing.add(key);
-    set({ key: null, loading: false });
-    toast(`No preview for “${track}”`);
-    return;
+    return nothing(`No preview for “${track}”`);
   }
   a.src = found.url;
+  loaded = key;
   try {
     await a.play();
-  } catch {
-    if (s.key === key) set({ key: null, loading: false });
+  } catch (e) {
+    if (s.key !== key || !s.loading) return;
+    if ((e as Error).name === 'NotSupportedError') nothing('Couldn’t play the preview');
+    else stopPreview(); // the browser won't have it, and wouldn't have the next one either
   }
+}
+
+/** Play or pause the 30-second preview of a track on an album. One of the list that's playing goes on from there. */
+export function togglePreview(albumId: string, track: string) {
+  const key = previewKey(albumId, track);
+  if (s.key === key) return pauseOrGo();
+  if (s.all && !list.some((x) => previewKey(x.albumId, x.track) === key)) set({ all: false });
+  used('preview');
+  void start({ albumId, track });
+}
+export function pauseOrGo() {
+  const a = el();
+  if (s.loading) return s.all ? stopPreview() : undefined;
+  if (a.paused) void a.play().catch(() => undefined);
+  else a.pause();
+}
+/** One after the other, from the first. */
+export function playAll(tunes: Tune[]) {
+  // The same one twice would send it back to the first.
+  list = tunes.filter((t, i) => tunes.findIndex((x) => previewKey(x.albumId, x.track) === previewKey(t.albumId, t.track)) === i);
+  misses = 0;
+  used('preview', { all: true });
+  set({ all: true });
+  void start(list[0]);
+}
+/** The list has left the screen. What's on may still be somewhere else on it. */
+export function endAll() {
+  if (!s.all) return;
+  set({ all: false });
+  leaves(s.key);
 }
 
 const subscribe = (f: () => void) => {
@@ -91,22 +143,25 @@ const subscribe = (f: () => void) => {
 
 // Previews stop once nothing on screen shows the track any more (you navigated away).
 const mounted = new Map<string, number>();
+const leaves = (key: string | null) => window.setTimeout(() => {
+  if (key && !mounted.get(key) && s.key === key && !s.all) stopPreview();
+}, 400);
 
-/** Is any preview playing? */
-export const usePlaying = () => useSyncExternalStore(subscribe, () => s.playing);
+/** Is anything playing? Between two of a list it still is. */
+export const usePlaying = () => useSyncExternalStore(subscribe, () => s.playing || (s.all && s.loading));
+/** The list: whether it's on, and going. */
+export const useAll = () => useSyncExternalStore(subscribe, () => (!s.all ? 'off' : s.playing || s.loading ? 'on' : 'paused'));
 
 export function usePreview(albumId: string, track: string) {
   const key = previewKey(albumId, track);
-  const st = useSyncExternalStore(subscribe, () => s);
+  // Only the one that's on follows along: there can be a whole year of them on a page.
+  const st = useSyncExternalStore(subscribe, () => (s.key === key ? s : OFF));
   useEffect(() => {
     mounted.set(key, (mounted.get(key) ?? 0) + 1);
     return () => {
       mounted.set(key, (mounted.get(key) ?? 1) - 1);
-      window.setTimeout(() => {
-        if (!mounted.get(key) && s.key === key) stopPreview();
-      }, 400);
+      leaves(key);
     };
   }, [key]);
-  const on = st.key === key;
-  return { on, playing: on && st.playing, loading: on && st.loading, p: on ? st.p : 0, missing: missing.has(key) };
+  return { on: st.key === key, playing: st.playing, loading: st.loading, p: st.p, missing: missing.has(key) };
 }

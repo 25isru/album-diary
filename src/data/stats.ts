@@ -56,10 +56,12 @@ export interface Facts {
 /** About how long an album is, from how many tracks it has. */
 const minutes = (a: Album) => (a.tracks ? Math.min(110, Math.max(6, a.tracks * 3.8)) : 42);
 
+/** Someone's logs, oldest first. The ones from before the year only count until it starts. */
+export const counting = (s: State, who: UserId, today: string): Log[] =>
+  logsOf(s, who).filter((l) => today < YEAR_START || l.date >= YEAR_START).sort((a, b) => (a.date < b.date ? -1 : 1));
+
 export function factsOf(s: State, who: UserId, today: string): Facts {
-  const every = logsOf(s, who);
-  // Logs from before the year only count until it starts.
-  const logs = (today < YEAR_START ? [...every] : every.filter((l) => l.date >= YEAR_START)).sort((a, b) => (a.date < b.date ? -1 : 1));
+  const logs = counting(s, who, today);
   const seen = logs.filter((l) => !isHidden(s, l, s.me));
   const unique = [...new Map(logs.map((l) => [l.albumId, album(l.albumId)])).values()];
   // The latest log of each album.

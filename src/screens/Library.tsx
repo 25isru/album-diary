@@ -1,6 +1,7 @@
 import { useMemo, useState, type MouseEvent } from 'react';
 import { album, norm } from '../data/albums';
 import { genresOf } from '../data/genres';
+import { wordAt } from '../data/mood';
 import { useSize } from '../data/media';
 import { setPrefs, usePrefs, type LibrarySort } from '../data/prefs';
 import { friendJoined, friendOf, isHidden, openSheet, useData, userName, type Option } from '../data/store';
@@ -58,14 +59,16 @@ export function Library() {
   }, [state, who, both, friend]);
 
   const hidden = (x: Shelf) => isHidden(state, x.log, me);
+  const moodsOf = (x: Shelf) => (hidden(x) ? [] : [...new Set(x.log.mood.map((m) => wordAt(m.x, m.y)))]);
   const words = norm(q).split(' ').filter(Boolean);
-  const fits = (x: Shelf, skip?: 'decade' | 'genre' | 'rating') =>
+  const fits = (x: Shelf, skip?: 'decade' | 'genre' | 'rating' | 'mood') =>
     (skip === 'decade' || p.libraryDecade === null || decadeOf(x.a) === p.libraryDecade)
     && (skip === 'genre' || p.libraryGenre === null || genresOf(x.a).includes(p.libraryGenre))
     && (skip === 'rating' || both || p.libraryRating === null || (!hidden(x) && x.log.rating === p.libraryRating))
+    && (skip === 'mood' || both || p.libraryMood === null || moodsOf(x).includes(p.libraryMood))
     && (!words.length || words.every((t) => norm(`${x.a.title} ${x.a.artist}`).includes(t)));
 
-  const narrowed = p.libraryDecade !== null || p.libraryGenre !== null || p.libraryRating !== null;
+  const narrowed = p.libraryDecade !== null || p.libraryGenre !== null || p.libraryRating !== null || p.libraryMood !== null;
   const sort: LibrarySort = p.librarySort && (both || p.librarySort !== 'apart') ? p.librarySort : both ? 'apart' : narrowed && who === me ? 'high' : 'new';
   const recent = (x: Shelf, y: Shelf) => (x.log.date < y.log.date ? 1 : -1);
   const apart = (x: Shelf) => Math.abs(x.log.rating - x.other!.rating);
@@ -84,7 +87,7 @@ export function Library() {
   // --- narrowing it down
 
   /** What there is to choose from, with how many albums each one leaves. */
-  const count_ = <T extends string | number>(skip: 'decade' | 'genre' | 'rating', of: (x: Shelf) => (T | null)[]) => {
+  const count_ = <T extends string | number>(skip: 'decade' | 'genre' | 'rating' | 'mood', of: (x: Shelf) => (T | null)[]) => {
     const m = new Map<T, number>();
     for (const x of all) if (fits(x, skip)) for (const v of of(x)) if (v !== null) m.set(v, (m.get(v) ?? 0) + 1);
     return [...m];
@@ -95,10 +98,12 @@ export function Library() {
       {both && <Chip text="Both of you" on onOpen={() => {}} onClear={() => setPrefs({ libraryWho: 'me', librarySort: '' })} />}
       <Chip text={p.libraryDecade === null ? 'Decade' : `${p.libraryDecade}s`} on={p.libraryDecade !== null} onClear={() => setPrefs({ libraryDecade: null })}
         onOpen={choose('Decade', () => count_('decade', (x) => [decadeOf(x.a)]).sort((x, y) => y[0] - x[0]).map(([d, n]) => ({ label: `${d}s`, note: n, run: () => setPrefs({ libraryDecade: d }) })))} />
-      <Chip text={p.libraryGenre ?? 'Genre'} on={p.libraryGenre !== null} onClear={() => setPrefs({ libraryGenre: null })}
+      <Chip gives text={p.libraryGenre ?? 'Genre'} on={p.libraryGenre !== null} onClear={() => setPrefs({ libraryGenre: null })}
         onOpen={choose('Genre', () => count_('genre', (x) => genresOf(x.a)).sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).map(([g, n]) => ({ label: g, note: n, run: () => setPrefs({ libraryGenre: g }) })))} />
       {!both && <Chip text={p.libraryRating === null ? 'Rating' : `${say(p.libraryRating)} star${p.libraryRating > 1 ? 's' : ''}`} on={p.libraryRating !== null} onClear={() => setPrefs({ libraryRating: null })}
         onOpen={choose('Rating', () => count_('rating', (x) => [hidden(x) ? null : x.log.rating]).sort((x, y) => y[0] - x[0]).map(([r, n]) => ({ label: `${say(r)} stars`, stars: r, note: n, run: () => setPrefs({ libraryRating: r }) })))} />}
+      {!both && <Chip text={p.libraryMood ?? 'Mood'} on={p.libraryMood !== null} onClear={() => setPrefs({ libraryMood: null })}
+        onOpen={(e) => openSheet({ kind: 'moods', counts: new Map(count_('mood', moodsOf)), run: (libraryMood) => setPrefs({ libraryMood }), at: under(e) })} />}
     </div>
   );
   const sorts = (Object.keys(SORTS) as LibrarySort[]).filter((s) => both || s !== 'apart');
@@ -113,7 +118,7 @@ export function Library() {
 
   const bar = (
     <TitleBar title={<LibraryTabs on="albums" />}>
-      <Words label="Whose albums" value={both ? 'both' : p.libraryWho === 'friend' ? 'friend' : 'me'} onChange={(v) => { setPrefs({ libraryWho: v, statsFriend: v === 'friend', librarySort: '', libraryRating: null }); window.scrollTo(0, 0); }}
+      <Words label="Whose albums" value={both ? 'both' : p.libraryWho === 'friend' ? 'friend' : 'me'} onChange={(v) => { setPrefs({ libraryWho: v, statsFriend: v === 'friend', librarySort: '', libraryRating: null, libraryMood: null }); window.scrollTo(0, 0); }}
         options={[{ id: 'me', text: 'You' }, { id: 'friend', text: name }]} />
     </TitleBar>
   );
@@ -141,7 +146,7 @@ export function Library() {
         : !n ? (
           <Empty title={q.trim() ? <>{who === me ? 'You haven’t' : `${name} hasn’t`} logged<br />“{q.trim()}”</> : 'Nothing like that yet'} top={90}>
             {q.trim() && who === me ? <button type="button" className="btn" onClick={() => go(`/search?q=${encodeURIComponent(q.trim())}`)}>Search all albums</button>
-              : narrowed && <button type="button" className="btn" onClick={() => setPrefs({ libraryDecade: null, libraryGenre: null, libraryRating: null })}>Show all</button>}
+              : narrowed && <button type="button" className="btn" onClick={() => setPrefs({ libraryDecade: null, libraryGenre: null, libraryRating: null, libraryMood: null })}>Show all</button>}
           </Empty>
         ) : <Covers grid={grid} slot="lib" items={shown.slice(0, count).map((x) => ({ key: x.log.id, a: x.a, under: under_(x), label: `${x.a.title}, ${x.a.artist}` }))} />}
       {end && <div ref={end} />}

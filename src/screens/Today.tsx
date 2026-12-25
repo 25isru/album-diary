@@ -14,7 +14,7 @@ import type { Album, Log } from '../data/types';
 import { go } from '../router';
 import { Cover } from '../components/Cover';
 import { Icon, PlayIcon } from '../components/Icon';
-import { By, colour, LogBlock, openAlbum, openLog, Opens, Quiet, Rating, viewOf, type LogView } from '../components/Log';
+import { By, colour, LogBlock, openAlbum, openLog, Opens, Quiet, Rating, viewOf, whenOf, type LogView } from '../components/Log';
 import { MoodLine } from '../components/Mood';
 import { MonthArrows, monthName, monthOf, useMonthDays } from '../components/Month';
 import { Page } from '../components/Page';
@@ -239,7 +239,7 @@ function Half({ v, w, h, stacked = false, last }: { v: LogView; w: number; h: nu
   const [size, line] = long ? [17, 24] : [19, 27];
   const slot = v.mine ? 'today' : 'friend';
   const today = todayKey();
-  const when = last ? (today < YEAR_START ? '' : 'hasn’t logged yet') : timeOf(log);
+  const when = last ? (today < YEAR_START ? '' : 'hasn’t logged yet') : whenOf(v, timeOf(log));
   const day = relDay(log.date, today);
   return (
     <HalfFrame a={a} w={w} h={h} stacked={stacked} label={v.mine ? 'Your album today' : last ? `${v.who}’s last album` : `${v.who}’s album today`} slot={slot} ground={last ? GREY : undefined}

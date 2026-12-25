@@ -19,12 +19,16 @@ export interface Prefs {
   libraryDecade: number | null;
   libraryGenre: string | null;
   libraryRating: number | null;
+  /** One of the words on the mood map. */
+  libraryMood: string | null;
+  /** Whose Listen later. */
+  laterFriend: boolean;
 }
 
 const KEY = 'rotation-view-v2';
 const DEFAULTS: Prefs = {
   todayFriend: false, todayMonth: 0, feedFilter: 'both', statsFriend: false,
-  libraryWho: 'me', librarySort: '', libraryDecade: null, libraryGenre: null, libraryRating: null
+  libraryWho: 'me', librarySort: '', libraryDecade: null, libraryGenre: null, libraryRating: null, libraryMood: null, laterFriend: false
 };
 
 function load(): Prefs {
@@ -66,4 +70,4 @@ export function usePref<K extends keyof Prefs>(k: K): [Prefs[K], (v: Prefs[K]) =
 }
 
 /** Show the library narrowed down to one thing, as from a bar in the stats. */
-export const showLibrary = (patch: Partial<Prefs>) => setPrefs({ libraryDecade: null, libraryGenre: null, libraryRating: null, librarySort: '', ...patch });
+export const showLibrary = (patch: Partial<Prefs>) => setPrefs({ libraryDecade: null, libraryGenre: null, libraryRating: null, libraryMood: null, librarySort: '', ...patch });

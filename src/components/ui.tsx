@@ -121,10 +121,11 @@ export function Words<T extends string>({ options, value, onChange, label, class
 }
 
 /** Narrows a list down. Off, it opens its choices; on, it says what's chosen and tapping it takes it off. */
-export function Chip({ text, on, onOpen, onClear }: { text: ReactNode; on: boolean; onOpen: (e: ReactMouseEvent<HTMLButtonElement>) => void; onClear: () => void }) {
+/** `gives`: the one that gets shorter when they don't all fit. */
+export function Chip({ text, on, gives, onOpen, onClear }: { text: ReactNode; on: boolean; gives?: boolean; onOpen: (e: ReactMouseEvent<HTMLButtonElement>) => void; onClear: () => void }) {
   return (
-    <button type="button" className={`chip${on ? ' on' : ''}`} title={on ? 'Remove' : undefined} onClick={(e) => (on ? onClear() : onOpen(e))}>
-      {text}<Icon name={on ? 'x' : 'down'} size={14} stroke={2.5} />
+    <button type="button" className={`chip${on ? ' on' : ''}${on && gives ? ' gives' : ''}`} title={on ? 'Remove' : undefined} onClick={(e) => (on ? onClear() : onOpen(e))}>
+      <span className="ellipsis">{text}</span><Icon name={on ? 'x' : 'down'} size={14} stroke={2.5} />
     </button>
   );
 }

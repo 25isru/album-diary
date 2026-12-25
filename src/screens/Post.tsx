@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { logWhen, parseStamp, relDay } from '../data/dates';
 import { useSize } from '../data/media';
 import { addComment, deleteComment, oneLine, openSheet, todayKey, toast, undoPoint, useData, userName } from '../data/store';
-import type { Comment, Log } from '../data/types';
+import type { Comment, Log, Rec } from '../data/types';
 import { back } from '../router';
 import { Composer } from '../components/Composer';
 import { Cover } from '../components/Cover';
@@ -41,7 +41,8 @@ export function Post({ logId }: { logId: string }) {
   const edit = v.mine && <button type="button" className="text-btn" onClick={() => openSheet({ kind: 'log', editId: log.id })}>Edit</button>;
   const talk = (
     <section className="coms" aria-label="Comments">
-      {comments.length ? <Comments list={comments} here={here.current} /> : <p className="soft">No comments yet</p>}
+      {v.pick && <Picked rec={v.pick} />}
+      {comments.length ? <Comments list={comments} here={here.current} /> : !v.pick && <p className="soft">No comments yet</p>}
       <div ref={end} />
     </section>
   );
@@ -93,7 +94,7 @@ export function Post({ logId }: { logId: string }) {
       <div className="album-top">
         <button type="button" className="flat" aria-label={`${a.title}, the album`} onClick={() => openAlbum(a.id)}><Cover album={a} size={cover} slot="post" /></button>
         <div className="album-side">
-          <Who v={v} when={when} size={17} />
+          <Who v={v} when={when} size={17} room={w - cover - 44} />
           {name(w - cover - 44, 154, 48, 36)}
           <div className="talk-stars"><Rating v={v} size={Math.min(40, Math.floor((w - cover - 60) / 5))} text={18} /></div>
           <div className="to-end talk-who">{edit || <span />}<Heart v={v} size={26} /></div>
@@ -109,6 +110,17 @@ export function Post({ logId }: { logId: string }) {
 const reading = (l: Log) => (l.review.length > 280 ? 21 : 26);
 
 export const BackBox = ({ onBack }: { onBack: () => void }) => <IconButton icon="left" size={25} stroke={2.3} className="ink-box back-box" label="Back" onClick={onBack} />;
+
+/** It started with a pick: who sent it, when, and what they said. */
+function Picked({ rec }: { rec: Rec }) {
+  const { state } = useData();
+  return (
+    <div className="com">
+      <div><b>{rec.from === state.me ? 'You' : userName(rec.from)}</b> <span className="soft">picked it {relDay(rec.createdAt.slice(0, 10), todayKey())}</span></div>
+      {rec.note && <p className="msg-text">{oneLine(rec.note)}</p>}
+    </div>
+  );
+}
 
 /** One after the other from the same person within a few minutes go under one name, as in a chat. */
 const GROUP_MS = 7 * 60 * 1000;

@@ -152,7 +152,7 @@ export function onPopup(kind: string | null) {
 
 const CAN = 'button, a, input, textarea, select, label, [role=button], [role=switch], [role=slider], .cat-hit, .opens';
 /** Buttons that say what they do in a few words. On the others it may be an album, or something one of you wrote. */
-const SAYS = '.btn, .text-btn, .words button, .chip, .side-item, .rail-item, .tab, .ask-more, .today-act, .album-act, .mainbar, .show, .toast button, .set-row';
+const SAYS = '.btn, .text-btn, .words button, .chip:not(.on), .side-item, .rail-item, .tab, .ask-more, .today-act, .album-act, .mainbar, .show, .toast button, .set-row';
 const LABELLED = '.ib, .sw, input, textarea, .half, .act';
 const STATES = new Set(['on', 'tone', 'title', 'ellipsis', 'quiet', 'danger', 'flat', 'soft', 'big', 'tall', 'ink', 'wide', 'pop', 'rv']);
 const kind = (el: Element) => [...el.classList].filter((c) => !STATES.has(c)).slice(0, 2).join('.');

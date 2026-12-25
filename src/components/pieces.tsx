@@ -1,8 +1,9 @@
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { fitTitle } from '../data/fit';
 import type { Packable } from '../data/pack';
 import type { Album, Log } from '../data/types';
 import { Cover } from './Cover';
+import { FavRow } from './FavRow';
 import { Icon } from './Icon';
 import { By, colour, Opens } from './Log';
 import { Title } from './Title';
@@ -28,6 +29,9 @@ const Head = ({ text, pad, note, onClick }: { text: string; pad: number; note?: 
     {note && <span className="soft">{note}</span>}
   </div>
 );
+
+/** A figure and what it says. Some have nothing more to open than their covers. */
+const Words = ({ onClick, ...rest }: { className: string; style: CSSProperties; children: ReactNode; onClick: (() => void) | null }) => (onClick ? <button type="button" onClick={onClick} {...rest} /> : <div {...rest} />);
 
 export interface Count<T = string> {
   name: T;
@@ -103,6 +107,21 @@ export function names(s: Setting, key: string, title: string, rows: Count[], onO
   };
 }
 
+/** The latest favourite tracks, to hear. */
+export function tracks(s: Setting, key: string, title: string, logs: Log[], onOpen: () => void): Piece {
+  const row = 68;
+  return {
+    key, tag: 'list',
+    room: (w) => (w >= 290 && w <= 640 ? { min: 74 + row * Math.min(4, logs.length), max: 74 + row * Math.min(s.phone ? 4 : 6, logs.length) + 24, cost: 0 } : null),
+    draw: (_w, h) => (
+      <>
+        <Head text={title} pad={s.pad} onClick={onOpen} />
+        <div>{logs.slice(0, Math.floor((h - 74) / row)).map((l) => <FavRow key={l.id} log={l} pad={s.pad} />)}</div>
+      </>
+    )
+  };
+}
+
 /** A handful of figures. */
 export function nums(s: Setting, key: string, rows: [string | number, string][]): Piece {
   return {
@@ -128,7 +147,7 @@ export function nums(s: Setting, key: string, rows: [string | number, string][])
 }
 
 /** A figure, and the covers behind it, edge to edge. */
-export function wall(s: Setting, key: string, figure: string, text: string, albums: Album[], onOpen: () => void, onAlbum: (a: Album) => void): Piece {
+export function wall(s: Setting, key: string, figure: string, text: string, albums: Album[], onOpen: (() => void) | null, onAlbum: (a: Album) => void): Piece {
   /** The covers that fill a space exactly: how many across, how many rows, and their size. */
   const fit = (w: number, h: number) => {
     const L = s.phone ? 0 : w > 1000 ? 296 : 250;
@@ -168,11 +187,11 @@ export function wall(s: Setting, key: string, figure: string, text: string, albu
       const covers = <div className="stat-wall" style={{ gridTemplateColumns: `repeat(${best.c}, ${best.q}px)`, gridAutoRows: best.q }}>{albums.slice(0, best.c * best.r).map((a) => <button key={a.id} type="button" className="flat" aria-label={a.title} title={a.title} onClick={() => onAlbum(a)}><Cover album={a} px={best.q} /></button>)}</div>;
       // Beside it there's always room for the rest on two lines.
       const line = fitTitle(figure, w - s.pad * 2 - 12 - 150, 56, 56, { min: 24, lh: 1, track: -0.05 }).size;
-      if (!L) return <><button type="button" className="flat wall-line" style={{ paddingInline: s.pad }} onClick={onOpen}><b className="title amber-text" style={{ fontSize: line, lineHeight: `${line}px` }}>{figure}</b><span>{text}</span></button>{covers}</>;
+      if (!L) return <><Words className="flat wall-line" style={{ paddingInline: s.pad }} onClick={onOpen}><b className="title amber-text" style={{ fontSize: line, lineHeight: `${line}px` }}>{figure}</b><span>{text}</span></Words>{covers}</>;
       const f = fitTitle(figure, L - s.pad - 12, 108, 108, { min: 40, lh: 0.96, track: -0.055 });
       return (
         <div className="wall-side">
-          <button type="button" className="flat" style={{ width: L, padding: `0 12px 22px ${s.pad}px` }} onClick={onOpen}><b className="title amber-text" style={{ fontSize: f.size, lineHeight: `${f.line}px` }}>{figure}</b><span>{text}</span></button>
+          <Words className="flat" style={{ width: L, padding: `0 12px 22px ${s.pad}px` }} onClick={onOpen}><b className="title amber-text" style={{ fontSize: f.size, lineHeight: `${f.line}px` }}>{figure}</b><span>{text}</span></Words>
           {covers}
         </div>
       );
