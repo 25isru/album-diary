@@ -1122,6 +1122,9 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; touch-action: man
 /* The cat (src/cat). Its layers never catch a tap; only the cat itself does, and what it brings you. */
 /* As wide as the window, and the cat above all bars, so nothing cuts it off. What it plays with stays under them. */
 .cat-floor { position: absolute; inset: 0 0 0 calc(-1 * var(--nav-w)); overflow: clip; pointer-events: none; }
+/* Where it stands in a page: sticky, so the browser holds it between the bars, however fast the page goes. Nothing may clip it, or iPhones stop doing that. */
+.cat-post { position: absolute; inset: 0 0 0 calc(-1 * var(--nav-w)); z-index: 31; contain: layout; pointer-events: none; }
+.cat-stay { position: sticky; height: 1px; pointer-events: none; }
 .cat-air { position: fixed; inset: 0; z-index: 35; overflow: clip; pointer-events: none; contain: strict; }
 .cat-over { z-index: 75; }
 .cat-in { position: absolute; inset: 0; z-index: 31; overflow: clip; pointer-events: none; }
@@ -1139,7 +1142,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; touch-action: man
 .cat-thing { position: absolute !important; left: 0; top: 0; z-index: 6; margin: 0 !important; display: block; will-change: transform; pointer-events: none; transform-origin: 50% 50%; }
 .cat-gift { overflow: hidden; pointer-events: auto; cursor: pointer; box-shadow: 0 0 0 2.5px #0b0b0c; }
 .cat-gift img { width: 100%; height: 100%; display: block; }
-@media print { .cat-floor, .cat-air, .cat-on { display: none; } }
+@media print { .cat-floor, .cat-post, .cat-air, .cat-on { display: none; } }
 
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }

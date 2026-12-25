@@ -33,6 +33,29 @@ export class Room {
     return l;
   }
 
+  /** What it stands on in there: goes with the page, up to a point. */
+  post(page: HTMLElement): HTMLElement {
+    let l = page.parentElement!.querySelector<HTMLElement>(':scope > .cat-post');
+    if (!l) {
+      l = layer('cat-post');
+      // What's above it pushes it down. A margin would too, but then it could never go up.
+      l.append(document.createElement('div'), layer('cat-stay'));
+      page.after(l);
+    }
+    return l.lastElementChild as HTMLElement;
+  }
+  /** At this height in the page, but never under the bar at the bottom, or with half of it past the one at the top. */
+  keep(post: HTMLElement, y: number, page: HTMLElement) {
+    const at = page.getBoundingClientRect().top + y;
+    const set = (e: HTMLElement, k: 'height' | 'top' | 'bottom', v: number) => {
+      const px = `${v.toFixed(2)}px`;
+      if (e.style[k] !== px) e.style[k] = px;
+    };
+    set(post.previousElementSibling as HTMLElement, 'height', y);
+    set(post, 'top', Math.min(at, this.top() + 34 * this.size));
+    set(post, 'bottom', this.air.getBoundingClientRect().bottom - Math.max(at, this.foot()) - 1);
+  }
+
   /** The popup that's open, if there is one, from the moment it comes up until it starts to leave. */
   popup(): HTMLElement | null {
     if (!document.documentElement.classList.contains('locked')) return null;
@@ -165,7 +188,7 @@ export class Room {
   remove() {
     this.air.remove();
     this.over.remove();
-    for (const e of document.querySelectorAll('.cat-floor, .cat-on, .cat-in')) e.remove();
+    for (const e of document.querySelectorAll('.cat-floor, .cat-post, .cat-on, .cat-in')) e.remove();
   }
 }
 

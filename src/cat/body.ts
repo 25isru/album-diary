@@ -122,6 +122,21 @@ export class Body {
     this.host = host;
     host.append(this.root);
   }
+  /** Into a layer, as it is. */
+  into(host: HTMLElement) {
+    this.host = host;
+    this.post = this.postIn(host);
+    (this.post ?? host).append(this.root);
+  }
+  /** What holds it in a page that scrolls, at the height it stands. */
+  protected post: HTMLElement | null = null;
+  protected postAt = NaN;
+  protected postIn(_host: HTMLElement): HTMLElement | null {
+    return null;
+  }
+  protected setPost(y: number) {
+    this.postAt = y;
+  }
 
   private fit(area: Area) {
     const { size, dpr } = this;
@@ -261,25 +276,29 @@ export class Body {
       q.x += a.left - b.left;
       q.y += a.top - b.top;
     }
-    this.host = host;
-    host.append(this.root);
+    this.into(host);
     this.put();
   }
   /** Where it is, on the page, right now: not a frame later. */
   private put() {
     const { size: s, area: A } = this;
-    this.root.style.transform = `translate3d(${(this.x - A.x * s).toFixed(2)}px, ${(this.y - A.y * s).toFixed(2)}px, 0)`;
+    let y = this.y - A.y * s;
+    if (this.post) {
+      // Where it stands, or where it's jumping to.
+      const at = this.aim?.y ?? this.ledge?.y ?? this.y;
+      if (!(Math.abs(at - this.postAt) < 0.5)) this.setPost(at);
+      y -= this.postAt;
+    }
+    this.root.style.transform = `translate3d(${(this.x - A.x * s).toFixed(2)}px, ${y.toFixed(2)}px, 0)`;
   }
   place(ledge: Ledge, x: number) {
-    if (ledge.host !== this.host) {
-      this.host = ledge.host;
-      this.host.append(this.root);
-    }
+    if (ledge.host !== this.host) this.into(ledge.host);
     this.ledge = ledge;
     this.x = x;
     this.y = ledge.y;
     this.vx = this.vy = this.want = 0;
     this.mode = 'ground';
+    this.put();
   }
 
   // --- bits that fly around it

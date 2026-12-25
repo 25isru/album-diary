@@ -244,8 +244,7 @@ export function* arrive(c: Cat): Act {
   const x = somewhere(c, L);
   const how = Math.random();
   if (how < 0.24) {
-    c.host = c.sky;
-    c.host.append(c.root);
+    c.into(c.sky);
     c.x = c.on(L, x).x;
     c.y = -30;
     c.snap('fall');
@@ -1675,8 +1674,7 @@ trick('balloon', 3, function* (c) {
 }, { idle: 2 });
 
 function* parasol(c: Cat): Act {
-  c.host = c.room.air;
-  c.host.append(c.root);
+  c.into(c.room.air);
   c.x = rnd(c.room.left() + 60, window.innerWidth - 60);
   c.y = -20;
   c.mode = 'float';

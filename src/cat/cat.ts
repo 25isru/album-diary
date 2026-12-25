@@ -87,6 +87,15 @@ export class Cat extends Body {
   private get inPage() {
     return this.host.classList.contains('cat-floor');
   }
+  /** A finger moves the page before any script hears of it. So in a page it stands on something the browser itself keeps between the bars. */
+  protected override postIn(host: HTMLElement) {
+    this.postAt = NaN;
+    return host.classList.contains('cat-floor') ? this.room.post(host) : null;
+  }
+  protected override setPost(y: number) {
+    super.setPost(y);
+    this.room.keep(this.post!, y, this.host);
+  }
   /** Seconds since you last did anything. */
   idle() {
     return this.now() - Math.max(this.user.moved, this.user.tapped, this.user.busy, this.user.scrolled);
@@ -320,8 +329,7 @@ export class Cat extends Body {
     if (!this.hides(L, x)) {
       // Nothing to come up from behind, so it drops in.
       const to = this.on(L, x);
-      this.host = this.sky;
-      this.host.append(this.root);
+      this.into(this.sky);
       this.ledge = null;
       this.mode = 'ground';
       this.x = to.x + pick([-1, 1]) * rnd(30, 110) * this.size;
@@ -376,8 +384,9 @@ export class Cat extends Body {
   // --- falling
 
   override drop(vx = 0, vy = 0) {
-    const host = this.host.isConnected ? this.host : this.sky;
-    if (host !== this.host) this.moveTo(host, this.was);
+    // Not in the page: that may be going somewhere.
+    if (!this.host.isConnected) this.moveTo(this.sky, this.was);
+    else if (this.inPage) this.moveTo(this.sky);
     this.spots = this.ledges().map((L) => ({ L }));
     super.drop(vx, vy);
   }
@@ -505,18 +514,24 @@ export class Cat extends Body {
       this.wind = 0;
       this.gust = {};
     }
-    if (!this.inPage || this.mode !== 'ground' || !this.ledge || !this.free || (this.frames % 4 && !this.wind)) return;
-    if (this.now() - this.user.scrolled > 1.2) return;
-    const y = this.was.top + this.y;
-    const f = this.room.floor();
-    if (y > this.room.foot(f) + 2) {
+    if (!this.post || this.mode !== 'ground' || !this.ledge || !this.free) return;
+    // How far the page has gone on without it.
+    const off = this.post.getBoundingClientRect().top - this.was.top - this.postAt;
+    if (!(Math.abs(off) >= 1)) {
+      // The bars may have changed.
+      if (this.frames % 30 === 0) this.setPost(this.postAt);
+      return;
+    }
+    this.y += off;
+    if (off < 0) {
       // The bar along the bottom picks it up.
+      const f = this.room.floor();
       this.moveTo(f.host, this.was);
       this.ledge = f;
       this.y = f.y;
       this.bump(0.12);
       if (this.doing !== 'rest' && this.doing !== 'nap') this.start(this.breather(), 'rest');
-    } else if (y < this.room.top() + 34 * this.size) {
+    } else {
       // And at the top it hops off.
       this.lift();
       this.start(aboard(this, rnd(-60, 60), -rnd(150, 260)), 'hop');
