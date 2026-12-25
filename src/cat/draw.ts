@@ -125,18 +125,20 @@ function cutOff(pts: V[], [ox, oy]: V, a: number, keep: number): V[] {
   return out;
 }
 
-/** Where the tail bends: three straight pieces, each in three, for when it stands on end. */
+/** The tail, from its root to its tip. It has no joints: a wave runs down it, and only the end of it really swings. */
 function tailOf(p: Pose, wave: number): V[] {
   const pts: V[] = [[p.hx - p.hr * 0.7, p.hy + p.hr * 0.05]];
   let a = p.tail;
-  for (let i = 0; i < 9; i++) {
-    a += p.curl * (i > 1 ? 1 : 0.4) + Math.sin(wave - i * 0.62) * p.wag * (0.25 + i / 9);
+  const n = 12;
+  for (let i = 0; i < n; i++) {
+    const u = i / (n - 1);
+    a += (p.curl * (0.75 + 0.5 * u) + Math.sin(wave - u * 3.1) * p.wag * (0.1 + 1.25 * u * u)) * (9 / n);
     const [x, y] = pts[i];
     // A tail lies on the floor rather than going through it.
-    const ny = y + Math.sin(rad(a)) * 5.3;
-    pts.push([x + Math.cos(rad(a)) * 5.3, p.cy < 0.5 && p.hy < 0 ? Math.min(-3.6, ny) : ny]);
+    const ny = y + Math.sin(rad(a)) * (45 / n);
+    pts.push([x + Math.cos(rad(a)) * (45 / n), p.cy < 0.5 && p.hy < 0 ? Math.min(-3.6, ny) : ny]);
   }
-  return pts.map((_, i) => lerp(pts[Math.floor(i / 3) * 3], pts[Math.min(9, Math.floor(i / 3) * 3 + 3)], (i % 3) / 3));
+  return pts;
 }
 
 /** Both sides of something this wide along these points. Puffed up they're saws. */

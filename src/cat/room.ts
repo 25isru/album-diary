@@ -59,15 +59,31 @@ export class Room {
     const v = window.visualViewport;
     return v && v.scale < 1.05 ? Math.min(window.innerHeight, v.offsetTop + v.height) : window.innerHeight;
   }
+  /**
+   * On a phone some popups are pages of their own, which follow your finger. Whoever stands in one has to be part of it, or
+   * it comes along too late. While it's still on its way in there's no standing in it yet.
+   */
+  private inside(p: HTMLElement): HTMLElement {
+    let l = p.querySelector<HTMLElement>(':scope > .cat-in');
+    if (l) return l;
+    const r = p.getBoundingClientRect();
+    if (p.offsetTop > 1 || Math.abs(r.top) > 0.5 || r.width < window.innerWidth) return this.over;
+    l = layer('cat-in');
+    p.append(l);
+    return l;
+  }
   /** A popup is a floor of its own: its top edge, or without room for a cat above it, the button or the end of the screen below. */
   private perch(p: HTMLElement): Ledge {
     const r = p.getBoundingClientRect();
-    const flat = { els: [], host: this.over };
     // Where it's going, not where it is on its way there.
-    if (p.offsetTop >= 60 * this.size) return { ...flat, el: p, kind: 'sheet', l: r.left + 10, r: r.right - 10, y: r.top };
+    if (p.offsetTop >= 60 * this.size) return { els: [], host: this.over, el: p, kind: 'sheet', l: r.left + 10, r: r.right - 10, y: r.top };
+    const flat = { els: [], host: this.inside(p) };
+    // How far you've pulled it.
+    const by = flat.host === this.over ? 0 : r.top;
     const low = this.bottom();
-    const bar = [...p.querySelectorAll<HTMLElement>('.mainbar')].map((e) => ({ e, r: e.getBoundingClientRect() })).filter((x) => x.r.height && x.r.top > low * 0.5 && x.r.bottom <= low + 4).at(-1);
-    if (bar && r.width > window.innerWidth - 40) return { ...flat, el: bar.e, kind: 'floor', l: 0, r: window.innerWidth, y: bar.r.top };
+    const bar = [...p.querySelectorAll<HTMLElement>('.mainbar')].map((e) => ({ e, r: e.getBoundingClientRect() })).map((x) => ({ ...x, top: x.r.top - by }))
+      .filter((x) => x.r.height && x.top > low * 0.5 && x.top + x.r.height <= low + 4).at(-1);
+    if (bar && r.width > window.innerWidth - 40) return { ...flat, el: bar.e, kind: 'floor', l: 0, r: window.innerWidth, y: bar.top };
     return { ...flat, el: null, kind: 'floor', l: 0, r: document.documentElement.clientWidth, y: low };
   }
   /** Where a popup's edge ends up once it's there. */

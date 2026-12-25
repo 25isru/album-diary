@@ -234,7 +234,7 @@ export class Cat extends Body {
   here() {
     if (this.root.style.visibility === 'hidden' || !this.root.isConnected || !this.host.getClientRects().length) return false;
     const p = this.screen();
-    return p.x > -20 && p.x < window.innerWidth + 20 && p.y > this.room.top() + 14 && p.y - 40 < this.room.floor().y + 4;
+    return p.x > -20 && p.x < window.innerWidth + 20 && p.y > this.room.top() + 14 && p.y - 40 < this.on(this.room.floor()).y + 4;
   }
   /** Is any of it on the screen, whatever there is to stand on now? */
   private get shown() {
@@ -442,7 +442,7 @@ export class Cat extends Body {
   override paint() {
     for (const o of this.others) o.paint();
     if (this.frames % 8 === 0 && this.mode !== 'held') {
-      const off = this.root.style.visibility === 'hidden' || (this.host !== this.room.over && this.room.busy());
+      const off = this.root.style.visibility === 'hidden' || (this.host !== this.room.over && !this.popup?.contains(this.host) && this.room.busy());
       this.hit.style.display = off ? 'none' : '';
     }
     const s = this.size;
@@ -463,6 +463,11 @@ export class Cat extends Body {
     }
     if (L.kind === 'floor') {
       const now = this.room.floor();
+      // The page it came up with has arrived: from here on it moves when that does.
+      if (now.host !== L.host && L.host === this.room.over && this.host === L.host) {
+        L.host = now.host;
+        this.moveTo(L.host);
+      }
       if (Math.abs(now.y - L.y) > 1) {
         L.y += (now.y - L.y) * 0.6;
         this.y = L.y;

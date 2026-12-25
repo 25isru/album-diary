@@ -1124,6 +1124,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; touch-action: man
 .cat-floor { position: absolute; inset: 0 0 0 calc(-1 * var(--nav-w)); overflow: clip; pointer-events: none; }
 .cat-air { position: fixed; inset: 0; z-index: 35; overflow: clip; pointer-events: none; contain: strict; }
 .cat-over { z-index: 75; }
+.cat-in { position: absolute; inset: 0; z-index: 31; overflow: clip; pointer-events: none; }
 .cat { position: absolute; left: 0; top: 0; z-index: 31; will-change: transform; pointer-events: none; }
 /* While a page opens or closes it stays where it is, on top, and goes on moving. */
 .the-cat { view-transition-name: the-cat; }
