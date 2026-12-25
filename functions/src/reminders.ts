@@ -1,7 +1,9 @@
 // The morning and evening reminders: each minute, whoever has a reminder set for that minute
 // (in their phone's time zone) gets one, unless today is already rated.
+import { dinner } from '../../src/data/dinner';
 import { reminderFor, type ReminderSlot } from '../../src/data/reminders';
-import { db, once, people, pushTo, titleOf } from './push';
+import type { Log } from '../../src/data/types';
+import { db, once, people, pushTo, titleOf, type Person } from './push';
 
 const FALLBACK_TZ = 'Europe/Stockholm';
 
@@ -13,6 +15,15 @@ export function localTime(at: Date, tz: string): { day: string; time: string } {
       .map((p) => [p.type, p.value])
   );
   return { day: `${parts.year}-${parts.month}-${parts.day}`, time: `${parts.hour}:${parts.minute}` };
+}
+
+/** How Fiona's doing, worked out from everyone's logs just like the app does it. */
+async function catOf(p: Person, everyone: Person[], today: string): Promise<'hungry' | 'gone' | null> {
+  const friend = everyone.find((q) => q.id !== p.id && q.joined);
+  if (!friend || !p.joined || p.settings.cat === false) return null;
+  const logs = await db().collection('logs').select('userId', 'date', 'albumId', 'createdAt').get();
+  const d = dinner(logs.docs.map((x) => x.data() as Log), p, friend, today);
+  return d && (d.gone ? 'gone' : 'hungry');
 }
 
 /** Send the reminders due at this minute. Returns who got what, for logs and tests. */
@@ -50,7 +61,8 @@ export async function sendReminders(at: Date): Promise<string[]> {
     ]);
     const planned = later.docs.map((d) => d.data()).find((x) => x.scheduledFor === local.day);
     const albumId = logs.docs[0]?.data().albumId ?? planned?.albumId;
-    const title = reminderFor(slot, s, { album: albumId ? { title: await titleOf(albumId) } : null, rated: !logs.empty });
+    const cat = slot === 'evening' && !albumId ? await catOf(p, everyone, local.day) : null;
+    const title = reminderFor(slot, s, { album: albumId ? { title: await titleOf(albumId) } : null, rated: !logs.empty, cat });
     if (!title || !(await once(`remind-${p.id}-${local.day}-${slot}`))) continue;
     sending.push(pushTo(p.id, { title, url: '#/today', tag: `remind-${slot}` }));
     out.push(`${p.name} ${slot}: ${title}`);

@@ -108,6 +108,8 @@ export async function once(key: string): Promise<boolean> {
 export interface Person {
   id: string;
   name: string;
+  /** Their first sign-in, in their own time. Empty if they've never been. */
+  joined: string;
   settings: Settings;
 }
 
@@ -120,6 +122,7 @@ export async function people(): Promise<Person[]> {
     return {
       id: d.id,
       name: typeof x.name === 'string' && x.name ? x.name : 'Your friend',
+      joined: typeof x.joined === 'string' ? x.joined : '',
       settings: {
         morning: s.morning || '09:00',
         morningOn: s.morningOn !== false,
@@ -128,7 +131,8 @@ export async function people(): Promise<Person[]> {
         notifyLogs: s.notifyLogs !== false,
         notifyPicks: s.notifyPicks !== false,
         notifySocial: s.notifySocial !== false,
-        playIn: s.playIn ?? ''
+        playIn: s.playIn ?? '',
+        cat: s.cat !== false
       }
     };
   });

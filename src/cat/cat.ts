@@ -1,12 +1,20 @@
 import { Body, chance, clamp, pick, rnd, type Act, type Ledge, type Pace } from './body';
-import type { Pose } from './draw';
+import { Bowl, REST, type Supper } from './bowl';
+import { GROWN, type Build, type Pose } from './draw';
 import { BORN, buildAt, FITS, JUMPS, SEES, WALKS } from './ages';
 import { Copy, Room, type Thing } from './room';
+import { comes, meal, snubs, wakes } from './meals';
 import { TRICKS, aboard, arrive, booped, caught, chase, climb, feels, hears, huh, hurt, judge, oops, petted, reborn, spill, swat, tumble, warm, type Trick } from './acts';
 
 /** How often each trick has been seen, and when, so there's always something new. */
 type Diary = Record<string, { n: number; at: number }>;
 const DIARY = 'rotation-cat-diary';
+/** What this device has seen of her dinner: what she's eaten, and whether she was gone, and which way. */
+interface Seen { date: string; ate: string[]; gone: boolean; way: -1 | 1 }
+const SEEN = 'rotation-cat-dinner';
+/** What she still feels like on an empty stomach. */
+const QUIET = new Set(['nap', 'yawn', 'groom', 'stretch', 'sly', 'crawl', 'squeal']);
+
 const FIRST = new Date(`${BORN}T00:00`).getTime();
 
 /** What it may know and do in the app. */
@@ -18,6 +26,7 @@ export interface AppSide {
 
 export class Cat extends Body {
   readonly room: Room;
+  readonly bowl: Bowl;
   readonly things = new Set<Thing>();
   /** Other cats, if there are any. */
   readonly others = new Set<Body>();
@@ -59,6 +68,7 @@ export class Cat extends Body {
   constructor(room: Room, size: number, readonly app: AppSide, day: number) {
     super(room.air, size);
     this.room = room;
+    this.bowl = new Bowl(room);
     this.base = size;
     this.day = day;
     this.build = buildAt(day);
@@ -72,6 +82,9 @@ export class Cat extends Body {
     } catch {
       this.diary = {};
     }
+    try {
+      this.seen = { ...this.seen, ...JSON.parse(localStorage.getItem(SEEN) ?? '{}') };
+    } catch { /* as if it's the first time */ }
     this.below = (x, y0, y1, host) => this.catches(x, y0, y1, host);
     this.touch();
     this.root.style.visibility = 'hidden';
@@ -84,6 +97,7 @@ export class Cat extends Body {
   override grow(base: number) {
     this.base = base;
     super.grow(base * this.build.size);
+    this.bowl.sized(base);
     this.room.size = this.size;
     // However small it is, a finger isn't.
     this.reachable = { w: Math.max(46, 62 * this.size), h: Math.max(46, 58 * this.size) };
@@ -94,8 +108,9 @@ export class Cat extends Body {
   /** This old, from now on. */
   age(day: number) {
     this.day = day;
-    this.build = buildAt(day);
+    this.build = this.shaped(day);
     this.grow(this.base);
+    this.feel();
   }
   /** Another day in the app. */
   aged(day: number) {
@@ -104,6 +119,130 @@ export class Cat extends Body {
     if (this.free && this.here() && Math.abs(buildAt(day).size - this.build.size) > 0.1) this.start(reborn(this, day), 'born');
     else this.age(day);
   }
+  // --- dinner (see meals.ts)
+
+  /** What the app says about it. `null`: there isn't any, or not known yet. */
+  supper: Supper | null = null;
+  private seen: Seen = { date: '', ate: [], gone: false, way: -1 };
+  /** She left. */
+  gone = false;
+  /** It's another day, and what's in the bowl is still yesterday's. */
+  finishing = false;
+  private changing = false;
+  /** On a page where it doesn't belong the bowl stays until then. */
+  private visit = 0;
+  /** 0: she's fine. 1: hungry, though one of you does feed her. 2: nobody did yesterday. 3: nor the day before, and she's had it. */
+  get mood(): 0 | 1 | 2 | 3 {
+    const s = this.supper;
+    if (s?.gone) return 3;
+    if (!s || this.bowl.full) return 0;
+    if (s.bowl[0] || s.bowl[1] || !s.nobody) return s.hungry ? 1 : 0;
+    return s.nobody > 1 ? 3 : 2;
+  }
+  private shaped(day: number): Build {
+    const b = buildAt(day);
+    if (b === GROWN || !this.supper) return b;
+    return { ...b, belly: this.bowl.full && !this.bowl.due ? 1.08 : this.mood ? 0.95 : 1 };
+  }
+  /** Looks like it feels. */
+  private feel() {
+    const m = this.mood;
+    this.temper = m === 3 ? { lid: 0.3, slant: 0.5, pout: 1, earL: 12, earR: 12 } : m === 2 ? { lid: 0.2, slant: -0.4, pout: 1 } : m === 1 ? { pout: 1 } : {};
+    this.build = this.shaped(this.day);
+  }
+  private remember(x: Partial<Seen>) {
+    this.seen = { ...this.seen, ...x };
+    try {
+      localStorage.setItem(SEEN, JSON.stringify(this.seen));
+    } catch { /* it forgets */ }
+  }
+  /** What the app knows about her dinner now. `undefined`: it can't tell, and then it's as it was here last time. */
+  dined(next: Supper | null | undefined) {
+    const was = this.supper;
+    if (!next) {
+      if (next === null) {
+        this.supper = null;
+        if (this.gone) this.home();
+      } else if (!was && this.seen.gone) this.vanish();
+      this.feel();
+      return;
+    }
+    this.supper = next;
+    if (!was || was.gone) {
+      // As it was when you got here, or something for her to come back to.
+      const ate = this.seen.date === next.date ? this.seen.ate : [];
+      this.bowl.fill(next.bowl, ate, !was || was.date !== next.date);
+      if (next.gone) this.vanish();
+      else if (this.gone || this.seen.gone) this.home();
+    } else if (was.date !== next.date) {
+      const half = this.bowl.food.filter((f) => f && f.left > REST).length === 1;
+      if (half && this.bowl.stands && this.here() && !next.gone) this.finishing = true;
+      else this.changing = true;
+    } else if (!this.finishing && !this.changing) {
+      const before = this.bowl.food.map((f) => f?.id);
+      this.bowl.fill(next.bowl, this.seen.date === next.date ? this.seen.ate : [], false);
+      if (this.bowl.food.some((f, i) => f && f.id !== before[i])) {
+        this.visit = this.now() + 7;
+        if (this.free) this.notice(this.bowl.x, this.bowl.y - 200, 1.6);
+      }
+    }
+    this.feel();
+  }
+  /** She's had it all. */
+  fed() {
+    if (!this.supper) return;
+    this.remember({ date: this.supper.date, ate: this.bowl.food.flatMap((f) => (f ? [f.id] : [])) });
+    this.visit = this.now() + 3;
+    this.feel();
+  }
+  /** There's something it won't put off: dinner, or leaving. */
+  private get called() {
+    const { bowl } = this;
+    return (!!this.supper?.gone || (bowl.stands && (bowl.due || this.finishing))) && !this.room.busy() && !this.moving(0.9);
+  }
+  /** Off the screen, on the side where the app ends. */
+  wayOut(): -1 | 1 {
+    return this.room.left() ? 1 : -1;
+  }
+  /** Out of sight, and out of the app. */
+  went() {
+    this.remember({ gone: true, way: this.wayOut() });
+    this.gone = true;
+    this.root.style.visibility = 'hidden';
+    this.hit.style.display = 'none';
+    this.bowl.left(this.seen.way);
+  }
+  private vanish() {
+    this.play(null);
+    this.tidy();
+    this.went();
+  }
+  private home() {
+    this.gone = false;
+    this.remember({ gone: false });
+    this.bowl.left(0);
+    this.start(comes(this), 'comes');
+  }
+  private dinnerTime(dt: number) {
+    const { bowl, supper } = this;
+    if (bowl.expecting || (bowl.due && this.visit > this.now())) this.visit = Math.max(this.visit, this.now() + 4);
+    bowl.wanted = !!supper && !this.changing && (bowl.home || this.visit > this.now());
+    if (this.finishing && !bowl.up) {
+      this.finishing = false;
+      this.changing = true;
+    }
+    if (this.changing && !bowl.up) {
+      this.changing = false;
+      bowl.empty();
+      if (supper) bowl.fill(supper.bowl, this.seen.date === supper.date ? this.seen.ate : [], true);
+      this.feel();
+    }
+    // It can smell that in its sleep.
+    if (this.calm && this.called && this.easy) this.start(wakes(this), 'wakes');
+    if (bowl.taken && this.ledge?.kind !== 'bowl' && this.doing !== 'dinner') bowl.taken = false;
+    bowl.tick(dt, this.base);
+  }
+
   /** It can't see yet. */
   get blind() {
     return this.day >= 0 && this.day < SEES;
@@ -146,12 +285,13 @@ export class Cat extends Body {
   }
   /** It's where it can be seen, and not in your hand. */
   get free() {
-    return this.mode !== 'held';
+    return this.mode !== 'held' && !this.gone;
   }
 
   // --- its life
 
   start(act: Act, name: string) {
+    if (this.gone) return;
     this.doing = name;
     this.play(this.then(act));
   }
@@ -174,7 +314,9 @@ export class Cat extends Body {
     this.poked = false;
     this.each = null;
     this.halt();
-    this.root.style.removeProperty('visibility');
+    this.back = this.peeks = false;
+    if (this.gone) this.root.style.visibility = 'hidden';
+    else this.root.style.removeProperty('visibility');
     for (const t of this.things) t.remove();
     this.things.clear();
     for (const o of this.others) o.remove();
@@ -182,12 +324,31 @@ export class Cat extends Body {
   }
 
   *live(): Act {
-    for (;;) {
+    while (!this.gone) {
       this.doing = 'rest';
       if (!this.here()) yield* arrive(this);
       yield* this.rest();
+      const dinner = this.moving(0.9) ? null : meal(this);
+      if (dinner) {
+        this.doing = 'dinner';
+        try {
+          yield* dinner;
+        } finally {
+          this.tidy();
+        }
+        if (this.finishing && !this.bowl.food.some((f) => f && f.left > 0.02)) {
+          this.finishing = false;
+          this.changing = true;
+        }
+        // It may have come to nothing. Then not again at once.
+        yield 0.3;
+        continue;
+      }
       const next = this.choose();
-      if (!next) continue;
+      if (!next) {
+        yield 0.2;
+        continue;
+      }
       yield* this.show(next.t, next.what);
     }
   }
@@ -210,6 +371,7 @@ export class Cat extends Body {
 
   /** One trick, now. Without a name: one you've seen least. */
   trick(name?: string): string {
+    if (this.gone) return '';
     const all = name ? TRICKS.filter((t) => t.name === name) : TRICKS.filter((t) => t.w > 0 && this.knows(t) && (t.popup || !this.room.busy())).sort((a, b) => (this.diary[a.name]?.n ?? 0) - (this.diary[b.name]?.n ?? 0) || Math.random() - 0.5);
     for (const t of all) {
       const what = t.can ? t.can(this) : true;
@@ -240,8 +402,9 @@ export class Cat extends Body {
       const d = last && last.at < FIRST && Date.now() > FIRST ? undefined : last;
       const rested = d ? clamp((Date.now() - d.at) / 1000 / (t.rare ? 900 : 240), 0.05, 1) : 1;
       // Kittens sleep most of the day.
+      const wants = QUIET.has(t.name) || !this.mood ? 1 : this.mood === 1 ? 0.5 : 0;
       const sleepy = t.name !== 'nap' ? 1 : (night >= 23 || night < 7 ? 4 : 1) * (this.day < 0 || this.day >= WALKS ? 1 : this.blind ? 5 : 2.5);
-      return t.w * (d ? 1 : 3.2) * rested * sleepy;
+      return t.w * (d ? 1 : 3.2) * rested * sleepy * wants;
     };
     const list = TRICKS.map((t) => ({ t, s: score(t) })).filter((x) => x.s > 0);
     while (list.length) {
@@ -271,6 +434,8 @@ export class Cat extends Body {
     const secs = rnd(1.1, 4.2) * (1.35 + Math.sin(this.now() / 47) * 0.95);
     if (this.stance === 'stand' || this.stance === 'crouch') this.hold(pick(['stand', 'sit', 'sit', 'loaf'] as const));
     for (let t = 0; t < secs;) {
+      // Dinner, or it has had enough.
+      if (this.called) return;
       const u = this.user;
       // Not where you were, but where you are.
       if (this.now() - u.moved < 2 && u.mouse) this.look = u;
@@ -284,7 +449,7 @@ export class Cat extends Body {
         }
       }
       if (chance(0.2)) this.mods = { ...this.mods, tilt: pick([-13, 13]) };
-      else if (chance(0.12)) this.mods = { ...this.mods, blep: 1 };
+      else if (!this.mood && chance(0.12)) this.mods = { ...this.mods, blep: 1 };
       const dt = rnd(0.5, 1.3);
       t += dt;
       yield dt;
@@ -491,6 +656,8 @@ export class Cat extends Body {
       this.popup = p;
       this.popped(p);
     }
+    this.dinnerTime(dt);
+    if (this.gone) return;
     if (this.mode === 'held' && this.grip) this.dangle(dt);
     super.tick(dt);
     this.each?.(dt);
@@ -518,6 +685,7 @@ export class Cat extends Body {
     }
   }
   override paint() {
+    if (this.gone) return false;
     for (const o of this.others) o.paint();
     if (this.frames % 8 === 0 && this.mode !== 'held') {
       const off = this.root.style.visibility === 'hidden' || (this.host !== this.room.over && !this.popup?.contains(this.host) && this.room.busy());
@@ -530,6 +698,15 @@ export class Cat extends Body {
 
   /** What it stands on may move, or be gone. */
   private stay(L: Ledge, dt: number) {
+    if (L.kind === 'bowl') {
+      const by = this.bowl.x - (L.l + L.r) / 2;
+      L.l += by;
+      L.r += by;
+      this.x += by;
+      this.y = L.y = this.bowl.seat;
+      if (this.bowl.up < 0.9) this.start(tumble(this), 'tumble');
+      return;
+    }
     if (L.kind === 'sheet') {
       // Rides along, up as it opens and down in your hand.
       const y = L.el!.getBoundingClientRect().top;
@@ -622,7 +799,7 @@ export class Cat extends Body {
       this.bump(0.32);
       this.notice(e.clientX, e.clientY, 0.6);
       this.grip = { x: e.clientX, y: e.clientY, vx: 0, vy: 0, at: now, id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: now, on: false, timer: 0 };
-      this.grip.timer = window.setTimeout(() => this.grip && !this.grip.on && this.start(petted(this, () => !!this.grip && !this.grip.on), 'petted'), 280);
+      this.grip.timer = window.setTimeout(() => this.grip && !this.grip.on && this.start((this.mood === 3 && snubs(this, 3)) || petted(this, () => !!this.grip && !this.grip.on), 'petted'), 280);
     });
     h.addEventListener('pointermove', (e) => {
       const g = this.grip;
@@ -633,7 +810,7 @@ export class Cat extends Body {
           if (this.strokes > 260 && this.doing !== 'petted') {
             this.strokes = 0;
             const till = () => this.now() - this.user.moved < 0.5 && this.strokes >= 0;
-            this.start(petted(this, till), 'petted');
+            if (this.mood < 3) this.start(petted(this, till), 'petted');
           }
         }
         return;
@@ -714,7 +891,7 @@ export class Cat extends Body {
     }
     const now = this.now();
     this.boops = [...this.boops.filter((t) => now - t < 4), now];
-    this.start(booped(this, this.boops.length), 'booped');
+    this.start((!this.blind && snubs(this, this.boops.length)) || booped(this, this.boops.length), 'booped');
   }
 
   /** Nothing in its paws, and nobody else around. */
@@ -748,6 +925,8 @@ export class Cat extends Body {
       if (this.doing !== 'nap' || Math.hypot(this.screen().x - x, this.screen().y - y) < 150) this.start(hears(this, x), 'hears');
       return;
     }
+    // She's not talking to you.
+    if (this.mood === 3) return;
     const p = this.screen();
     const d = Math.hypot(p.x - x, p.y - 26 - y);
     if (this.doing === 'nap') {
@@ -798,7 +977,8 @@ export class Cat extends Body {
     } else if (this.doing === 'judge') this.start(huh(this), 'huh');
   }
   /** Another page opened, just now: the old one isn't there any more, and the new one hasn't been seen yet. */
-  paged() {
+  paged(home = false) {
+    this.bowl.home = home;
     this.wind = 0;
     this.gust = {};
     if (!this.free) return;
@@ -832,6 +1012,7 @@ export class Cat extends Body {
     this.play(null);
     this.tidy();
     super.remove();
+    this.bowl.remove();
     this.room.remove();
   }
 }

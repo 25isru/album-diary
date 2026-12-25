@@ -104,6 +104,8 @@ export interface Settings {
   playIn: '' | 'Apple Music' | 'Spotify' | 'YouTube Music';
   /** Free days you've taken off Coming up. */
   skip?: string[];
+  /** `false` once you've sent Fiona away in Settings: then your evening reminder isn't about her. */
+  cat?: boolean;
 }
 
 export interface State {

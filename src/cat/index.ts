@@ -1,14 +1,19 @@
 import { ageOn } from './ages';
+import type { Supper } from './bowl';
 import { Cat, type AppSide } from './cat';
 import { Room } from './room';
 
+export type { Supper } from './bowl';
 export type { AppSide } from './cat';
 
 /** What the app tells it. */
 export interface Living {
   heard: (what: string, value?: number) => void;
   playing: (on: boolean) => void;
-  paged: () => void;
+  /** `home`: it's Today, where her bowl is. */
+  paged: (home: boolean) => void;
+  /** Her dinner. `null`: there is none yet. `undefined`: no telling. */
+  dined: (supper: Supper | null | undefined) => void;
   /** The date in the app. */
   dated: (key: string) => void;
   leave: () => void;
@@ -21,13 +26,15 @@ function hatFor(d: Date) {
 }
 
 /** Lets the cat into the app. Loaded by itself, once everything else is there. */
-export function letIn(app: AppSide, today: string): Living {
+export function letIn(app: AppSide, today: string, home: boolean, supper: Supper | null | undefined): Living {
   const room = new Room();
   const size = () => (window.innerWidth < 768 ? 1 : window.innerWidth < 1100 ? 1.2 : 1.32);
   const cat = new Cat(room, size(), app, ageOn(today));
   cat.hat = hatFor(new Date());
   cat.extras = { hat: cat.hat };
   cat.play(cat.live());
+  cat.bowl.home = home;
+  cat.dined(supper);
 
   let raf = 0;
   let last = performance.now();
@@ -126,7 +133,8 @@ export function letIn(app: AppSide, today: string): Living {
       cat.playing = yes;
       if (yes) cat.heard('play');
     },
-    paged: () => cat.paged(),
+    paged: (home) => cat.paged(home),
+    dined: (supper) => cat.dined(supper),
     dated: (key) => {
       cat.hat = hatFor(new Date());
       cat.aged(ageOn(key));

@@ -9,6 +9,8 @@ export interface ReminderDay {
   album: Pick<Album, 'title'> | null;
   /** Today has a rated log. */
   rated: boolean;
+  /** How Fiona's doing (see dinner.ts), if she's in your app. */
+  cat?: 'hungry' | 'gone' | null;
 }
 
 export function reminderFor(slot: ReminderSlot, settings: Settings, day: ReminderDay): string | null {
@@ -18,5 +20,6 @@ export function reminderFor(slot: ReminderSlot, settings: Settings, day: Reminde
     return day.album ? `Today: ${day.album.title}` : 'What are you listening to today?';
   }
   if (!settings.eveningOn) return null;
-  return day.album ? `How was ${day.album.title}?` : 'What did you listen to today?';
+  if (day.album) return `How was ${day.album.title}?`;
+  return day.cat === 'gone' ? 'Fiona ran away' : day.cat ? 'Fiona hasn’t eaten' : 'What did you listen to today?';
 }

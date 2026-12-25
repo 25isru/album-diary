@@ -53,6 +53,8 @@ interface UI {
   offline: boolean;
   /** Nothing saved here, and Firestore said no. */
   failed: boolean;
+  /** The logs are the latest there are, not just what this device had last time. */
+  fresh: boolean;
 }
 
 export interface Snapshot {
@@ -64,7 +66,7 @@ const emptyState = (me: UserId = ''): State => ({ me, users: {}, logs: [], comme
 
 let state: State = emptyState();
 export const getState = (): State => state;
-let ui: UI = { ready: false, sheet: null, toast: null, offline: !navigator.onLine && !demo, failed: false };
+let ui: UI = { ready: false, sheet: null, toast: null, offline: !navigator.onLine && !demo, failed: false, fresh: false };
 let snapshot: Snapshot = { state, ui };
 let data: { state: State; ready: boolean; failed: boolean } = { state, ready: ui.ready, failed: false };
 const listeners = new Set<() => void>();
@@ -108,6 +110,7 @@ export const useStore = (): Snapshot => useSyncExternalStore(subscribe, () => sn
 /** The logs, lists and people, and whether they've loaded. */
 export const useData = () => useSyncExternalStore(subscribe, () => data);
 export const sheetOpen = (): boolean => !!ui.sheet;
+export const isFresh = (): boolean => ui.fresh;
 
 // Keep a copy on this device for the next launch: a moment after things settle, and when you leave the app.
 let email: string | undefined;
@@ -318,7 +321,7 @@ async function showDemo(me: UserId, base: State) {
   const users = { ...base.users, [friend]: base.users[friend] ?? { id: friend, name: 'Alex', photo: null, joined: YEAR_START } };
   rememberAlbums(demoAlbums());
   state = demoState({ ...base, me, users }, friend);
-  setUI({ ready: true });
+  setUI({ ready: true, fresh: true });
 }
 
 /** Opening the app: show what was here last time, until startSession brings the live data. */
@@ -379,7 +382,8 @@ export function startSession(user: SessionUser) {
   };
 
   for (const c of COLLS) {
-    unsubs.push(onSnapshot(collection(db, c), { includeMetadataChanges: false }, (snap) => {
+    // The logs also say when the server has confirmed that this is all of them.
+    unsubs.push(onSnapshot(collection(db, c), { includeMetadataChanges: c === 'logs' }, (snap) => {
       if (keep && !live && snap.metadata.fromCache && !snap.size) return; // nothing kept by Firestore yet: the saved copy is better
       const items = snap.docs.map((d) => ({ ...DEFAULTS[c], ...d.data(), id: d.id }) as unknown as Item);
       // The same as the saved copy: nothing to redraw.
@@ -388,6 +392,7 @@ export function startSession(user: SessionUser) {
         emit();
       }
       if (!snap.metadata.fromCache || snap.size) done(c);
+      if (c === 'logs' && ui.fresh === snap.metadata.fromCache) setUI({ fresh: !snap.metadata.fromCache });
     }, loadFailed));
   }
 
@@ -474,7 +479,7 @@ export function stopSession() {
   stored.clear();
   sending.clear();
   state = emptyState();
-  ui = { ...ui, ready: false, sheet: null, failed: false };
+  ui = { ...ui, ready: false, sheet: null, failed: false, fresh: false };
   emit();
 }
 

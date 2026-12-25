@@ -174,6 +174,8 @@ export function go(to: string) {
   window.location.hash = to;
 }
 
+export const currentPath = (): string => current.path;
+
 /** Navigate without leaving the current screen in history (e.g. after saving a form). */
 export function replace(to: string) {
   replacing = true;

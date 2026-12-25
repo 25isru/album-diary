@@ -124,8 +124,10 @@ export class Room {
   floor(): Ledge {
     const p = this.popup();
     if (p) return this.perch(p);
-    const writing = this.typing();
-    if (writing) return writing;
+    return this.typing() ?? this.ground();
+  }
+  /** The same, whatever is open over the page. */
+  ground(): Ledge {
     const end = this.bottom();
     const low = all('.tabbar, .strip, .frame > .mainbar, .frame > .composer, .page-in > .mainbar, .page-in > .composer').map((e) => ({ e, r: e.getBoundingClientRect() }))
       .filter((x) => x.r.bottom > end - 170 && x.r.top < end).sort((a, b) => a.r.top - b.r.top)[0];

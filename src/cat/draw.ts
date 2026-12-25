@@ -22,8 +22,8 @@ export interface Pose {
   open: number; lid: number; slant: number; smile: number; shock: number; pupil: number;
   /** Ears, turned back. */
   earL: number; earR: number;
-  /** Mouth open, tongue out. */
-  mouth: number; blep: number;
+  /** Mouth open, tongue out, corners down. */
+  mouth: number; blep: number; pout: number;
   /** The whole of it: turned (degrees), squashed (+) or stretched (-), and lowered. */
   turn: number; squash: number; sink: number;
   /** How far its halves have slid: up to 1 it's whole. */
@@ -35,7 +35,7 @@ export const STAND: Pose = {
   nx: 8.5, ny: -13.5, tilt: 0, lookX: 0.35, lookY: 0,
   ax: 13, ay: 0, bx: 6.5, by: 0, cx: -10.5, cy: 0, dx: -17, dy: 0,
   tail: 222, curl: 13, wag: 6, beat: 2.2, puff: 0,
-  open: 1, lid: 0, slant: 0, smile: 0, shock: 0, pupil: 0.5, earL: 0, earR: 0, mouth: 0, blep: 0, turn: 0, squash: 0, sink: 0, slip: 1
+  open: 1, lid: 0, slant: 0, smile: 0, shock: 0, pupil: 0.5, earL: 0, earR: 0, mouth: 0, blep: 0, pout: 0, turn: 0, squash: 0, sink: 0, slip: 1
 };
 
 export type Stance = Partial<Pose>;
@@ -89,13 +89,15 @@ export interface Build {
   size: number; head: number; ear: number; eye: number; len: number; leg: number; body: number; limb: number; foot: number;
   /** How long and how thick the tail is, and the fur on her cheeks and chest. */
   tail: number; bush: number; ruff: number;
+  /** After dinner it's rounder. */
+  belly: number;
   torn: boolean;
   /** Rings on her tail. */
   rings: number;
   /** How far her eyes can open: they're shut when she's just been born. */
   open: number;
 }
-export const GROWN: Build = { size: 1, head: 1, ear: 1, eye: 1, len: 1, leg: 1, body: 1, limb: 1, foot: 1, tail: 1, bush: 1, ruff: 0, torn: true, rings: 0, open: 1 };
+export const GROWN: Build = { size: 1, head: 1, ear: 1, eye: 1, len: 1, leg: 1, body: 1, limb: 1, foot: 1, tail: 1, bush: 1, ruff: 0, belly: 1, torn: true, rings: 0, open: 1 };
 /** The same pose, for that body. */
 export function built(p: Pose, b: Build): Pose {
   if (b === GROWN) return p;
@@ -115,7 +117,7 @@ export function built(p: Pose, b: Build): Pose {
     return y >= from ? y * (to / from) : to + (y - from) * Math.max(0.5, b.leg);
   };
   return {
-    ...p, open: b.open < 1 ? Math.min(p.open, b.open) : p.open, hx: p.hx * b.len, sx: p.sx * b.len, hr: p.hr * b.body, sr: p.sr * b.body, arch: p.arch * b.body, hy, sy,
+    ...p, open: b.open < 1 ? Math.min(p.open, b.open) : p.open, hx: p.hx * b.len, sx: p.sx * b.len, hr: p.hr * b.body * b.belly, sr: p.sr * b.body, arch: p.arch * b.body, hy, sy,
     // A big head on a small body doesn't go through the floor.
     nx: p.nx * n, ny: down ? p.ny * n : Math.min(p.ny * n, 1 - (12.4 + Math.abs(Math.sin(rad(p.tilt))) * 9) * b.head - sy),
     ax: p.ax * b.len, bx: p.bx * b.len, cx: p.cx * b.len, dx: p.dx * b.len, ay: paw(p.ay, p.sy, sy), by: paw(p.by, p.sy, sy), cy: paw(p.cy, p.hy, hy), dy: paw(p.dy, p.hy, hy)
@@ -299,6 +301,12 @@ function mouth(pen: Pen, p: Pose, x: number, y: number, way: number) {
     return;
   }
   nose();
+  if (p.pout > 0.5 && p.smile < 0.5 && p.blep < 0.1) {
+    // Not having it, or close to tears: the same line, the other way up.
+    const cross = p.lid > 0.12 && p.slant > 0;
+    pen.line(cross ? [[x - way * 3.2, y + 4.7], [x - way * 0.9, y + 3.1], [x + way * 2.2, y + 3], [x + way * 5.4, y + 5.3]] : [[x - way * 1.9, y + 4.5], [x - way * 0.2, y + 3], [x + way * 1.7, y + 3.2], [x + way * 3.2, y + 4.9]], { shake: 0.22 });
+    return;
+  }
   if (p.lid > 0.12 && p.slant > 0) {
     // Up to something: a grin on one side, with a tooth it can't quite hide.
     pen.line([[x - way * 1.6, y + 2.9], [x + way * 1.8, y + 3.7], [x + way * 6, y + 1.6]], { shake: 0.2 });

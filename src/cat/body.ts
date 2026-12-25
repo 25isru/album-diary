@@ -37,7 +37,7 @@ const KEYS = Object.keys(STAND) as Key[];
 /** How stiff and how damped each part is. The tail and the head are looser than the rest, which is what makes it soft. */
 const SPRING: Partial<Record<Key, [number, number]>> = {
   tail: [80, 13], curl: [80, 13], wag: [60, 14], nx: [210, 19], ny: [210, 19], tilt: [150, 15], lookX: [190, 24], lookY: [190, 24],
-  earL: [520, 24], earR: [520, 24], squash: [420, 19], turn: [260, 26], open: [1400, 74], pupil: [420, 34], mouth: [500, 40], blep: [300, 28], sink: [330, 30], shock: [2000, 90], smile: [2000, 90], slip: [230, 9],
+  earL: [520, 24], earR: [520, 24], squash: [420, 19], turn: [260, 26], open: [1400, 74], pupil: [420, 34], mouth: [500, 40], blep: [300, 28], pout: [900, 60], sink: [330, 30], shock: [2000, 90], smile: [2000, 90], slip: [230, 9],
   ax: [760, 44], ay: [760, 44], bx: [760, 44], by: [760, 44], cx: [620, 42], cy: [620, 42], dx: [620, 42], dy: [620, 42]
 };
 
@@ -55,8 +55,8 @@ const GAITS: Record<Pace, { v: number; stride: number; down: number; at: [number
 };
 
 export type Bits = Bit['kind'];
-/** Something it holds, drawn in its own space. It's held in a paw, or it's on the floor. */
-export type Prop = ((c: CanvasRenderingContext2D, t: number, p: Pose) => void) & { low?: boolean };
+/** Something it holds, drawn in its own space. It's held in a paw, or it's on the floor. `hers`: made for her, so it's her size. */
+export type Prop = ((c: CanvasRenderingContext2D, t: number, p: Pose) => void) & { low?: boolean; hers?: boolean };
 
 export class Body {
   readonly root = document.createElement('div');
@@ -89,6 +89,8 @@ export class Body {
   pose: Pose = { ...STAND };
   private v = Object.fromEntries(KEYS.map((k) => [k, 0])) as Record<Key, number>;
   stance: StanceName = 'stand';
+  /** The mood it's in: how it looks unless something else is going on. */
+  temper: Partial<Pose> = {};
   /** On top of the stance: what an act does with a paw, its face or its tail. */
   mods: Partial<Pose> = {};
   /** On top of that again: what just happened to it. */
@@ -219,9 +221,15 @@ export class Body {
     this.whirling = 0;
     this.yaw = this.headYaw = this.yawTo;
   }
-  private get yawTo() {
+  private get aside() {
     return this.rounds * Math.PI * 2 + (this.dir < 0 ? Math.PI : 0);
   }
+  private get yawTo() {
+    return this.back ? this.aside + (this.dir < 0 ? 1 : -1) * (Math.PI / 2 - 0.12) : this.aside;
+  }
+  /** Sits with its back to you, and looks at you over its shoulder. */
+  back = false;
+  peeks = false;
   /** It's still turning around. */
   get turning() {
     return this.whirling > 0 || Math.abs(this.yaw - this.yawTo) > 0.01;
@@ -264,6 +272,7 @@ export class Body {
   held(x: number, y: number): V {
     if (this.build === GROWN) return [x, y];
     const k = 1 / this.build.size;
+    if (this.prop?.hers) return [x, y];
     if (this.prop?.low) return [x * k, y * k];
     const p = this.pose;
     const b = built(p, this.build);
@@ -493,7 +502,7 @@ export class Body {
   }
 
   private pose_(dt: number) {
-    const want: Pose = { ...STAND, ...STANCES[this.stance], ...this.mods, ...this.over, ...this.gust };
+    const want: Pose = { ...STAND, ...STANCES[this.stance], ...this.temper, ...this.mods, ...this.over, ...this.gust };
     // Content, its halves close up. Startled, they come apart.
     if (want.smile > 0.5 || want.open < 0.16) want.slip *= 0.12;
     want.slip += want.shock * 1.3;
@@ -601,7 +610,7 @@ export class Body {
     } else {
       // The head goes first.
       const to = this.yawTo;
-      this.headYaw += clamp(to - this.headYaw, -dt * 21, dt * 21);
+      this.headYaw += clamp((this.peeks ? this.aside : to) - this.headYaw, -dt * 21, dt * 21);
       this.yaw += clamp(to - this.yaw, -dt * 12.5, dt * 12.5);
     }
   }
@@ -645,7 +654,7 @@ export class Body {
       c.save();
       c.scale(Math.abs(f) < 0.2 ? 0.2 * (f < 0 ? -1 : 1) : f, 1);
       const [x, y] = this.held(0, 0);
-      const k = this.build === GROWN ? 1 : 1 / this.build.size;
+      const k = this.build === GROWN || this.prop.hers ? 1 : 1 / this.build.size;
       c.translate(x, y);
       c.scale(k, k);
       this.prop(c, this.t, p);

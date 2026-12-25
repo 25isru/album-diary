@@ -534,7 +534,7 @@ export function* petted(c: Cat, on: () => boolean): Act {
     if (i === 7) c.hold('flop', { smile: 1 });
     if (i === 16 && chance(0.55)) {
       // Enough is enough.
-      c.hold('sit', { lid: 0.42, slant: 0.7, earL: 30, earR: 30, wag: 26, beat: 6 });
+      c.hold('sit', { ...cross, earL: 30, earR: 30, wag: 26, beat: 6 });
       yield 0.8;
       c.mods = { ...c.mods, mouth: 1 };
       yield* c.paw(24, -14, 3, undefined, 0.12);
@@ -548,7 +548,9 @@ export function* petted(c: Cat, on: () => boolean): Act {
   yield 0.7;
 }
 
-function* flee(c: Cat): Act {
+/** Not amused. */
+export const cross: Partial<Pose> = { lid: 0.4, slant: 0.7, pout: 1, earL: 24, earR: 24 };
+export function* flee(c: Cat): Act {
   c.hold('stand', { shock: 1 });
   const L = c.ledge;
   if (L && c.mode === 'ground') {
@@ -575,7 +577,7 @@ export function* hurt(c: Cat, x: number): Act {
     yield 0.8;
   }
   if (chance(0.6)) yield* flee(c);
-  else c.hold('sit', { lid: 0.3, slant: 0.4 });
+  else c.hold('sit', { ...cross, earL: 0, earR: 0 });
   yield 0.5;
 }
 
@@ -609,7 +611,7 @@ export function* booped(c: Cat, n: number): Act {
     return;
   }
   if (n >= 4) {
-    c.hold('sit', { lid: 0.42, slant: 0.75, earL: 26, earR: 26, wag: 24, beat: 6 });
+    c.hold('sit', { ...cross, wag: 24, beat: 6 });
     yield 1.1;
     return;
   }
@@ -656,7 +658,7 @@ export function* booped(c: Cat, n: number): Act {
 export function feels(c: Cat, what: string, value = 0): Act | null {
   if (c.blind) return what === 'toast' ? null : warm(c, what === 'log' ? 4 : 2);
   if (what === 'log') return logged(c, value);
-  if (what === 'play') return dance(c, () => c.playing);
+  if (what === 'play') return c.mood < 2 ? dance(c, () => c.playing) : null;
   if (what === 'like') return liked(c);
   if (what === 'toast') return (c.day < 0 || c.day >= WALKS) && chance(0.4) ? onToast(c) : null;
   if (what === 'new') return pricks(c);
