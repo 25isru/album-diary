@@ -78,12 +78,21 @@ self.addEventListener('push', (event) => {
   }
   event.waitUntil(notify(data));
 });
-async function notify(data) {
+// A browser can be signed up twice for a while, and then gets each one twice. Showing the second would take the first one's banner away.
+const showing = new Map();
+function notify(data) {
+  if (!data.id) return show(data);
+  if (!showing.has(data.id)) showing.set(data.id, show(data));
+  return showing.get(data.id);
+}
+async function show(data) {
   await self.registration.showNotification(data.title || 'Rotation', {
     body: data.body || '',
     icon: 'halves-192.png',
     badge: 'halves-192.png',
     tag: data.tag,
+    // Without this a computer swaps the last one with this tag for the new one and says nothing: yesterday's reminder, the comment before.
+    renotify: !!data.tag,
     data: { url: data.url || '#/today' }
   });
   // The number on the app's icon: what's new under the bell, counted by the server. The app itself keeps it right while it's open.

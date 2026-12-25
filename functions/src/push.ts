@@ -1,4 +1,5 @@
 // Sending a push to everyone's devices, and the small lookups the messages need.
+import { randomUUID } from 'node:crypto';
 import { getFirestore, type Timestamp } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions';
 import { defineSecret } from 'firebase-functions/params';
@@ -73,7 +74,8 @@ export async function pushTo(uid: string, msg: Message): Promise<number> {
     logger.info('push skipped: the app is open', { uid, tag: msg.tag });
     return 0;
   }
-  const payload = JSON.stringify({ ...msg, unread: await unread(uid) });
+  // The id is how a browser that gets it twice knows it's the same one (see sw.js).
+  const payload = JSON.stringify({ ...msg, id: randomUUID(), unread: await unread(uid) });
   let sent = 0;
   await Promise.all(devices.docs.map(async (d) => {
     const x = d.data();

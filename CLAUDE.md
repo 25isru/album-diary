@@ -51,4 +51,5 @@ npm run build && npx firebase deploy --only hosting # only the app changed
 - No `backdrop-filter`, and no blur on anything that scrolls. Animate only position and opacity.
 - In Low Power Mode pages run at 30 frames a second: go by the clock, never by counting frames.
 - Every push has to show something, or iPhones stop delivering them. So whether to send one is decided on the server.
+- A push with the same `tag` as one that's still there replaces it. A computer does that without a banner, unless it says `renotify`.
 - Apple's search sends an iPhone to the Music app if `media=music` is in it.

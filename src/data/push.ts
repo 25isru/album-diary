@@ -146,15 +146,26 @@ function keyBytes(base64url: string): Uint8Array<ArrayBuffer> {
   return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 }
 
+// The address this browser last signed up with, so a new one takes its place instead of standing next to it.
+const ADDRESS = 'rotation-push';
+
 /** Save this device's push address (again), with the time zone reminders go by. */
 async function saveDevice(uid: string, sub: PushSubscription) {
   const j = sub.toJSON();
-  await setDoc(doc(db, 'users', uid, 'devices', await deviceId(sub.endpoint)), {
+  const id = await deviceId(sub.endpoint);
+  await setDoc(doc(db, 'users', uid, 'devices', id), {
     endpoint: sub.endpoint,
     keys: { p256dh: j.keys?.p256dh ?? '', auth: j.keys?.auth ?? '' },
     tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
     savedAt: new Date().toISOString()
   });
+  try {
+    const before = localStorage.getItem(ADDRESS);
+    localStorage.setItem(ADDRESS, `${uid}/${id}`);
+    if (before && before !== `${uid}/${id}` && before.startsWith(`${uid}/`)) await deleteDoc(doc(db, 'users', uid, 'devices', before.slice(uid.length + 1)));
+  } catch (e) {
+    console.error(e);
+  }
 }
 
 export async function pushStatus(): Promise<PushStatus> {
