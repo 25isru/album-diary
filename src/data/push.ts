@@ -5,6 +5,7 @@ import { deleteDoc, doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { go, replace } from '../router';
 import { demo, setDemo } from './demo';
+import { inFront, onFront } from './front';
 import { VAPID_PUBLIC_KEY } from './pushKey';
 import { inboxReady, openInbox, sheetOpen } from './store';
 import { used } from './usage';
@@ -67,16 +68,13 @@ async function openTapped() {
 
 /**
  * Tells the server the app is open in front of you, so it doesn't push what you can already see. Said again every
- * 20 seconds; when that stops, pushes come as usual. On a computer, only while you're using it.
+ * 20 seconds; when that stops, pushes come as usual.
  */
 export function stayQuiet(uid: string): () => void {
   const here = doc(db, 'users', uid, 'open', Math.random().toString(36).slice(2, 12));
-  const touch = window.matchMedia('(pointer: coarse)').matches;
-  let used = Date.now();
   let said = false;
-  const front = () => document.visibilityState === 'visible' && (touch || (document.hasFocus() && Date.now() - used < 2 * 60_000));
   const say = () => {
-    if (front()) {
+    if (inFront()) {
       if (!navigator.onLine) return;
       said = true;
       setDoc(here, { at: serverTimestamp() }).catch(() => {});
@@ -85,24 +83,12 @@ export function stayQuiet(uid: string): () => void {
       deleteDoc(here).catch(() => {});
     }
   };
-  const use = () => {
-    const away = Date.now() - used > 2 * 60_000;
-    used = Date.now();
-    if (away) say();
-  };
   const timer = window.setInterval(say, 20_000);
-  const uses = ['pointerdown', 'pointermove', 'keydown', 'wheel'];
-  uses.forEach((e) => window.addEventListener(e, use, { passive: true }));
-  document.addEventListener('visibilitychange', say);
-  window.addEventListener('focus', say);
-  window.addEventListener('blur', say);
+  const off = onFront(say);
   say();
   return () => {
     window.clearInterval(timer);
-    uses.forEach((e) => window.removeEventListener(e, use));
-    document.removeEventListener('visibilitychange', say);
-    window.removeEventListener('focus', say);
-    window.removeEventListener('blur', say);
+    off();
     if (said) deleteDoc(here).catch(() => {});
   };
 }

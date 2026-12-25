@@ -209,6 +209,49 @@ function band(pts: V[], from: number, to: number, puff: number): [V[], V[]] {
   return [one, two];
 }
 
+/**
+ * The paper a tail is cut out of: a few straight cuts on each side, and a slanted one past the tip. `one` and `two` are the
+ * lines along both sides of it and `tip` where they meet; all of that is on it, with this much black around it.
+ */
+const CUTS = 3;
+function snipped(pts: V[], one: V[], two: V[], tip: V, edge: number): V[] {
+  const n = pts.length - 1;
+  const step = n / CUTS;
+  const cuts = Array.from({ length: CUTS }, (_, k) => {
+    const [a, b] = [pts[k * step], pts[(k + 1) * step]];
+    const d = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    const [u, v] = [-Math.sin(d), Math.cos(d)];
+    const on = [...one.slice(k * step, (k + 1) * step + 1), ...two.slice(k * step, (k + 1) * step + 1), ...(k === CUTS - 1 ? [tip] : [])];
+    // How far out it has to be on either side to have the whole bend on it.
+    const out = [1, -1].map((s) => Math.max(...on.map(([x, y]) => s * ((x - a[0]) * u + (y - a[1]) * v))) + edge);
+    return { u, v, out };
+  });
+  const { u, v } = cuts[CUTS - 1];
+  const [x0, y0] = pts[n - step];
+  const along = ([x, y]: V) => (x - x0) * v - (y - y0) * u;
+  const past = Math.max(...[tip, one[n], two[n]].map(along)) + edge;
+  const sides = [1, -1].map((s, j) => {
+    const side = Array.from({ length: CUTS }, (_, k): V => {
+      const [q, r] = [cuts[Math.max(0, k - 1)], cuts[k]];
+      const half = Math.hypot(q.u + r.u, q.v + r.v) / 2 || 1;
+      const w = Math.max(q.out[j], r.out[j]) / Math.max(0.7, half) / half;
+      return [pts[k * step][0] + s * ((q.u + r.u) / 2) * w, pts[k * step][1] + s * ((q.v + r.v) / 2) * w];
+    });
+    // The last cut comes in as far as what's on it lets it.
+    const [x1, y1] = side[CUTS - 1];
+    const from = s * ((x1 - x0) * u + (y1 - y0) * v);
+    const at = along([x1, y1]);
+    const long = past + (s > 0 ? 0 : 2.4);
+    const w = Math.max(...[...(s > 0 ? one : two).slice(n - step + 1), tip].map(([x, y]) => {
+      const k = Math.max(0.3, (along([x, y]) - at) / (long - at));
+      return from + (s * ((x - x0) * u + (y - y0) * v) + edge - from) / k;
+    }));
+    side.push([x0 + v * long + s * u * w, y0 - u * long + s * v * w]);
+    return side;
+  });
+  return [...sides[0], ...sides[1].reverse()];
+}
+
 /** Where a knee is, from the hip to the heel, with bones this long. */
 function knee([x0, y0]: V, [x1, y1]: V, one: number, two: number): V {
   const dx = x1 - x0;
@@ -471,8 +514,16 @@ export function drawCat(c: Ctx, raw: Pose, x: Extras) {
     ];
   };
   const joints = tailOf(p, x.wave ?? x.t * p.beat * 2, B).map(([a, b], i): V => [X(a) + front * Math.sin(i * 0.5) * 3.4, b]);
-  const wide = band(joints, 8 * thick, 7 * (thick + shag * 0.5), p.puff + shag * 0.5);
-  const tail = [...wide[0], ...wide[1].reverse()];
+  const shaggy = p.puff + shag * 0.5;
+  // The pen's lines on it: down both sides, and round the tip.
+  const [one, two] = band(joints, 8 * thick - 3.4, 7 * (thick + shag * 0.5) - 3.2, p.puff * 0.9 + shag * 0.5);
+  const end = one.length - 1;
+  const tip: V = [(two[end][0] + one[end][0]) / 2 + (two[end][0] - two[end - 1][0]) * 0.35, (two[end][1] + one[end][1]) / 2 + (two[end][1] - two[end - 1][1]) * 0.35];
+  // Puffed up its sides are a saw, and the paper goes along with that.
+  const saw = shaggy >= 0.3;
+  const low = p.cy < 0.5 && p.hy < 0 ? 0.6 : 999;
+  const tail = saw ? [...one, tip, ...[...two].reverse()] : snipped(joints, one, two, tip, 1.3).map(([a, b]): V => [a, Math.min(low, b)]);
+  const around = saw ? 3.3 : 1.2;
   // Asleep, the tail lies around the front of it; from behind you see it in front too.
   const asleep = p.tail < 120 && p.hy < 0;
   const over = asleep || (x.away && front > 0.5);
@@ -493,10 +544,8 @@ export function drawCat(c: Ctx, raw: Pose, x: Extras) {
   };
   const drawTail = () => {
     pen.seed = 10;
-    const [one, two] = band(joints, 8 * thick - 3.4, 7 * (thick + shag * 0.5) - 3.2, p.puff * 0.9 + shag * 0.5);
-    const n = one.length - 1;
-    const curve = p.puff + shag * 0.5 < 0.3;
-    const tip: V = [(two[n][0] + one[n][0]) / 2 + (two[n][0] - two[n - 1][0]) * 0.35, (two[n][1] + one[n][1]) / 2 + (two[n][1] - two[n - 1][1]) * 0.35];
+    const n = end;
+    const curve = !saw;
     pen.line(one, { gaps: [[0, 0.1], [0.52, 0.57]], curve });
     pen.line([...two, tip, one[n]], { gaps: [[0, 0.15], [0.7, 0.73]], curve });
     // One for every season she's been through.
@@ -673,7 +722,7 @@ export function drawCat(c: Ctx, raw: Pose, x: Extras) {
   const far = first.filter(Boolean);
   const close = last.filter((q) => q && !(raised && p.sy < 0 && q === arms[1]));
   if (!x.mug) {
-    if (!over) paper([tail], 1.2);
+    if (!over) paper([tail], around);
     paper([...far, ...trunk, ...close], 1.2);
     if (!over) drawTail();
     for (const q of far) drawLeg(q, seed(q), near(q));
@@ -728,7 +777,7 @@ export function drawCat(c: Ctx, raw: Pose, x: Extras) {
     drawHead();
   }
   if (over) {
-    paper([tail], 1.2);
+    paper([tail], around);
     drawTail();
   }
 

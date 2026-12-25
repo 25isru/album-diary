@@ -42,7 +42,7 @@ The direction is called **Bold**. One rule carries it: *one album is a block in 
 - **Ground** black (`#0b0b0c`). No cards, no boxes around things, no gradients, no glow, no see-through bars.
 - **An album's colour** is the one that stands out on its cover, raw, never evened out (`data/tone.ts`). On it everything is black or white.
 - **Covers** are square, whole and uncovered, edge to edge where they can be.
-- **Amber** `#ffb52e` is you, today, or what's chosen. **Red** `#e8341c` means new. **Grey** `#1f1f22` is for fields, and for somebody with nothing to show yet. No other colours.
+- **Amber** `#ffb52e` is you, today, or what's chosen, selected text too (on an album's colour that swaps its two colours). **Red** `#e8341c` means new. **Grey** `#1f1f22` is for fields, and for somebody with nothing to show yet. No other colours.
 - **Type:** Bricolage Grotesque 700 for titles, as large as their place allows (`data/fit.ts`). Inter for the rest. 4 px corners on buttons and fields.
 - **Bars** are one row, the same height on every page, and stay put. Buttons and headings never wrap. Nothing is cut off, nothing stands lopsided, no holes in a layout.
 - **Movement** says where something came from: a cover grows into its page. It moves only position and opacity.
@@ -55,7 +55,7 @@ The direction is called **Bold**. One rule carries it: *one album is a block in 
 An amber cat, drawn by a shaky hand, who lives in the app. The two of them named her. She isn't decoration: she's the thing they share, because she only does well if both of them log.
 
 - **Born 1 January 2027**, and grows up with the year. She changes fast at first, slower later.
-- **Never in the way.** Nothing of hers goes into a page's layout. She stands on covers and along the bottom, not on words, buttons or charts, and lets every tap through that was meant for something behind her. Her things leave when she's done with them.
+- **Never in the way.** Nothing of hers goes into a page's layout, and what she plays with stays near her. She stands on covers and along the bottom, not on words, buttons or charts, and lets every tap through that was meant for something behind her. Her things leave when she's done with them.
 - **She changes nothing.** She plays with copies. Only her clothes and the signs are saved, everything else about her follows from the logs, so she's the same on both phones and can't get lost.
 - **She never costs you anything.** She may be hungry, sulk or leave, and she always comes back. Nobody is rewarded for starving her, and nobody has to do something in the app just to feed a trick.
 - **She stays a little off:** a torn ear, a crooked mouth, a real cat's body. No cute captions, no speech bubbles, no costume. Don't tidy her up.
@@ -83,14 +83,14 @@ Paths are in `src/`.
 | Feed | Every log, newest first; both, one, or the other | `screens/Feed` |
 | A log | All of it, hearts, and comments of one line | `screens/Post`, `components/Log` |
 | Picks | Send an album with a note. It waits on top of Listen later until it's saved, logged or passed on. Once it's logged, the push, the bell, the feed and the log say whose pick it was, and the note starts the comments | `sheets/Sheets`, `screens/Later`, `data/picks` |
-| Bell | Logs, picks, hearts and comments from the other. The number on the app's icon is what's new in it | `data/inbox` |
+| Bell | Logs, picks, hearts and comments from the other. What you've had open in the app isn't new any more. The number on the app's icon is what's new in it | `data/inbox`, `data/front` |
 | Signs | One each for every seven dinners in a row, 60 characters. Fiona carries it over and shows it | `screens/Signs`, `data/signs` |
 
 **Albums**
 
 | | What it does | Where |
 |---|---|---|
-| Album | Play, lyrics, save, send, log. What each of you thought. Tracks with 30 seconds of each | `screens/Album` |
+| Album | Play, lyrics, save, send, log. What each of you thought. How long it is, and its tracks with 30 seconds of each | `screens/Album` |
 | Artist | What you've logged of theirs, and what's left | `screens/Artist` |
 | Library | Yours, the other's, or both; by decade, genre, rating and mood; six ways to sort | `screens/Library`, `components/MoodPick` |
 | Listen later | Coming up by day, the rest without one, drag between them, pick for me. The other's too, with your picks they haven't got to: to look at and save from, not to change | `screens/Later`, `screens/TheirLater`, `components/LaterParts` |
@@ -107,7 +107,7 @@ Paths are in `src/`.
 
 | | What it does | Where |
 |---|---|---|
-| Herself | About seventy tricks, more as she grows. Key `C` | `cat/`, `components/Cat` |
+| Herself | About seventy tricks, more as she grows. Stopped in the middle of a sign, dinner, something new or leaving, she goes on from there. Key `C` | `cat/`, `components/Cat` |
 | Dinner | Your album is one half of the bowl, the other's is the other. One missing: hungry. Three days with nothing from anyone: she leaves, and is back once you've both logged | `data/dinner`, `cat/meals` |
 | Her things | 40 to earn by what you listen to, together. One wardrobe, whoever dressed her last | `data/unlocks`, `data/hoard` |
 | Her page | Her room, her dinners, what's next, what she has, the wall of signs | `screens/Fiona` |
@@ -120,7 +120,7 @@ Paths are in `src/`.
 | Reminders | Morning: today's plan, or the question. Evening: only if you haven't logged | `data/reminders` |
 | Settings | Your name, each push, reminder times, where to play, Fiona, usage, demo | `screens/Settings` |
 | Works like an app | On the Home Screen, opens at once, works without a connection, updates itself | `public/sw.js`, `data/saved` |
-| Demo | A whole made-up year with a slider for the day. Nothing in it is saved | `data/demo`, `data/demoData` |
+| Demo | A whole made-up year with a slider for the day, as either of you. Nothing in it is saved | `data/demo`, `data/demoData` |
 | Usage log | Taps, searches, speed and errors, for whoever said yes | `data/usage`, `scripts/usage.mjs` |
 | Backups | The database, daily, kept for 98 days | Firestore |
 
@@ -145,13 +145,13 @@ Paths are in `src/`.
 ### What everything has to get along with
 
 - **Pushes.** One switch per kind of thing, in five places: `Settings` in `data/types`, `defaultSettings` in `data/store`, `people()` in `functions/src/push`, the function itself, and a row in `screens/Settings`. Short, no artist, never a rating or a mood. Send it `once()`. Decide where a tap leads (`#/notifications`, `#/today`).
-- **The bell** is worked out in `data/inbox`, shared with the server so the number on the icon is right. Signs aren't in it on purpose: Fiona brings those.
+- **The bell** is worked out in `data/inbox`, shared with the server so the number on the icon is right. A page about one log or album says `useSaw`, and then what's under the bell about it counts as seen, while the app is in front of you. Signs aren't in it on purpose: Fiona brings those.
 - **The spoiler.** `isHidden` in `data/store`, `v.hidden` in `components/Log`. Stats, moods in Library and Favourite tracks only count `seen` logs, and don't say how many are left out. A hidden rating goes last in every order. A block whose rating is shown keeps its size.
 - **Was it a pick?** Only `pickOf` in `data/picks` says so: sent to whoever logged it, before they did. A pick that's passed on is just gone from the list, without a word.
 - **Undo.** Take `undoPoint()` *before* the action and hand it to `toast`. It covers logs, comments, picks and Listen later. It doesn't cover signs or Settings.
 - **The date.** Always `todayKey()`, `now()` and `nowStamp()`, never `new Date()`: the demo has a day of its own. Days count from when you joined (`startDay`). Check 31 December to 1 January at both ends, and midnight with the app open.
 - **Before there are two.** Until the other has signed in there's nobody to name (`friendJoined`, `friendName`). Then there are the first days, when there's nearly nothing.
-- **The demo.** Has to have the new thing in it, all through the year (`data/demoData`). Nothing may be written there.
+- **The demo.** Has to have the new thing in it, all through the year and for both of you (`data/demoData`). Nothing may be written there. `state.me` is who you are in it, `account()` who's signed in.
 - **What's saved.** The type, the defaults for older documents (`DEFAULTS` in `data/store`), older copies on the device (`data/saved`), `firestore.rules` (each writes only their own; the other may like, answer a pick, or say a sign got there).
 - **What the server shares.** `dates`, `titles`, `types`, `inbox`, `picks`, `reminders`, `dinner`, `genreLookup` and `musicbrainz` run there too. Changed one? Deploy the functions as well.
 - **Fiona.** `components/Cat` tells her what's going on. New rows of covers and bars are places to stand, new popups are something to climb on, new buttons at the bottom something not to cover.
@@ -194,6 +194,7 @@ Paths are in `src/`.
 - **Apple's genres.** "Alternative" says nothing. They come from MusicBrainz.
 - **Lyrics in the app**, on a page or in Fiona's paws. Not ours to show, and it felt forced. The link to Genius stays.
 - **Having to do something for her tricks**, like choosing a favourite line.
+- **A moth all over the app.** Too much. Now it's slow and stays by her.
 - **Fiona as** a masked burglar, or with a jointed tail and almond eyes. The paper cutout was liked, the pen drawing more.
 
 ## Open
@@ -201,7 +202,7 @@ Paths are in `src/`.
 **Proposed, not decided. Don't build without a yes.**
 
 - **Reserve:** listen ahead without a day, use it on a bad one. Five at most, hidden until used, never used by itself. A second album in a day would go there, instead of a day having several.
-- **Album length** on the album page and in Listen later, which also makes the hours in Stats real (now guessed from the number of tracks).
+- **Album length** in Listen later, which also makes the hours in Stats real (now guessed from the number of tracks). The album page has it.
 - **Listening mode:** the tracks open while you listen, a heart and a note for each. After January.
 - **An ending** for the year, more than "That was 2027".
 - **Fiona off the words:** she still stands over text more than rule and drawing allow, most of all on Stats and Listen later.

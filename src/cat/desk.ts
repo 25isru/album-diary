@@ -1,6 +1,6 @@
 import { buildAt } from './ages';
 import { Body, chance, clamp, rnd, type Act, type Ledge } from './body';
-import { AMBER, board, cardboard, fit, holding, holds, lower, measure, raise, shows, type Board } from './sign';
+import { AMBER, board, cardboard, errand, fit, holding, holds, lower, measure, raise, shows, type Board } from './sign';
 import { layout } from './hand';
 import { CREAM } from './pen';
 
@@ -213,7 +213,7 @@ export class Desk {
       }
       s.up = 0;
       yield* this.comes();
-      yield* shows(b, s, from, text, gave);
+      yield* shows(b, s, errand({ id: '', from, text }), gave);
       done();
       this.off(false);
       yield* this.waits();

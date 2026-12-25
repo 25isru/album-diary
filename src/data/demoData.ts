@@ -301,6 +301,7 @@ export function demoYear(me: UserId, friend: UserId): Year {
   const note = deck(NOTES);
   // By themselves, so the rest of the year stays as it was.
   const m = dice(711);
+  const s = dice(429);
   const kinds = new Map(all.map((x) => [`it${x.id}`, x.genres.length ? x.genres : [x.genre]]));
   /** How it felt: about what you'd think, never exactly, and now and then a part of it was something else. */
   const felt = (id: string, rating: number): Mood[] => {
@@ -357,7 +358,7 @@ export function demoYear(me: UserId, friend: UserId): Year {
       const fresh = !done.includes(albumId);
       done.push(albumId);
       const x: Told = { log, comments };
-      if (who === 'friend') x.seen = addDays(date, d.int(1, 6));
+      x.seen = addDays(date, (who === 'friend' ? d : s).int(1, 6));
       // One in six of yours was a pick, and one in ten of theirs.
       const ahead = d.int(2, 15);
       if (fresh && n > ahead && d.chance(who === 'me' ? 0.17 : 0.1)) {
@@ -404,7 +405,7 @@ export function demoState(base: State, friend: UserId, { told, passed, left }: Y
       const createdAt = theirs && log.createdAt > now ? pushed(now, -40) : log.createdAt;
       logs.push({ ...log, createdAt: createdAt < today && theirs ? `${today}T00:00:00` : createdAt, likes: log.likes.filter((l) => l.at <= now) });
       comments.push(...said.filter((c) => c.createdAt <= now));
-      if (seen && settle(seen)) revealed.push(`${me}:${log.id}`);
+      if (seen && settle(seen)) revealed.push(`${log.userId === me ? friend : me}:${log.id}`);
     }
     if (rec && rec.createdAt <= now) recs.push({ ...rec, status: there ? 'logged' : 'pending' });
     if (saved && saved.addedAt <= now && !there) {
@@ -414,7 +415,7 @@ export function demoState(base: State, friend: UserId, { told, passed, left }: Y
   }
   // Today's she still has with her.
   const signs = SIGNS.filter(([date]) => settle(date)).map(([date, who, text], i): Sign => (
-    { id: `demo-sign-${i}`, userId: who === 'me' ? me : friend, text, createdAt: `${date}T0${date === today ? 0 : 9}:0${i % 10}:00`, seen: who === 'me' || date < today, down: false }
+    { id: `demo-sign-${i}`, userId: who === 'me' ? me : friend, text, createdAt: `${date}T0${date === today ? 0 : 9}:0${i % 10}:00`, seen: date < today, down: false }
   ));
   for (const { rec, on } of passed) if (rec.createdAt <= now) recs.push({ ...rec, status: settle(on) ? 'passed' : 'pending' });
   later.push(...left.filter((i) => i.addedAt <= now));
@@ -430,6 +431,7 @@ export function demoState(base: State, friend: UserId, { told, passed, left }: Y
     ...base,
     users: { ...base.users, [me]: { ...base.users[me], joined: `${YEAR_START}T09:00:00` }, [friend]: { ...base.users[friend], joined: `${YEAR_START}T09:20:00` } },
     logs, comments, recs, later, signs, revealed,
-    lastSeen: { [me]: `${addDays(today, -1)}T12:00:00`, [friend]: now }
+    lastSeen: { [me]: `${addDays(today, -1)}T12:00:00`, [friend]: `${addDays(today, -1)}T12:00:00` },
+    read: {}
   };
 }

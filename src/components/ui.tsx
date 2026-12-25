@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type MouseEvent as Rea
 import { dayAt, dayNumber, demo, demoDay, LAST_DAY, setDemo } from '../data/demo';
 import { fmtLong, fmtShort, fmtTiny } from '../data/dates';
 import { deviceName, useBreakpoint } from '../data/media';
-import { dismissToast, holdToast, initialOf, moveDemo, openInbox, openSheet, unreadCount, useData, useStore } from '../data/store';
+import { account, demoAs, dismissToast, friendOf, holdToast, initialOf, moveDemo, openInbox, openSheet, unreadCount, useData, useStore, userName } from '../data/store';
 import { forYou } from '../data/signs';
 import { TAB_GROUPS, useRoute } from '../router';
 import { Icon, type IconName } from './Icon';
@@ -203,9 +203,10 @@ export function Strip() {
   if (demo) return <DemoStrip />;
   return ui.offline ? <div className="strip" role="status"><span>{`Offline. New logs are kept on this ${deviceName()}.`}</span></div> : null;
 }
-/** Moves the demo through the year, a day at a time or all the way. */
+/** Moves the demo through the year, a day at a time or all the way, and shows it as either of you. */
 function DemoStrip() {
   const phone = useBreakpoint() === 'phone';
+  const { state, ready } = useData();
   const [n, setN] = useState(() => dayNumber(demoDay()));
   const drawn = useRef({ at: 0, timer: 0 });
   // The date is under your finger at once. The app behind it follows as fast as it can.
@@ -224,6 +225,13 @@ function DemoStrip() {
   return (
     <div className="strip demo" role="group" aria-label="Demo">
       {!phone && <b>Demo</b>}
+      {ready && (
+        <span className="demo-who" role="group" aria-label="Who you are">
+          {[account(), friendOf(account())].map((u) => (
+            <button key={u} type="button" className="ib" aria-pressed={u === state.me} aria-label={`As ${userName(u)}`} onClick={() => demoAs(u)}>{phone ? <i>{initialOf(u)}</i> : userName(u)}</button>
+          ))}
+        </span>
+      )}
       <span className="demo-day">
         <button type="button" className="ib" aria-label="The day before" disabled={!n} onClick={() => to(n - 1)}><Icon name="left" size={20} stroke={2.4} /></button>
         <span>{phone ? fmtTiny(key) : fmtShort(key)}</span>

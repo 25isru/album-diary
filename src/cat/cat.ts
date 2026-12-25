@@ -6,7 +6,7 @@ import { GROWN, INKS, type Build, type Pose } from './draw';
 import { BORN, buildAt, FITS, JUMPS, SEES, WALKS } from './ages';
 import { Copy, glass, Room, type Thing } from './room';
 import { comes, meal, out, snubs, wakes } from './meals';
-import { brings, walks, type Mail } from './sign';
+import { brings, errand, walks, type Errand, type Mail } from './sign';
 import { jokeOf, unwraps } from './toys';
 import { GARMENTS, worn } from './wear';
 import { TRICKS, aboard, arrive, booped, caught, chase, climb, feeling, feels, hears, huh, hurt, judge, oops, petted, reborn, spill, swat, tumble, warm, type Trick } from './acts';
@@ -178,32 +178,47 @@ export class Cat extends Body {
   }
   /** Is there something to show you, and are you looking? */
   private get proud() {
-    return this.fresh.length > 0 && !this.indoors && !this.blind && !this.mood && !this.moving(0.9) && !this.room.busy() && this.idle() > 0.8 && !document.querySelector('.toast');
+    if (this.trying && !this.clothes.includes(this.trying)) this.trying = '';
+    return (this.fresh.length > 0 || !!this.trying) && !this.indoors && !this.blind && !this.mood && !this.moving(0.9) && !this.room.busy() && this.idle() > 0.8 && !document.querySelector('.toast');
   }
+  /** On, but something came up before she could show it off. */
+  private trying = '';
   private *shows(): Act {
-    const id = this.fresh[0];
+    const again = this.trying;
+    const id = again || this.fresh[0];
     let on = false;
     try {
       yield* unwraps(this, id, () => {
         on = true;
         this.fresh = this.fresh.filter((x) => x !== id);
         this.wearsNow();
-      });
+        this.trying = this.clothes.includes(id) ? id : '';
+      }, !!again);
+      this.trying = '';
     } finally {
       if (on) this.app.showed(id);
     }
   }
-  /** A sign she has for you (see sign.ts). */
+  /** A sign she has for you (see sign.ts), and how far she's got with it. */
   mail: Mail | null = null;
+  private errand: Errand | null = null;
+  private get job(): Errand | null {
+    const e = this.errand;
+    // One you've started to read she finishes, even if the next is there. One that was taken back before that is gone.
+    if (e && (e.done || (!e.given && this.mail?.id !== e.mail.id))) this.errand = null;
+    if (!this.errand && this.mail) this.errand = errand(this.mail);
+    return this.errand;
+  }
   /** May she bring it now? */
   private get posts() {
-    return !!this.mail && !this.supper?.gone && !this.indoors && !this.blind && !this.moving(0.9) && !this.room.busy() && this.idle() > 0.5 && !document.querySelector('.toast');
+    return !!this.job && !this.supper?.gone && !this.indoors && !this.blind && !this.moving(0.9) && !this.room.busy() && this.idle() > 0.5 && !document.querySelector('.toast');
   }
   private *delivers(): Act {
-    const m = this.mail!;
-    yield* brings(this, m, () => {
-      if (this.mail?.id === m.id) this.mail = null;
-      this.app.gave(m.id);
+    const e = this.job;
+    if (!e) return;
+    yield* brings(this, e, () => {
+      if (this.mail?.id === e.mail.id) this.mail = null;
+      this.app.gave(e.mail.id);
     });
   }
   /** She's on her own page, where she has a room to herself. */
@@ -232,6 +247,10 @@ export class Cat extends Body {
   /** What the app says about it. `null`: there isn't any, or not known yet. */
   supper: Supper | null = null;
   private seen: Seen = { date: '', ate: [], gone: false, way: -1 };
+  /** How far she is with leaving: packed (1), and stopped halfway for a last look (2). */
+  packed: 0 | 1 | 2 = 0;
+  /** She's on her way back in, with her things. */
+  returning = false;
   /** She left. */
   gone = false;
   /** It's another day, and what's in the bowl is still yesterday's. */
@@ -331,6 +350,8 @@ export class Cat extends Body {
   went() {
     this.remember({ gone: true, way: this.wayOut() });
     this.gone = true;
+    this.packed = 0;
+    this.returning = false;
     this.root.style.visibility = 'hidden';
     this.hit.style.display = 'none';
     this.bowl.left(this.seen.way);
@@ -341,7 +362,7 @@ export class Cat extends Body {
     this.went();
   }
   private home() {
-    this.gone = false;
+    this.gone = this.returning = false;
     this.remember({ gone: false });
     this.bowl.left(0);
     this.start(comes(this), 'comes');

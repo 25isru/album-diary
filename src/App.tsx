@@ -1,6 +1,6 @@
 import { Activity, memo, useEffect, useState, type ComponentType, type ReactNode } from 'react';
 import { demo, setDemo } from './data/demo';
-import { isFresh, openInbox, openSheet, setSetting, sheetOpen, unreadCount, useData } from './data/store';
+import { account, isFresh, openInbox, openSheet, setSetting, sheetOpen, unreadCount, useData } from './data/store';
 import { countFor, onPage, onReady } from './data/usage';
 import { usingEmulator } from './firebase';
 import { showUnread, stayQuiet } from './data/push';
@@ -96,10 +96,10 @@ export function App() {
   useEffect(() => (signedIn && !demo ? stayQuiet(state.me) : undefined), [signedIn, state.me]);
 
   // How the app gets used is only kept once you've said yes, and it asks once. Not in the tests, unless they're about this.
-  const share = state.settings[state.me]?.usage;
+  const share = state.settings[account()]?.usage;
   useEffect(() => {
     if (status === 'loading' || (signedIn && !ready)) return;
-    countFor(signedIn && share ? state.me : null);
+    countFor(signedIn && share ? account() : null);
     if (signedIn) onReady(!isFresh());
   }, [status, signedIn, ready, share, state.me]);
   useEffect(() => onPage(path), [path]);

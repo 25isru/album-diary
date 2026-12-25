@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { album, SERVICES, serviceUrl } from '../data/albums';
 import { fmtDay, sinceWhen } from '../data/dates';
 import { useBreakpoint, useSize } from '../data/media';
+import { isNew } from '../data/inbox';
 import { startTyping } from '../data/keyboard';
 import { usePush } from '../data/push';
 import { saveForDay } from '../data/actions';
@@ -49,7 +50,7 @@ export function SheetHost() {
   if (!s) return null;
   let body: ReactNode;
   switch (s.kind) {
-    case 'notifications': body = <Notifications key="n" since={s.since} />; break;
+    case 'notifications': body = <Notifications key="n" since={s.since} read={s.read} />; break;
     case 'date': body = <DateSheet key={`d-${s.albumId}`} spec={s} />; break;
     case 'recommend': body = <SendSheet key={`r-${s.albumId}`} albumId={s.albumId} />; break;
     case 'play': body = <PlaySheet key="p" albumId={s.albumId} />; break;
@@ -65,14 +66,14 @@ export function SheetHost() {
 
 // ---------------------------------------------------------------------------
 
-function Notifications({ since }: { since: string }) {
+function Notifications({ since, read }: { since: string; read: string[] }) {
   const { state, ready } = useData();
   const me = state.me;
   const today = todayKey();
   const friend = userName(friendOf(me));
   const all = notifications(state, me);
-  const fresh = all.filter((n) => n.at > since);
-  const earlier = all.filter((n) => n.at <= since).slice(0, 40);
+  const fresh = all.filter((n) => isNew(n, since, read));
+  const earlier = all.filter((n) => !isNew(n, since, read)).slice(0, 40);
 
   const open = (n: Notification) => {
     markSeen();

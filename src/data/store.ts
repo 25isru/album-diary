@@ -4,7 +4,7 @@ import { db } from '../firebase';
 import { cleanTitle, freshTone, knownAlbum, NEUTRAL, onAlbumsChange, rememberAlbums } from './albums';
 import { addDays, daysBetween, toKey, toStamp, YEAR_START } from './dates';
 import { clock, demo, demoDay, setDemo, setDemoDay } from './demo';
-import { inbox, newer } from './inbox';
+import { inbox, isNew, newer } from './inbox';
 import { writeSaved, type Saved } from './saved';
 import { used } from './usage';
 import type { Album, Comment, LaterItem, LaterSource, Log, Mood, Notification, Profile, Rec, Settings, Sign, State, UserId } from './types';
@@ -32,7 +32,7 @@ export interface Option extends Action {
 }
 
 export type Sheet =
-  | { kind: 'notifications'; since: string }
+  | { kind: 'notifications'; since: string; read: string[] }
   | { kind: 'date'; title: string; mode: 'any' | 'future'; albumId?: string; selected?: string; onPick: (key: string) => void }
   | { kind: 'recommend'; albumId: string }
   // Where to play albums: asked the first time you tap Play (then it plays `albumId`), and changed in Settings.
@@ -65,7 +65,7 @@ export interface Snapshot {
   ui: UI;
 }
 
-const emptyState = (me: UserId = ''): State => ({ me, users: {}, logs: [], comments: [], recs: [], later: [], signs: [], revealed: [], lastSeen: {}, settings: {} });
+const emptyState = (me: UserId = ''): State => ({ me, users: {}, logs: [], comments: [], recs: [], later: [], signs: [], revealed: [], lastSeen: {}, read: {}, settings: {} });
 
 let state: State = emptyState();
 export const getState = (): State => state;
@@ -249,6 +249,7 @@ const mineOf = (s: State, me: UserId) => ({
   name: s.users[me]?.name || undefined,
   settings: s.settings[me],
   lastSeen: s.lastSeen[me],
+  read: s.read[me],
   revealed: s.revealed.filter((k) => k.startsWith(`${me}:`)).map((k) => k.slice(me.length + 1))
 });
 
@@ -325,14 +326,25 @@ export interface SessionUser {
 async function showDemo(me: UserId, base: State) {
   const { demoAlbums, demoState, demoYear } = await import('./demoData');
   const friend = Object.keys(base.users).find((id) => id !== me) ?? 'demo-friend';
-  const users = { ...base.users, [friend]: base.users[friend] ?? { id: friend, name: 'Alex', photo: null, joined: YEAR_START } };
+  const users = { ...base.users, [friend]: base.users[friend] ?? { id: friend, name: base.users[me]?.name === 'Alex' ? 'Deandra' : 'Alex', photo: null, joined: YEAR_START } };
   rememberAlbums(demoAlbums());
   const year = demoYear(me, friend);
-  demoOn = (from) => demoState(from, friend, year);
+  demoOn = (from) => ({ ...demoState({ ...from, me }, friend, year), me: from.me });
+  demoMe = me;
   state = demoOn({ ...base, me, users });
   setUI({ ready: true, fresh: true });
 }
 let demoOn: ((base: State) => State) | null = null;
+/** Who's signed in while the demo is on. `state.me` is who you are in it. */
+let demoMe = '';
+export const account = (): UserId => demoMe || state.me;
+/** The demo as the other of you. What either of you did in it is still there. */
+export function demoAs(id: UserId) {
+  if (!demo || id === state.me || !state.users[id]) return;
+  if (ui.toast) dismissToast();
+  state = { ...state, me: id };
+  setUI({ sheet: null });
+}
 
 type Own = Pick<State, Coll>;
 /** What you did in the demo yourself, on whatever day. */
@@ -384,7 +396,7 @@ export function showSaved(s: Saved) {
 /** Signed in: load everything and keep it in sync. */
 export function startSession(user: SessionUser) {
   if (demo) {
-    if (state.me === user.uid) return; // already on its way
+    if (account() === user.uid) return; // already on its way
     state = emptyState(user.uid);
     showDemo(user.uid, { ...emptyState(), users: { [user.uid]: { id: user.uid, name: user.name, photo: user.photo, joined: YEAR_START } } }).catch(() => setDemo(false));
     return;
@@ -465,6 +477,7 @@ export function startSession(user: SessionUser) {
     const users: Record<UserId, Profile> = {};
     const settings: Record<UserId, Settings> = {};
     const lastSeen: Record<UserId, string> = {};
+    const read: Record<UserId, string[]> = {};
     const revealed: string[] = [];
     const raw: Record<UserId, Record<string, unknown>> = {};
     for (const d of snap.docs) {
@@ -475,6 +488,7 @@ export function startSession(user: SessionUser) {
       users[d.id] = { id: d.id, name: typeof x.name === 'string' ? x.name : '', photo: x.photo ?? null, joined };
       settings[d.id] = readSettings(x.settings);
       if (typeof x.lastSeen === 'string') lastSeen[d.id] = x.lastSeen; // none yet: everything is new
+      if (Array.isArray(x.read)) read[d.id] = x.read as string[];
       for (const logId of (x.revealed ?? []) as string[]) revealed.push(`${d.id}:${logId}`);
     }
     if (!snap.metadata.fromCache) {
@@ -482,8 +496,8 @@ export function startSession(user: SessionUser) {
       setOffline(false);
     }
     if (keep && !live && snap.metadata.fromCache && !snap.size) return;
-    if (!same([state.users, state.settings, state.lastSeen, state.revealed], [users, settings, lastSeen, revealed])) {
-      state = { ...state, users, settings, lastSeen, revealed };
+    if (!same([state.users, state.settings, state.lastSeen, state.read, state.revealed], [users, settings, lastSeen, read, revealed])) {
+      state = { ...state, users, settings, lastSeen, read, revealed };
       emit();
     }
     const mine = users[user.uid];
@@ -516,6 +530,7 @@ export function stopSession() {
   live = connected = false;
   waiting = null;
   email = undefined;
+  demoMe = '';
   window.clearTimeout(saveTimer);
   saveTimer = 0;
   stored.clear();
@@ -543,7 +558,7 @@ export const inboxReady = (): boolean => ui.ready && !!state.me;
 /** What's under the bell. A log you're in the middle of stays open instead. */
 export function openInbox() {
   if (ui.sheet?.kind === 'log' || ui.sheet?.kind === 'notifications') return;
-  openSheet({ kind: 'notifications', since: state.lastSeen[state.me] ?? '' });
+  openSheet({ kind: 'notifications', since: state.lastSeen[state.me] ?? '', read: state.read[state.me] ?? [] });
 }
 export function closeSheet() {
   if (ui.sheet?.kind === 'notifications') markSeen();
@@ -724,7 +739,7 @@ export function pendingRecs(s: State, u: UserId) {
 }
 
 export const notifications = (s: State, me: UserId): Notification[] => inbox(s, me, friendOf(me));
-export const unreadCount = (s: State, me: UserId): number => newer(notifications(s, me), s.lastSeen[me]);
+export const unreadCount = (s: State, me: UserId): number => newer(notifications(s, me), s.lastSeen[me], s.read[me]);
 
 // ---------------------------------------------------------------------------
 // Actions
@@ -911,8 +926,24 @@ export function takeDown(id: string) {
   commit({ ...state, signs: state.signs.flatMap((x) => (x.id !== id ? [x] : x.seen ? [{ ...x, down: true }] : [])) });
 }
 
+/** You closed the bell. */
 export function markSeen() {
-  commit({ ...state, lastSeen: { ...state.lastSeen, [state.me]: nowStamp() } });
+  const { me } = state;
+  // Your friend's phone may be a little ahead of yours.
+  const [now, newest = ''] = [nowStamp(), notifications(state, me)[0]?.at];
+  commit({ ...state, lastSeen: { ...state.lastSeen, [me]: newest > now ? newest : now }, read: { ...state.read, [me]: [] } });
+}
+/** You've had this log or album open: what's under the bell about it isn't new any more. */
+export function saw(id: string) {
+  const { me } = state;
+  const all = notifications(state, me);
+  const [seen, read] = [state.lastSeen[me], state.read[me] ?? []];
+  const fresh = all.filter((n) => isNew(n, seen, read));
+  const now = fresh.filter((n) => (n.kind === 'rec' ? n.albumId : n.logId) === id);
+  if (!now.length) return;
+  // Nothing else is new: as good as closing the bell.
+  if (now.length === fresh.length) commit({ ...state, lastSeen: { ...state.lastSeen, [me]: all[0].at }, read: { ...state.read, [me]: [] } });
+  else commit({ ...state, read: { ...state.read, [me]: [...read, ...now.map((n) => n.id)] } });
 }
 
 

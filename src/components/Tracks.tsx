@@ -44,16 +44,33 @@ function TrackRow({ album: a, n, name, ms }: { album: Album; n: number; name: st
   );
 }
 
+/** 38 min, or 1 h 12 min. */
+const fmtLength = (ms: number) => {
+  const min = Math.max(1, Math.round(ms / 60_000));
+  return [min >= 60 && `${Math.floor(min / 60)} h`, (min % 60 || min < 60) && `${min % 60} min`].filter(Boolean).join(' ');
+};
+
+/** How many there are, how long it all takes, and then each of them. */
 export function AlbumTracks({ album: a }: { album: Album }) {
   const t = useTracks(a);
   // Ones that arrive while the page is still opening wait for it to finish.
   const still = useStill();
   const [here] = useState(t?.status === 'ok');
   if (!t || t.status === 'loading' || !(still || here)) {
-    return <div aria-busy="true" aria-label="Loading tracks">{[46, 34, 58, 40, 52, 30].map((w, i) => <div key={i} className="track-row waiting-row"><Bone on w={`${w}%`} h={13} /></div>)}</div>;
+    return <div aria-busy="true" aria-label="Loading tracks">{[24, 46, 34, 58, 40, 52, 30].map((w, i) => <div key={i} className={`track-row waiting-row${i ? '' : ' track-sum'}`}><Bone on w={`${w}%`} h={13} /></div>)}</div>;
   }
   if (t.status === 'none') return null;
-  return <div className="rv">{t.tracks.map((x, i) => <TrackRow key={`${x.disc}-${x.n}-${x.name}`} album={a} n={i + 1} name={x.name} ms={x.ms} />)}</div>;
+  // Without the length of every one of them, there's no saying.
+  const ms = t.tracks.every((x) => x.ms > 0) ? t.tracks.reduce((sum, x) => sum + x.ms, 0) : 0;
+  return (
+    <div className="rv">
+      <div className="track-row track-sum">
+        <span className="track-play"><span className="grow">{t.tracks.length} {t.tracks.length === 1 ? 'track' : 'tracks'}</span>{ms > 0 && <span>{fmtLength(ms)}</span>}</span>
+        <span className="lyrics" />
+      </div>
+      {t.tracks.map((x, i) => <TrackRow key={`${x.disc}-${x.n}-${x.name}`} album={a} n={i + 1} name={x.name} ms={x.ms} />)}
+    </div>
+  );
 }
 
 function PlayButton({ albumId, name }: { albumId: string; name: string }) {

@@ -104,33 +104,52 @@ export function* lower(b: Body, s: Board): Act {
     return s.up <= 0;
   };
 }
+/** What she has for you. */
+export interface Mail { id: string; from: string; text: string }
+/** How far she's got with it: she's fetched it, you've seen whose it is, it's been up, and for this many seconds. Whatever comes in between, she goes on from there. */
+export interface Errand { mail: Mail; got: boolean; said: boolean; given: boolean; read: number; done: boolean }
+export const errand = (mail: Mail): Errand => ({ mail, got: false, said: false, given: false, read: 0, done: false });
 /** Long enough to read it, twice. */
 export const readable = (text: string) => 5 + text.length * 0.08;
 /** First whose it is, then what it says. `gave`: you've had time to see it. Until `till` says so, or long enough. */
-export function* shows(b: Body, s: Board, from: string, text: string, gave: () => void, till: () => boolean = () => false): Act {
-  s.text = `From ${from}`;
-  yield* raise(b, s);
-  yield 1.5;
-  yield* lower(b, s);
+export function* shows(b: Body, s: Board, e: Errand, gave: () => void, till: () => boolean = () => false): Act {
+  const { from, text } = e.mail;
+  if (!e.said) {
+    s.text = `From ${from}`;
+    yield* raise(b, s);
+    yield 0.9;
+    e.said = true;
+    yield 0.6;
+    yield* lower(b, s);
+  }
   s.text = text;
   yield* raise(b, s, { smile: 1 });
-  yield 1.2;
-  gave();
-  const t0 = b.t;
-  for (let i = 0; b.t - t0 < readable(text) && !till(); i++) {
+  if (!e.given) {
+    yield 1.2;
+    e.given = true;
+    gave();
+  }
+  const [t0, was] = [b.t, e.read];
+  // Up for the second time you first have to find where you were.
+  const secs = Math.max(readable(text) - was, 3);
+  for (let i = 0; b.t - t0 < secs && !till(); i++) {
     holds(b, { smile: i % 3 ? 1 : 0, tilt: i % 2 ? 6 : -6 });
     const at = b.t;
-    yield () => b.t - at > 0.75 || till();
+    yield () => {
+      e.read = was + b.t - t0;
+      // Nobody needs to see the last second of it again.
+      e.done ||= e.read > readable(text) - 1;
+      return b.t - at > 0.75 || till();
+    };
   }
+  e.done = true;
   yield* lower(b, s);
 }
 
 /** Before that she only gets as far as the next thing to lie down on. */
 export const walks = (c: Cat) => c.day < 0 || c.day >= WALKS;
-/** What she has for you. */
-export interface Mail { id: string; from: string; text: string }
 /** Whatever you're doing: in she comes with it. */
-export function* brings(c: Cat, m: Mail, gave: () => void): Act {
+export function* brings(c: Cat, e: Errand, gave: () => void): Act {
   const floor = c.ledges().at(-1)!;
   const here = c.here();
   if (here) {
@@ -146,7 +165,7 @@ export function* brings(c: Cat, m: Mail, gave: () => void): Act {
   s.room = Math.min(150, wide / 2 / c.base - 6);
   const L = c.ledges().at(-1)!;
   const to = wide > 700 ? L.r - Math.max(half + 20, wide * 0.24) : L.l + wide / 2 - 8 * c.size;
-  if (walks(c)) {
+  if (walks(c) && !(e.got && here)) {
     // Off she goes, and back she comes with something.
     const way = c.wayOut();
     const far = { ...L, l: L.l - 400, r: L.r + 400 };
@@ -160,6 +179,7 @@ export function* brings(c: Cat, m: Mail, gave: () => void): Act {
       if (c.mode !== 'ground') return;
       yield 0.5;
     }
+    e.got = true;
     c.place(far, end);
     c.snap('stand');
     c.root.style.removeProperty('visibility');
@@ -174,7 +194,7 @@ export function* brings(c: Cat, m: Mail, gave: () => void): Act {
   c.prop = holding(s);
   c.propBehind = true;
   c.poked = false;
-  yield* shows(c, s, m.from, m.text, gave, () => c.poked);
+  yield* shows(c, s, e, gave, () => c.poked);
   if (c.poked) c.app.answer();
   c.prop = null;
   c.hold('sit', { smile: 1 });

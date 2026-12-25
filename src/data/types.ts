@@ -148,7 +148,9 @@ export interface State {
   signs: Sign[];
   /** `${viewer}:${logId}` for ratings the viewer has revealed. */
   revealed: string[];
+  /** When you last closed the bell, and what under it you've seen since then without opening it. */
   lastSeen: Record<UserId, string>;
+  read: Record<UserId, string[]>;
   settings: Record<UserId, Settings>;
 }
 
@@ -162,4 +164,6 @@ export interface Notification {
   logId?: string;
   recId?: string;
   text?: string;
+  /** A pick you've saved, logged or passed on. */
+  done?: boolean;
 }

@@ -45,7 +45,8 @@ async function unread(uid: string): Promise<number> {
   const at = (name: string) => db().collection(name);
   const users = (await at('users').get()).docs;
   const friend = users.find((d) => d.id !== uid)?.id ?? '';
-  const seen = String(users.find((d) => d.id === uid)?.data().lastSeen ?? '');
+  const you = users.find((d) => d.id === uid)?.data();
+  const seen = String(you?.lastSeen ?? '');
   const [mine, logs, comments, recs] = await Promise.all([
     at('logs').where('userId', '==', uid).get(),
     ...['logs', 'comments', 'recs'].map((c) => at(c).where('createdAt', '>', seen).get())
@@ -60,7 +61,7 @@ async function unread(uid: string): Promise<number> {
     logs: [...known, ...list<Log>(rest)],
     comments: said,
     recs: list<Rec>(recs.docs)
-  }, uid, friend), seen);
+  }, uid, friend), seen, (you?.read ?? []) as string[]);
 }
 
 /**

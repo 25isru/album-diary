@@ -4,7 +4,7 @@ import type { Notification, State, UserId } from './types';
 
 export function inbox(s: Pick<State, 'logs' | 'comments' | 'recs'>, me: UserId, friend: UserId): Notification[] {
   const out: Notification[] = [];
-  for (const r of s.recs) if (r.from !== me) out.push({ id: `n-${r.id}`, kind: 'rec', at: r.createdAt, albumId: r.albumId, recId: r.id, text: r.note });
+  for (const r of s.recs) if (r.from !== me) out.push({ id: `n-${r.id}`, kind: 'rec', at: r.createdAt, albumId: r.albumId, recId: r.id, text: r.note, done: !!r.status && r.status !== 'pending' });
   for (const l of s.logs) {
     if (l.userId === friend) out.push({ id: `n-${l.id}`, kind: 'log', at: l.createdAt, albumId: l.albumId, logId: l.id });
     if (l.userId === me) for (const lk of l.likes) if (lk.userId === friend) out.push({ id: `n-like-${l.id}`, kind: 'like', at: lk.at, albumId: l.albumId, logId: l.id });
@@ -18,5 +18,6 @@ export function inbox(s: Pick<State, 'logs' | 'comments' | 'recs'>, me: UserId, 
   return out.sort((a, b) => (a.at < b.at ? 1 : -1));
 }
 
-/** How many came after you last closed the bell. */
-export const newer = (list: Notification[], seen = ''): number => list.filter((x) => x.at > seen).length;
+/** It came after you last closed the bell, and you haven't been where it leads either (`read`), or dealt with it. */
+export const isNew = (n: Notification, seen = '', read: string[] = []): boolean => n.at > seen && !n.done && !read.includes(n.id);
+export const newer = (list: Notification[], seen?: string, read?: string[]): number => list.filter((n) => isNew(n, seen, read)).length;

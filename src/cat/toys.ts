@@ -400,8 +400,13 @@ export const jokeOf = (id: string) => TRICKS.find((t) => t.name === `joke ${id}`
 
 // --- something new
 
-/** It lands on her, or she gets to work with it straight away. */
-export function* unwraps(c: Cat, id: string, wear: () => void): Act {
+/** It lands on her, or she gets to work with it straight away. `again`: she already has it on, but hasn't shown it off yet. */
+export function* unwraps(c: Cat, id: string, wear: () => void, again = false): Act {
+  if (again) {
+    c.hold('sit');
+    yield* poses(c);
+    return;
+  }
   const toy = TRICKS.find((t) => t.needs === id);
   c.hold('sit', { lookY: -0.9, lookX: 0.2, ny: -16 });
   yield 0.7;
@@ -420,6 +425,9 @@ export function* unwraps(c: Cat, id: string, wear: () => void): Act {
   if (GARMENTS[id]?.at === 'neck') c.mods = { lookY: 1, tilt: 12, ny: -12 };
   else c.mods = { lookY: -1, lookX: 0, tilt: -6 };
   yield 0.9;
+  yield* poses(c);
+}
+function* poses(c: Cat): Act {
   c.look = null;
   c.whirl(1);
   yield 0.5;

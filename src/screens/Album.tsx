@@ -1,5 +1,6 @@
 import { album, knownAlbum, shortTitle } from '../data/albums';
 import { fmtLong, fmtTiny, relDay } from '../data/dates';
+import { useSaw } from '../data/front';
 import { yearAndGenres } from '../data/genres';
 import { albumLyrics } from '../data/lyrics';
 import { useSize } from '../data/media';
@@ -22,6 +23,7 @@ import { BackBox } from './Post';
 export function AlbumScreen({ id }: { id: string }) {
   const { state } = useData();
   const { bp, w, h } = useSize();
+  useSaw(id);
   const a = album(id);
   const known = !!knownAlbum(id);
   const me = state.me;

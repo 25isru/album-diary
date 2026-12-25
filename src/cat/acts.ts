@@ -393,9 +393,11 @@ export function* swat(c: Cat, x: number, y: number): Act {
 /** You tapped where there's nothing. There is now: a dot, and it has to have it. */
 export function* chase(c: Cat, x: number, y: number): Act {
   const s = 11;
+  const spot = document.createElement('i');
   const dot = document.createElement('i');
-  dot.style.cssText = `display:block;border-radius:50%;background:${RED}`;
-  const t = add(c, new Thing(dot, c.room.air, x - s / 2, y - s / 2, s, s));
+  dot.style.cssText = `display:block;height:100%;border-radius:50%;background:${RED}`;
+  spot.append(dot);
+  const t = add(c, new Thing(spot, c.room.air, x - s / 2, y - s / 2, s, s));
   dot.animate({ scale: [0, 1.5, 1] }, { duration: 180 });
   c.look = { x, y };
   const L = under(c, new DOMRect(x - 1, y - 1, 2, 2), 330) ?? floorOf(c);
@@ -1838,70 +1840,90 @@ trick('yarn', 5, function* (c) {
 });
 
 trick('moth', 5, function* (c) {
+  // It comes in close to her and stays there, up and down, in no hurry. She doesn't chase it across the app either.
   const host = c.room.air;
   const s = 20 * c.base;
-  const right = chance(0.5);
-  const t = add(c, new Thing(moth(), host, right ? window.innerWidth + 20 : c.room.left() - 30, window.innerHeight * 0.3, s, s * 0.75));
-  t.el.animate([{ scale: '1 1' }, { scale: '.35 1' }, { scale: '1 1' }], { duration: 170, iterations: Infinity });
+  const p = c.screen();
+  const [l, r] = [c.room.left() + 24, window.innerWidth - 24];
+  // From the side where there's more room.
+  const side = p.x - l > r - p.x ? -1 : 1;
+  const air = box(host);
+  const t = add(c, new Thing(moth(), host, clamp(p.x + side * 120 * c.base, l, r) - s / 2 - air.left, p.y - 112 * c.size - air.top, s, s * 0.75));
+  t.el.animate({ opacity: [0, 1] }, 500);
+  // A few beats, and then it glides. Only the wings: squeezing all of it would squeeze how far across the screen it is, too.
+  const wings = t.el.firstElementChild as SVGElement;
+  wings.style.transformBox = 'fill-box';
+  wings.style.transformOrigin = '50% 50%';
+  const shut = { transform: 'scaleX(.5)' };
+  const open = { transform: 'scaleX(1)' };
+  wings.animate([open, shut, open, shut, open, shut, { ...open, offset: 0.7 }, open], { duration: 1500, iterations: Infinity });
   let time = 0;
-  let to = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
-  let gone = false;
+  /** Where it's headed, seen from her feet. */
+  let to = { x: side * 44, y: -74 };
+  let sat = false;
+  let far = 999;
   c.each = (dt) => {
     time += dt;
-    if (!gone && Math.floor(time / 1.1) !== Math.floor((time - dt) / 1.1)) {
-      const p = c.screen();
-      to = { x: clamp(p.x + rnd(-170, 170), c.room.left() + 30, window.innerWidth - 30), y: clamp(p.y - rnd(60, 200) * c.size, c.room.top() + 20, window.innerHeight - 90) };
-    }
-    t.vx += ((to.x - t.cx) * 4 - t.vx * 2.6) * dt + rnd(-900, 900) * dt;
-    t.vy += ((to.y - t.cy) * 4 - t.vy * 2.6) * dt + rnd(-1500, 1500) * dt;
-    t.rot = clamp(t.vx * 0.12, -30, 30);
-    if (!gone) c.look = { x: t.cx, y: t.cy };
+    const o = box(host);
+    const h = c.headAt();
+    const own = box(c.host);
+    const at = c.screen();
+    const x = sat ? h.x + own.left + c.dir * 5 * c.size : clamp(at.x + to.x * c.size + Math.sin(time * 1.1) * 20 * c.size, l, r);
+    const y = sat ? h.y + own.top - 2 * c.size : at.y + (to.y + Math.sin(time * 1.9 + 1) * 7) * c.size;
+    // Never faster than you'd care to look at.
+    const [dx, dy] = [x - o.left - t.cx, y - o.top - t.cy];
+    far = Math.hypot(dx, dy) || 1;
+    const go = Math.min(far * 1.8, 78 * c.base) * dt / far;
+    t.x += dx * go;
+    t.y += dy * go;
+    t.rot += (clamp(dx * 0.4, -14, 14) - t.rot) * Math.min(1, dt * 3);
+    c.look = { x: o.left + t.cx, y: o.top + t.cy };
   };
-  c.hold('sit');
-  yield 2.4;
-  for (let i = 0; i < 3 && c.mode === 'ground'; i++) {
-    yield* c.turnTo(c.x + t.cx - c.screen().x);
-    yield* wiggle(c, rnd(0.5, 1));
-    const p = c.screen();
-    const x = clamp(t.cx, p.x - 260, p.x + 260);
-    yield* fling(c, x, Math.max(t.cy, p.y - 280 * c.size), () => {
-      // Just missed.
-      t.vx += rnd(-1, 1) * 700;
-      t.vy -= 420;
-    });
-    c.hold('sit', { open: 1.2 });
-    yield rnd(0.6, 1.2);
+  c.hold('sit', { pupil: 1 });
+  let late = c.now() + 3.4;
+  yield () => far < 26 * c.size || c.now() > late;
+  yield* c.turnTo(c.x + box(host).left + t.cx - c.screen().x);
+  yield 1;
+  if (chance(0.6)) {
+    // It might as well try. The moth has seen it coming.
+    yield* c.paw(15, -30, 2, () => { to = { x: -to.x * 0.7, y: -92 }; }, 0.24);
+    c.hold('sit', { tilt: pick([-10, 10]), pupil: 1 });
+    yield 1.9;
   }
-  gone = true;
-  to = { x: chance(0.5) ? -80 : window.innerWidth + 80, y: -60 };
-  if (chance(0.35)) {
-    // It sits down on its nose first.
-    gone = false;
+  if (chance(0.7)) {
+    // On her nose, then.
+    sat = true;
+    far = 999;
+    c.hold('sit', { ny: -13 });
+    late = c.now() + 3.5;
+    yield () => far < 5 || c.now() > late;
+  }
+  if (sat && far < 5) {
     c.each = () => {
       const h = c.headAt();
-      const o = box(c.host);
-      t.vx = t.vy = 0;
-      t.x = h.x + o.left + c.dir * 5 * c.size - t.w / 2;
-      t.y = h.y + o.top - 5 * c.size;
+      const [o, own] = [box(host), box(c.host)];
+      t.x = h.x + own.left - o.left + c.dir * 5 * c.size - t.w / 2;
+      t.y = h.y + own.top - o.top - 5 * c.size;
       t.rot = 0;
     };
     c.look = null;
-    c.hold('sit', { lookX: 0.2, lookY: 0.5, shock: 1 });
-    yield 1.6;
+    c.hold('sit', { lookX: 0.2, lookY: 0.5, pupil: 1 });
+    yield 1.8;
     c.mods = { mouth: 0.6, smile: 1, tilt: -12 };
     yield 0.5;
     c.each = null;
-    t.vx = 200;
-    t.vy = -700;
-    c.bump(0.5);
-    c.mods = { tilt: 18, mouth: 1, smile: 1 };
-    c.puff('sweat', 6);
-    yield 1;
-    return;
-  }
-  c.look = null;
-  c.hold('sit', { lid: 0.2, slant: -0.5 });
-  yield 1.6;
+    c.bump(0.35);
+    c.mods = { tilt: 14, mouth: 0.9, smile: 1 };
+    c.puff('sweat', 3);
+  } else c.each = null;
+  // And up it goes, and that's it.
+  t.vx = side * 14 * c.base;
+  t.vy = -46 * c.base;
+  t.el.animate({ opacity: [1, 0] }, { duration: 1500, fill: 'forwards' });
+  if (c.mode === 'ground') c.look = { x: c.screen().x + side * 60, y: c.screen().y - 200 };
+  yield 0.7;
+  c.hold('sit', { smile: 1 });
+  yield 1;
 });
 
 trick('balloon', 3, (c) => floats(c, balloon), { idle: 2, needs: 'balloon' });

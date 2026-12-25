@@ -82,8 +82,14 @@ input[type='search'] { -webkit-appearance: none; appearance: none; }
 .ic { display: block; flex: none; }
 
 /* ---------- surfaces ---------- */
+/* Selected text, and the line where you type: an iPhone goes by its colour for both. */
+::selection { background: var(--amber); color: var(--on-amber); }
+html { caret-color: var(--amber); }
+:is(.tone, .amber) :is(input, textarea) { caret-color: currentcolor; }
 .tone { background: var(--c); color: var(--ink); --focus: var(--ink); }
-.tone ::selection { background: var(--ink); color: var(--c); }
+:is(.tone, .amber) ::selection, :is(.tone, .amber)::selection { background: var(--ink); color: var(--c); }
+/* Everything on a page selected: covers stay as they are. */
+:is(html, .tone, .amber) :is(img, canvas, svg)::selection { background: none; }
 .amber { background: var(--amber); color: var(--on-amber); --c: var(--amber); --ink: var(--on-amber); --soft: var(--on-amber); --focus: var(--on-amber); }
 
 /* ---------- type ---------- */
@@ -301,6 +307,13 @@ nav.side::-webkit-scrollbar { display: none; }
 .demo-day { flex: none; display: flex; align-items: center; font-weight: 700; font-variant-numeric: tabular-nums; }
 .demo-day > span { width: 148px; text-align: center; white-space: nowrap; }
 .phone .demo-day > span { width: 50px; }
+.demo-who { flex: none; display: flex; align-items: center; }
+.strip .demo-who button { width: auto; max-width: 150px; padding: 0 8px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 700; color: #a09fa6; }
+.strip .demo-who button[aria-pressed='true'] { color: var(--amber); }
+.phone .strip .demo-who { padding-left: 10px; }
+.phone .strip .demo-who button { width: 32px; padding: 0; display: flex; align-items: center; justify-content: center; }
+.demo-who i { width: 26px; height: 26px; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: #55545b; color: #f4f3f1; font-size: 13px; line-height: 1; font-style: normal; }
+.demo-who [aria-pressed='true'] i { background: var(--amber); color: var(--on-amber); }
 .strip .ib { width: 40px; height: 44px; }
 .strip .ib:disabled { opacity: 0.3; }
 .strip input { flex: 1; min-width: 0; height: 44px; margin: 0; background: none; -webkit-appearance: none; appearance: none; cursor: grab; touch-action: none; }
@@ -603,6 +616,7 @@ section.half { position: static; width: auto; display: flex; flex-direction: col
 :is(.tablet, .desktop) .waiting-row { padding: 0 28px; }
 .desktop .lyrics { width: 56px; margin-right: 9px; }
 .tablet .track-row { height: 52px; }
+.track-row.track-sum { height: 44px; font-size: 15px; font-weight: 500; color: var(--soft); font-variant-numeric: tabular-nums; }
 .tablet .track-play { padding-left: 24px; }
 .tablet .lyrics { width: 56px; margin-right: 5px; }
 .tablet .mainbar { height: calc(80px + min(12px, var(--safe))); line-height: 80px; font-size: 26px; }
@@ -1279,7 +1293,7 @@ button, a { transition: opacity 0.12s; }
   .ink-box:hover { opacity: 0.88; }
   :is(.row, .note, .pick-row, .opt, .stat-name, .fav:not(.on)):hover { background: rgba(255, 255, 255, 0.05); }
   .menu :is(.opt, .pick-row):hover { background: var(--up3); }
-  :is(.track-row, .log-row, .ver:has(.ver-open)):not(.on):hover { background: color-mix(in srgb, var(--ink) 7%, var(--c)); }
+  :is(.track-row:not(.track-sum, .waiting-row), .log-row, .ver:has(.ver-open)):not(.on):hover { background: color-mix(in srgb, var(--ink) 7%, var(--c)); }
   .log-row:has(.yesno):hover { background: none; }
   .mood-add:hover { background: #26262a; }
   .set-row:is(button):hover { background: rgba(255, 255, 255, 0.05); }

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { logWhen, parseStamp, relDay } from '../data/dates';
+import { useSaw } from '../data/front';
 import { useSize } from '../data/media';
 import { addComment, deleteComment, oneLine, openSheet, todayKey, toast, undoPoint, useData, userName } from '../data/store';
 import type { Comment, Log, Rec } from '../data/types';
@@ -16,6 +17,7 @@ import { Empty, IconButton } from '../components/ui';
 export function Post({ logId }: { logId: string }) {
   const { state, ready } = useData();
   const { bp, w, h } = useSize();
+  useSaw(logId);
   const log = state.logs.find((l) => l.id === logId);
   // Within the same second, their ids still say which came first.
   const comments = state.comments.filter((c) => c.logId === logId).sort((a, b) => (`${a.createdAt} ${a.id}` < `${b.createdAt} ${b.id}` ? -1 : 1));

@@ -161,6 +161,8 @@ function* nibble(c: Cat, side: Side, till: number, stance: 'sit' | 'beg', up: Pa
     yield 0.12;
     bite(c, side, by);
     c.hold(stance, { ...up, smile: 1, mouth: i % 2 ? 0 : 0.3 });
+    // That was the last of it, whatever happens before she's licked the bowl.
+    if (bowl.full && !bowl.due) c.fed();
     yield 0.28;
   }
 }
@@ -168,7 +170,6 @@ function* dines(c: Cat): Act {
   yield* eats(c);
   // Someone may have taken it away while she was at it.
   if (!c.bowl.full || c.bowl.due || c.mode !== 'ground') return;
-  c.fed();
   c.hold('sit', { smile: 1, blep: 0.7, tilt: 8 });
   c.puff('heart', 2);
   yield 1.2;
@@ -283,13 +284,16 @@ export function* goes(c: Cat): Act {
   if (c.ledge?.kind === 'bowl') yield* out(c);
   else if (c.ledge && c.ledge.kind !== 'floor') yield* c.go(f, clamp(at(c, c.screen().x), f.l + 50, f.r - 50), 'walk');
   if (c.mode !== 'ground') return;
-  yield* sulks(c, 3);
+  if (!c.packed) yield* sulks(c, 3);
   const way = c.wayOut();
   c.dir = way;
-  c.hold('stand', { ...cross });
-  yield 0.6;
-  c.hold('crouch', { ...cross, nx: 12, ny: -4 });
-  yield 0.4;
+  if (!c.packed) {
+    c.hold('stand', { ...cross });
+    yield 0.6;
+    c.hold('crouch', { ...cross, nx: 12, ny: -4 });
+    yield 0.4;
+    c.packed = 1;
+  }
   c.prop = bindle;
   c.propBehind = true;
   c.bump(-0.2);
@@ -299,11 +303,13 @@ export function* goes(c: Cat): Act {
   c.ledge = { ...L, l: L.l - 400, r: L.r + 400 };
   const end = way < 0 ? L.l - 60 * c.size : L.r + 60 * c.size;
   // Halfway there she stops. Last chance.
-  const half = c.x + (end - c.x) * 0.55;
-  yield* c.walk(half, 'walk', { ...cross, ny: -11 });
-  if (c.mode !== 'ground') return;
-  c.hold('stand', { ...cross, ny: -13 });
-  yield 0.9;
+  if (c.packed < 2) {
+    yield* c.walk(c.x + (end - c.x) * 0.55, 'walk', { ...cross, ny: -11 });
+    if (c.mode !== 'ground') return;
+    c.packed = 2;
+    c.hold('stand', { ...cross, ny: -13 });
+    yield 0.9;
+  }
   yield* c.walk(end, 'walk', { ...cross, ny: -9 });
   c.went();
 }
@@ -311,16 +317,26 @@ export function* goes(c: Cat): Act {
 export function* comes(c: Cat): Act {
   const way = c.wayOut();
   const L = c.ledges().at(-1)!;
-  c.place({ ...L, l: L.l - 400, r: L.r + 400 }, way < 0 ? L.l - 50 * c.size : L.r + 50 * c.size);
-  c.snap('stand');
-  c.root.style.removeProperty('visibility');
+  // Something came up when she was nearly there.
+  const again = c.returning;
+  if (again && c.ledge?.kind !== 'floor') yield* c.go(L, clamp(at(c, c.screen().x), L.l + 50, L.r - 50), 'walk');
+  if (!again) {
+    c.place({ ...L, l: L.l - 400, r: L.r + 400 }, way < 0 ? L.l - 50 * c.size : L.r + 50 * c.size);
+    c.snap('stand');
+    c.root.style.removeProperty('visibility');
+  }
+  c.returning = true;
   c.prop = bindle;
   c.propBehind = true;
   c.dir = way < 0 ? 1 : -1;
   const to = c.bowl.stands ? at(c, c.bowl.x) - 74 * c.base : (L.l + L.r) / 2;
-  yield* c.walk(L.l + (way < 0 ? 30 : L.r - L.l - 30), 'walk', { ny: -9, lid: 0.25, slant: -0.5 });
-  yield 0.6;
+  if (!again) {
+    yield* c.walk(L.l + (way < 0 ? 30 : L.r - L.l - 30), 'walk', { ny: -9, lid: 0.25, slant: -0.5 });
+    yield 0.6;
+  }
   yield* c.walk(to, 'walk', { ny: -10, lid: 0.25, slant: -0.4 });
+  if (c.mode !== 'ground') return;
+  c.returning = false;
   c.ledge = c.ledges().at(-1)!;
   c.prop = null;
   c.puff('dust', 5);
@@ -345,6 +361,8 @@ export function meal(c: Cat): Act | null {
   const { supper, bowl, mood } = c;
   if (!supper || c.room.busy()) return null;
   if (supper.gone) return goes(c);
+  c.packed = 0;
+  if (c.returning) return comes(c);
   const here = bowl.stands;
   if (here && c.finishing) return finishes(c);
   if (here && bowl.due) return dines(c);
