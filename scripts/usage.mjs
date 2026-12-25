@@ -63,6 +63,7 @@ for (const demo of [false, true]) for (const who of new Set(bundles.map((b) => b
   line('pressed, but nothing there', `\n    ${top(count(every(mine, 'nothing'), (p) => `${p.where}: ${p.el}`))}`);
   const s = every(mine, 'search');
   line('searches', `${s.length}, ${mid(s.map((x) => x.ms))} ms in the middle, ${Math.max(0, ...s.map((x) => x.ms))} at most; nothing found: ${s.filter((x) => !x.n).map((x) => x.q).join(' | ') || 'never'}`);
+  line('chosen before typing', count(every(mine, 'chosen'), (c) => c.from).map(([k, v]) => `${k} ${v}×`).join(', ') || 'none');
   line('chosen from the results', count(every(mine, 'found'), (f) => `number ${f.i + 1}`).map(([k, v]) => `${k} ${v}×`).join(', ') || 'none');
   const open = every(mine, 'open');
   line('opening', `${mid(open.map((o) => o.ms))} ms in the middle, ${Math.max(0, ...open.map((o) => o.ms))} at most, ${open.length}×`);

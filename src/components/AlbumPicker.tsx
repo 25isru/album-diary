@@ -184,20 +184,24 @@ export function SavedAlbums({ onPick, picksOnly, big }: { onPick: (a: Album) => 
     .filter((i) => !recs.some((r) => r.albumId === i.albumId) && !theirs.includes(i.albumId))
     // Ones without a day first, newest on top; then what's planned.
     .sort((x, y) => (x.scheduledFor ?? '').localeCompare(y.scheduledFor ?? '') || (x.addedAt < y.addedAt ? 1 : -1));
+  const pick = (from: string, a: Album) => () => {
+    used('chosen', { from });
+    onPick(a);
+  };
   return (
     <>
       {recs.length > 0 && <section aria-label={`From ${userName(friendOf(me))}`}><h2 className="list-head">From {userName(friendOf(me))}</h2>{recs.map((r) => {
         const a = album(r.albumId);
-        return <AlbumRow key={r.id} a={a} big={big} sub={r.note ? `“${r.note}”` : byLine(a)} onClick={() => onPick(a)} />;
+        return <AlbumRow key={r.id} a={a} big={big} sub={r.note ? `“${r.note}”` : byLine(a)} onClick={pick('picks', a)} />;
       })}</section>}
       {later.length > 0 && <section aria-label="Listen later"><h2 className="list-head">Listen later</h2>{later.map((i) => {
         const a = album(i.albumId);
         const d = i.scheduledFor;
-        return <AlbumRow key={i.id} a={a} big={big} sub={d ? <>{a.artist}, <b>{d === today ? 'today' : d < today ? fmtDay(d) : fmtLong(d)}</b></> : byLine(a)} onClick={() => onPick(a)} />;
+        return <AlbumRow key={i.id} a={a} big={big} sub={d ? <>{a.artist}, <b>{d === today ? 'today' : d < today ? fmtDay(d) : fmtLong(d)}</b></> : byLine(a)} onClick={pick('later', a)} />;
       })}</section>}
       {theirs.length > 0 && <section aria-label={`${userName(friendOf(me))} logged`}><h2 className="list-head">{userName(friendOf(me))} logged</h2>{theirs.map((id) => {
         const a = album(id);
-        return <AlbumRow key={id} a={a} big={big} sub={byLine(a)} onClick={() => onPick(a)}><MarkButton a={a} /></AlbumRow>;
+        return <AlbumRow key={id} a={a} big={big} sub={byLine(a)} onClick={pick('theirs', a)}><MarkButton a={a} /></AlbumRow>;
       })}</section>}
     </>
   );

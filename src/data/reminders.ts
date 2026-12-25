@@ -1,10 +1,12 @@
 // What each daily reminder says, or null when it shouldn't be sent. The Cloud Functions in functions/
 // send them at each person's times. Both open Today, where today's album is rated right on its card.
+import { YEAR_END, YEAR_START } from './dates';
 import type { Album, Settings } from './types';
 
 export type ReminderSlot = 'morning' | 'evening';
 
 export interface ReminderDay {
+  date: string;
   /** The album on today, rated or not. */
   album: Pick<Album, 'title'> | null;
   /** Today has a rated log. */
@@ -14,7 +16,8 @@ export interface ReminderDay {
 }
 
 export function reminderFor(slot: ReminderSlot, settings: Settings, day: ReminderDay): string | null {
-  if (day.rated) return null;
+  // Today only asks for an album during the year. Before it there's what you've planned, and after it nothing at all.
+  if (day.rated || day.date > YEAR_END || (day.date < YEAR_START && !day.album)) return null;
   if (slot === 'morning') {
     if (!settings.morningOn) return null;
     return day.album ? `Today: ${day.album.title}` : 'What are you listening to today?';

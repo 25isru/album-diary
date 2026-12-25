@@ -129,8 +129,8 @@ export function Chip({ text, on, onOpen, onClear }: { text: ReactNode; on: boole
   );
 }
 
-export function Switch({ on, onChange, label, busy }: { on: boolean; onChange: () => void; label: string; busy?: boolean }) {
-  return <button type="button" role="switch" className="sw" aria-label={label} aria-checked={on} aria-busy={busy || undefined} onClick={onChange}><i /></button>;
+export function Switch({ on, onChange, label, busy, disabled }: { on: boolean; onChange: () => void; label: string; busy?: boolean; disabled?: boolean }) {
+  return <button type="button" role="switch" className="sw" aria-label={label} aria-checked={on} aria-busy={busy || undefined} disabled={disabled} onClick={onChange}><i /></button>;
 }
 
 /** Where a menu opens: under the button. */

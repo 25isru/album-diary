@@ -157,7 +157,7 @@ const COLLS: Coll[] = ['logs', 'comments', 'recs', 'later', 'signs'];
 type Item = Log | Comment | Rec | LaterItem | Sign;
 
 export const defaultSettings = (): Settings => ({
-  morning: '09:00', morningOn: true, evening: '21:00', eveningOn: true, notifyLogs: true, notifyPicks: true, notifySocial: true, playIn: ''
+  morning: '09:00', morningOn: true, evening: '21:00', eveningOn: true, notifyLogs: true, notifyPicks: true, notifySocial: true, notifySigns: true, playIn: ''
 });
 
 /** Settings as saved, without fields that are no longer used (the single daily reminder became morning and evening). */

@@ -124,6 +124,8 @@ export interface Settings {
   notifyLogs: boolean;
   notifyPicks: boolean;
   notifySocial: boolean;
+  /** Fiona has a sign for you. Only while she's in your app. */
+  notifySigns: boolean;
   /** Where Play opens albums. Empty until you've chosen. */
   playIn: '' | 'Apple Music' | 'Spotify' | 'YouTube Music';
   /** Free days you've taken off Coming up. */

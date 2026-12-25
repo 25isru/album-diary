@@ -1,6 +1,6 @@
 // Rotation's push notifications.
 // When your friend logs, picks an album for you, likes your log, comments (on your log, or on theirs) or gives Fiona a sign, you get a push
-// (each can be turned off in Settings), and the morning and evening reminders go out at your times.
+// (each kind has its own switch in Settings), and the morning and evening reminders go out at your times.
 // Tapping one opens what's under the bell. It also looks up saved albums' genres and links.
 import { initializeApp } from 'firebase-admin/app';
 import { logger } from 'firebase-functions';
@@ -84,7 +84,7 @@ export const onSign = onDocumentCreated({ ...opts, document: 'signs/{id}' }, asy
   if (!sign || !(await once(`sign-${event.params.id}`))) return;
   const everyone = await people();
   await Promise.all(everyone
-    .filter((p) => p.id !== sign.userId && p.settings.notifySocial && p.settings.cat)
+    .filter((p) => p.id !== sign.userId && p.settings.notifySigns && p.settings.cat)
     .map((p) => pushTo(p.id, { title: 'Fiona has something for you', url: '#/today', tag: 'sign' })));
 });
 

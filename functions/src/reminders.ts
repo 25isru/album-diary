@@ -62,7 +62,7 @@ export async function sendReminders(at: Date): Promise<string[]> {
     const planned = later.docs.map((d) => d.data()).find((x) => x.scheduledFor === local.day);
     const albumId = logs.docs[0]?.data().albumId ?? planned?.albumId;
     const cat = slot === 'evening' && !albumId ? await catOf(p, everyone, local.day) : null;
-    const title = reminderFor(slot, s, { album: albumId ? { title: await titleOf(albumId) } : null, rated: !logs.empty, cat });
+    const title = reminderFor(slot, s, { date: local.day, album: albumId ? { title: await titleOf(albumId) } : null, rated: !logs.empty, cat });
     if (!title || !(await once(`remind-${p.id}-${local.day}-${slot}`))) continue;
     sending.push(pushTo(p.id, { title, url: '#/today', tag: `remind-${slot}` }));
     out.push(`${p.name} ${slot}: ${title}`);

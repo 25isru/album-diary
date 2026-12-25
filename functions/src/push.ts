@@ -131,6 +131,7 @@ export async function people(): Promise<Person[]> {
         notifyLogs: s.notifyLogs !== false,
         notifyPicks: s.notifyPicks !== false,
         notifySocial: s.notifySocial !== false,
+        notifySigns: s.notifySigns !== false,
         playIn: s.playIn ?? '',
         cat: s.cat !== false
       }

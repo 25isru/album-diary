@@ -2,11 +2,12 @@ import { useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { signOutOfGoogle, useAuth } from '../data/auth';
 import { setCat, useCat } from '../data/cat';
+import { YEAR_START } from '../data/dates';
 import { demo, setDemo } from '../data/demo';
 import { fitTitle } from '../data/fit';
 import { deviceName, useSize } from '../data/media';
 import { usePush } from '../data/push';
-import { defaultSettings, friendName, openSheet, setName, setSetting, useData, userName } from '../data/store';
+import { defaultSettings, friendName, openSheet, setName, setSetting, todayKey, useData, userName } from '../data/store';
 import { AMBER, toneVars } from '../data/tone';
 import { back } from '../router';
 import { Icon } from '../components/Icon';
@@ -40,7 +41,7 @@ export function SettingsScreen() {
   const row = (label: string, end: ReactNode, sub?: ReactNode) => (
     <div className="set-row"><span>{label}{sub && <span className="sub">{sub}</span>}</span><span className="set-end">{end}</span></div>
   );
-  const toggle = (k: 'notifyLogs' | 'notifyPicks' | 'notifySocial', label: string) => row(label, <Switch label={label} on={s[k]} onChange={() => setSetting(k, !s[k])} />);
+  const toggle = (k: 'notifyLogs' | 'notifyPicks' | 'notifySocial' | 'notifySigns', label: string, can = true) => row(label, <Switch label={label} on={can && s[k]} disabled={!can} onChange={() => setSetting(k, !s[k])} />);
   const reminder = (time: 'morning' | 'evening', on: 'morningOn' | 'eveningOn', label: string, fallback: string, sub?: string) => row(label, (
     <>
       <input type="time" className="time" aria-label={`${label}, time`} value={s[time]} disabled={!s[on]} onChange={(e) => setSetting(time, e.target.value || fallback)} />
@@ -55,10 +56,12 @@ export function SettingsScreen() {
       {toggle('notifyLogs', `When ${friend} logs`)}
       {toggle('notifyPicks', `Picks from ${friend}`)}
       {toggle('notifySocial', 'Likes and comments')}
+      {/* Nobody hears about signs before the year. And without Fiona there's no one to bring them. */}
+      {todayKey() >= YEAR_START && toggle('notifySigns', `Signs from ${friend}`, cat)}
       {reminder('morning', 'morningOn', 'Morning reminder', '09:00')}
-      {reminder('evening', 'eveningOn', 'Evening reminder', '21:00', 'Only if you haven’t logged')}
+      {reminder('evening', 'eveningOn', 'Evening reminder', '21:00', 'Unless you’ve logged')}
       <button type="button" className="set-row" onClick={() => openSheet({ kind: 'play' })}><span>Play in</span><span className="set-end soft">{s.playIn || 'Choose'}<Icon name="down" size={15} stroke={2.4} /></span></button>
-      {row('Cat', <Switch label="Cat" on={cat} onChange={() => { setCat(!cat); setSetting('cat', !cat); }} />)}
+      {row('Fiona', <Switch label="Fiona" on={cat} onChange={() => { setCat(!cat); setSetting('cat', !cat); }} />)}
       {!demo && row('Share usage', <Switch label="Share usage" on={!!s.usage} onChange={() => setSetting('usage', !s.usage)} />, 'Taps, searches, speed and errors')}
       {row('Demo', <Switch label="Demo" on={demo} onChange={() => setDemo(!demo)} />, 'A whole year of made-up logs')}
       {bp !== 'desktop' && <button type="button" className="set-row danger" onClick={signOut}>Sign out</button>}
