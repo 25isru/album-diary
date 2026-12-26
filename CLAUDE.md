@@ -12,7 +12,8 @@ Very creative, very unique, extremely polished: what a small team makes when it 
 
 These are agreed on and drawn. They're also the measure for anything new:
 
-- **Guess the rating** before the other's is shown.
+- **Guess the rating** before the other's is shown, but only on an album you've both logged. On one you don't know there's nothing to guess with.
+- **Your own words for each rating**, on the bars of how many there are. They stand where the number would.
 - **Choosing**: covers to flick through in random order, each one playing. Flat and square like every other cover, no wheel.
 - **The album page** knows who made it and where, and what else they've both heard by the same hands or from the same year.
 - **A month becomes a poster**, loved albums larger. Twelve make the year. The numbers, the calendar and the rest of the month are under it.

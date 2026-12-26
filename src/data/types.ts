@@ -160,6 +160,8 @@ export interface State {
   revealed: string[];
   /** What someone thought the other gave it, by the same key. */
   guesses: Record<string, number>;
+  /** What each rating means to someone, in their own words: ten of them, from ½ to 5, empty where there are none. */
+  words: Record<UserId, string[]>;
   /** When you last closed the bell, and what under it you've seen since then without opening it. */
   lastSeen: Record<UserId, string>;
   read: Record<UserId, string[]>;

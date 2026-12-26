@@ -25,8 +25,6 @@ export interface Action {
   run: () => void;
 }
 export interface Option extends Action {
-  /** Said instead of the label by screen readers, when the label is a picture of stars. */
-  stars?: number;
   /** How many there are, on the right. */
   note?: string | number;
   on?: boolean;
@@ -39,6 +37,8 @@ export type Sheet =
   // Where to play albums: asked the first time you tap Play (then it plays `albumId`), and changed in Settings.
   | { kind: 'play'; albumId?: string }
   // One of the moods, with how many albums felt like it.
+  // Someone's ratings: how many of each, and what they call them.
+  | { kind: 'ratings'; who: UserId; counts: Map<number, number>; run: (rating: number) => void; at?: { x: number; y: number } }
   | { kind: 'moods'; counts: Map<string, number>; run: (word: string) => void; at?: { x: number; y: number } }
   // A few options to choose from, like how the library is sorted.
   | { kind: 'choose'; title: string; options: Option[]; at?: { x: number; y: number } }
@@ -65,7 +65,7 @@ export interface Snapshot {
   ui: UI;
 }
 
-const emptyState = (me: UserId = ''): State => ({ me, users: {}, logs: [], comments: [], recs: [], later: [], signs: [], reserve: [], revealed: [], guesses: {}, lastSeen: {}, read: {}, settings: {} });
+const emptyState = (me: UserId = ''): State => ({ me, users: {}, logs: [], comments: [], recs: [], later: [], signs: [], reserve: [], revealed: [], guesses: {}, words: {}, lastSeen: {}, read: {}, settings: {} });
 
 let state: State = emptyState();
 export const getState = (): State => state;
@@ -255,7 +255,8 @@ const mineOf = (s: State, me: UserId) => ({
   lastSeen: s.lastSeen[me],
   read: s.read[me],
   revealed: s.revealed.filter((k) => k.startsWith(`${me}:`)).map((k) => k.slice(me.length + 1)),
-  guesses: Object.fromEntries(Object.entries(s.guesses).filter(([k]) => k.startsWith(`${me}:`)).map(([k, r]) => [k.slice(me.length + 1), r]))
+  guesses: Object.fromEntries(Object.entries(s.guesses).filter(([k]) => k.startsWith(`${me}:`)).map(([k, r]) => [k.slice(me.length + 1), r])),
+  words: s.words[me]
 });
 
 /** Write what an action changed: your own documents, plus likes, pick statuses and which signs you've seen. */
@@ -329,14 +330,14 @@ export interface SessionUser {
 
 /** The demo (see demo.ts) takes the place of your data: only names and settings are yours. Never connected, never saved. */
 async function showDemo(me: UserId, base: State) {
-  const { demoAlbums, demoState, demoYear } = await import('./demoData');
+  const { demoAlbums, demoState, demoWords, demoYear } = await import('./demoData');
   const friend = Object.keys(base.users).find((id) => id !== me) ?? 'demo-friend';
   const users = { ...base.users, [friend]: base.users[friend] ?? { id: friend, name: base.users[me]?.name === 'Alex' ? 'Deandra' : 'Alex', photo: null, joined: YEAR_START } };
   rememberAlbums(demoAlbums());
   const year = demoYear(me, friend);
   demoOn = (from) => ({ ...demoState({ ...from, me }, friend, year), me: from.me });
   demoMe = me;
-  state = demoOn({ ...base, me, users });
+  state = demoOn({ ...base, me, users, words: demoWords(me, friend) });
   setUI({ ready: true, fresh: true });
 }
 let demoOn: ((base: State) => State) | null = null;
@@ -488,6 +489,7 @@ export function startSession(user: SessionUser) {
     const read: Record<UserId, string[]> = {};
     const revealed: string[] = [];
     const guesses: Record<string, number> = {};
+    const words: Record<UserId, string[]> = {};
     const raw: Record<UserId, Record<string, unknown>> = {};
     for (const d of snap.docs) {
       const x = d.data();
@@ -500,14 +502,15 @@ export function startSession(user: SessionUser) {
       if (Array.isArray(x.read)) read[d.id] = x.read as string[];
       for (const logId of (x.revealed ?? []) as string[]) revealed.push(`${d.id}:${logId}`);
       for (const [logId, r] of Object.entries((x.guesses ?? {}) as Record<string, number>)) guesses[`${d.id}:${logId}`] = r;
+      if (Array.isArray(x.words)) words[d.id] = x.words.map(String);
     }
     if (!snap.metadata.fromCache) {
       reached = true;
       setOffline(false);
     }
     if (keep && !live && snap.metadata.fromCache && !snap.size) return;
-    if (!same([state.users, state.settings, state.lastSeen, state.read, state.revealed, state.guesses], [users, settings, lastSeen, read, revealed, guesses])) {
-      state = { ...state, users, settings, lastSeen, read, revealed, guesses };
+    if (!same([state.users, state.settings, state.lastSeen, state.read, state.revealed, state.guesses, state.words], [users, settings, lastSeen, read, revealed, guesses, words])) {
+      state = { ...state, users, settings, lastSeen, read, revealed, guesses, words };
       emit();
     }
     const mine = users[user.uid];
@@ -722,10 +725,10 @@ export function isHidden(s: State, log: Log, viewer: UserId): boolean {
   if (log.userId === viewer) return false;
   if (s.revealed.includes(`${viewer}:${log.id}`)) return false;
   // Seen while it was in the reserve: it stays seen.
-  if (log.heard && s.revealed.includes(`${viewer}:${keptId(log.albumId)}`)) return false;
-  // Once you've logged the same album yourself, theirs is no longer a spoiler.
-  return !loggedAlbums(s.logs).has(`${viewer}|${log.albumId}`);
+  return !(log.heard && s.revealed.includes(`${viewer}:${keptId(log.albumId)}`));
 }
+/** A guess only means something about an album you know yourself. Any other rating is simply shown when you ask. */
+export const hasLogged = (s: State, u: UserId, albumId: string): boolean => loggedAlbums(s.logs).has(`${u}|${albumId}`);
 
 // Streaks and stats count rated days only: a planned album isn't a listen until it's rated.
 export function streak(s: State, u: UserId, today: string): number {
@@ -862,6 +865,21 @@ export function guess(logId: string, rating: number) {
   commit({ ...state, revealed: [...state.revealed, key], guesses: { ...state.guesses, [key]: rating } });
 }
 export const guessOn = (s: State, u: UserId, log: Log): number | undefined => s.guesses[`${u}:${log.id}`];
+
+/** Every rating there is, the best first. */
+export const RATINGS = [5, 4.5, 4, 3.5, 3, 2.5, 2, 1.5, 1, 0.5];
+const wordAt = (rating: number) => rating * 2 - 1;
+/** Their own words for a rating, if they have any. */
+export const wordFor = (s: State, u: UserId, rating: number): string => s.words[u]?.[wordAt(rating)] ?? '';
+export const WORD_MAX = 40;
+/** Yours, by rating. They go for everything you've ever rated, not only what's still to come. */
+export function setWords(by: Map<number, string>) {
+  const me = state.me;
+  const next = Array.from({ length: 10 }, (_, i) => oneLine(by.get((i + 1) / 2) ?? '').slice(0, WORD_MAX));
+  if (same(next, state.words[me] ?? Array(10).fill(''))) return;
+  used('words', { n: next.filter(Boolean).length });
+  commit({ ...state, words: { ...state.words, [me]: next } });
+}
 
 export function toggleLike(logId: string) {
   const me = state.me;

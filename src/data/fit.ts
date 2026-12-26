@@ -80,6 +80,26 @@ export function fitTitle(text: string, w: number, h: number, max: number, { min 
   return { size, line, lines: Math.min(Math.max(1, Math.floor((h + 1) / line)), linesOf(text, w, size, track)) };
 }
 
+/** A few words as large as a box takes them, broken where that makes them largest. Never "Slaps a" with "bit" under it. */
+export function fitLines(text: string, w: number, h: number, max: number, min: number, lh: number, track: number): { size: number; lines: string[] } {
+  const words = text.split(/\s+/).filter(Boolean);
+  const width = (line: string[], size: number) => line.reduce((n, x) => n + (wide(x, size) + track * x.length) * size, 0) + (line.length - 1) * (0.25 + track) * size;
+  /** Into `k` lines with the longest one as short as it can be. */
+  const split = (from: string[], k: number, size: number): string[][] => {
+    if (k === 1 || from.length < 2) return [from];
+    const longest = (ls: string[][]) => Math.max(...ls.map((l) => width(l, size)));
+    return from.slice(1).map((_, i) => [from.slice(0, i + 1), ...split(from.slice(i + 1), k - 1, size)]).reduce((a, b) => (longest(b) < longest(a) ? b : a));
+  };
+  for (let size = max; ; size -= size > 40 ? 2 : 1) {
+    for (let k = 1; k <= Math.min(words.length, 4); k++) {
+      if (size > min && Math.round(size * lh) * k > h + 1) break;
+      const lines = split(words, k, size);
+      if (lines.every((l) => width(l, size) <= w - 2)) return { size, lines: lines.map((l) => l.join(' ')) };
+    }
+    if (size <= min) return { size: min, lines: [text] };
+  }
+}
+
 /** What someone wrote, in a box: the largest size from `max` to 16 that fits it, or as many lines as there's room for. */
 export function fitText(text: string, w: number, h: number, max: number, min = 16): Fitted {
   const needs = (s: number) => Math.ceil((text.length * s * 0.505) / w + (text.length * s * 0.505 > w ? 0.35 : 0));

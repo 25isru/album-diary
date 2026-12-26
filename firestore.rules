@@ -31,7 +31,8 @@ service cloud.firestore {
 
     match /users/{uid} {
       allow read: if member();
-      allow create, update: if member() && uid == me() && (!('name' in data()) || text(data().name, 40));
+      allow create, update: if member() && uid == me() && (!('name' in data()) || text(data().name, 40))
+        && (!('words' in data()) || (data().words is list && data().words.size() <= 10 && data().words.join('').size() <= 400));
     }
 
     // Your devices' push addresses: only you (and the server, which sends the pushes) can see them.

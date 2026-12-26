@@ -282,8 +282,8 @@ export function OnTop({ children }: { children: ReactNode }) {
 }
 
 /** A small menu by what opened it, on tablets and computers. */
-/** `up`: it opens upwards from `y`, for a control low on the screen. */
-export function Menu({ label, x, y, up, width = 280, children, onClose = closeSheet }: { label: string; x: number; y: number; up?: boolean; width?: number; children: ReactNode; onClose?: () => void }) {
+/** `up`: it opens upwards from `y`, for a control low on the screen. `whole`: it rather covers its button than scrolls. */
+export function Menu({ label, x, y, up, whole, width = 280, children, onClose = closeSheet }: { label: string; x: number; y: number; up?: boolean; whole?: boolean; width?: number; children: ReactNode; onClose?: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<{ left: number; top?: number; bottom?: number; max: number } | null>(null);
   const leaving = useContext(SheetLeaving);
@@ -294,11 +294,11 @@ export function Menu({ label, x, y, up, width = 280, children, onClose = closeSh
     const h = el.offsetHeight;
     const room = window.innerHeight - 12;
     // A long list scrolls under its button rather than sliding up over it, as long as there's a fair part of it to see.
-    const top = y + h > room && room - y < 300 ? Math.max(12, room - h) : y;
+    const top = y + h > room && (whole || room - y < 300) ? Math.max(12, room - h) : y;
     const left = Math.min(x, document.documentElement.clientWidth - width - 12);
     // Its lower edge stays put, so it grows upwards when what's in it arrives.
     setAt(up ? { left, bottom: window.innerHeight - y, max: Math.min(400, y - 12) } : { left, top, max: Math.min(560, room - top) });
-  }, [x, y, up, width]);
+  }, [x, y, up, whole, width]);
   // Where the arrow keys start: what's chosen now, or the first one. Only once it has its place: nothing hidden takes the focus.
   const placed = !!at;
   useLayoutEffect(() => {

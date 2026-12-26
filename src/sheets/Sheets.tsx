@@ -20,9 +20,10 @@ import { MoodPick } from '../components/MoodPick';
 import { playInApp } from '../components/PlayLink';
 import { onPopup } from '../data/usage';
 import { CTRL_ENTER, Menu, Sheet, SheetLeaving, useCtrlEnter } from '../components/Sheet';
-import { BoneRow, Empty, IconButton, say, Stars } from '../components/ui';
+import { BoneRow, Empty, IconButton } from '../components/ui';
 import { AskSheet } from './AskSheet';
 import { LogSheet } from './LogSheet';
+import { RatingsSheet } from './RatingsSheet';
 
 export function SheetHost() {
   const { ui } = useStore();
@@ -51,6 +52,7 @@ export function SheetHost() {
     case 'recommend': body = <SendSheet key={`r-${s.albumId}`} albumId={s.albumId} />; break;
     case 'play': body = <PlaySheet key="p" albumId={s.albumId} />; break;
     case 'moods': body = <MoodsSheet key="moods" spec={s} />; break;
+    case 'ratings': body = <RatingsSheet key={`w-${s.who}`} spec={s} />; break;
     case 'choose': body = <ChooseSheet key={`c-${s.title}`} spec={s} />; break;
     case 'ask': body = <AskSheet key={`a-${s.title}`} title={s.title} text={s.text} yes={s.yes} no={s.no} danger={s.danger} onNo={() => { closeSheet(); s.onNo?.(); }} onYes={() => { closeSheet(); s.onYes(); }} />; break;
     case 'know': body = <KnowSheet key="k" />; break;
@@ -184,8 +186,8 @@ function MoodsSheet({ spec }: { spec: Extract<SheetSpec, { kind: 'moods' }> }) {
 function ChooseSheet({ spec }: { spec: Extract<SheetSpec, { kind: 'choose' }> }) {
   const phone = useBreakpoint() === 'phone';
   const options = spec.options.map((o) => (
-    <button key={o.label} type="button" className="opt" aria-pressed={!!o.on} aria-label={o.stars ? `${say(o.stars)} stars, ${o.note}` : undefined} onClick={() => { closeSheet(); o.run(); }}>
-      <span className="grow">{o.stars ? <Stars rating={o.stars} size={phone ? 22 : 18} gap={3} /> : o.label}</span>
+    <button key={o.label} type="button" className="opt" aria-pressed={!!o.on} onClick={() => { closeSheet(); o.run(); }}>
+      <span className="grow">{o.label}</span>
       {o.note !== undefined && <span className="n">{o.note}</span>}
       {o.on && <Icon name="check" size={20} stroke={2.6} />}
     </button>

@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from 'react';
+import type { CSSProperties, MouseEvent, ReactNode } from 'react';
 import { fitTitle } from '../data/fit';
 import type { Packable } from '../data/pack';
 import type { Album, Log } from '../data/types';
@@ -23,7 +23,7 @@ export interface Setting {
   pad: number;
 }
 
-const Head = ({ text, pad, note, onClick }: { text: string; pad: number; note?: string; onClick?: () => void }) => (
+const Head = ({ text, pad, note, onClick }: { text: string; pad: number; note?: string; onClick?: (e: MouseEvent<HTMLButtonElement>) => void }) => (
   <div className="stat-head" style={{ paddingInline: pad }}>
     {onClick ? <button type="button" className="flat" onClick={onClick}><h2 className="h-24">{text}</h2><Icon name="right" size={20} stroke={2.4} /></button> : <h2 className="h-24">{text}</h2>}
     {note && <span className="soft">{note}</span>}
@@ -63,7 +63,7 @@ export function bars(s: Setting, key: string, title: string, rows: Count[], onOp
 }
 
 /** In their own order, standing up. */
-export function cols(s: Setting, key: string, title: string, rows: Count<number>[], label: (v: number) => string, speak: (v: number) => string, onOpen: () => void, onPick: (v: number) => void, note?: string): Piece {
+export function cols(s: Setting, key: string, title: string, rows: Count<number>[], label: (v: number) => string, speak: (v: number) => string, onOpen: (e: MouseEvent<HTMLButtonElement>) => void, onPick: (v: number) => void, note?: string): Piece {
   const max = Math.max(...rows.map((r) => r.n));
   return {
     key, tag: 'cols',

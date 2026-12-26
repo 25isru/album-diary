@@ -71,7 +71,7 @@ export function Library() {
   const narrowed = p.libraryDecade !== null || p.libraryGenre !== null || p.libraryRating !== null || p.libraryMood !== null;
   const sort: LibrarySort = p.librarySort && (both || p.librarySort !== 'apart') ? p.librarySort : both ? 'apart' : narrowed && who === me ? 'high' : 'new';
   const recent = (x: Shelf, y: Shelf) => (x.log.date < y.log.date ? 1 : -1);
-  const apart = (x: Shelf) => Math.abs(x.log.rating - x.other!.rating);
+  const apart = (x: Shelf) => (isHidden(state, x.other!, me) ? -1 : Math.abs(x.log.rating - x.other!.rating));
   const rate = (x: Shelf, none: number) => (hidden(x) ? none : x.log.rating); // hidden ones go last, whichever way
   const order: Record<LibrarySort, (x: Shelf, y: Shelf) => number> = {
     new: recent,
@@ -101,7 +101,7 @@ export function Library() {
       <Chip gives text={p.libraryGenre ?? 'Genre'} on={p.libraryGenre !== null} onClear={() => setPrefs({ libraryGenre: null })}
         onOpen={choose('Genre', () => count_('genre', (x) => genresOf(x.a)).sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).map(([g, n]) => ({ label: g, note: n, run: () => setPrefs({ libraryGenre: g }) })))} />
       {!both && <Chip text={p.libraryRating === null ? 'Rating' : `${say(p.libraryRating)} star${p.libraryRating > 1 ? 's' : ''}`} on={p.libraryRating !== null} onClear={() => setPrefs({ libraryRating: null })}
-        onOpen={choose('Rating', () => count_('rating', (x) => [hidden(x) ? null : x.log.rating]).sort((x, y) => y[0] - x[0]).map(([r, n]) => ({ label: `${say(r)} stars`, stars: r, note: n, run: () => setPrefs({ libraryRating: r }) })))} />}
+        onOpen={(e) => openSheet({ kind: 'ratings', who, counts: new Map(count_('rating', (x) => [hidden(x) ? null : x.log.rating])), run: (libraryRating) => setPrefs({ libraryRating }), at: under(e) })} />}
       {!both && <Chip text={p.libraryMood ?? 'Mood'} on={p.libraryMood !== null} onClear={() => setPrefs({ libraryMood: null })}
         onOpen={(e) => openSheet({ kind: 'moods', counts: new Map(count_('mood', moodsOf)), run: (libraryMood) => setPrefs({ libraryMood }), at: under(e) })} />}
     </div>

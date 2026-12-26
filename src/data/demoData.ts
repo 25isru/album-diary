@@ -402,6 +402,12 @@ export function demoYear(me: UserId, friend: UserId): Year {
   return { told, passed, left };
 }
 
+/** What the two of them call their ratings, from ½ to 5. */
+export const demoWords = (me: UserId, friend: UserId): Record<UserId, string[]> => ({
+  [me]: ['Crime', 'Who let this out', 'My ears hurt', 'Respectfully, no', 'Elevator', 'Fine, honestly', 'Solid', 'Bought the shirt', 'Could’ve been a 5', 'Nobody talk to me'],
+  [friend]: ['I want my hour back', 'Delete', 'Not for humans', 'Skipped ahead', 'Hmm', 'It was playing', 'Slaps a bit', 'Yes yes yes', 'All week long', 'Obsessed']
+});
+
 /** What there is of it now, on the day it is in the demo. */
 export function demoState(base: State, friend: UserId, { told, passed, left }: Year): State {
   const { me } = base;
@@ -415,6 +421,12 @@ export function demoState(base: State, friend: UserId, { told, passed, left }: Y
   const guesses: Record<string, number> = {};
   const reserve: Kept[] = [];
   const settle = (day: string) => day <= today;
+  /** The day someone first had an album: before that there's nothing to guess with. */
+  const first = new Map<string, string>();
+  for (const { log } of told) {
+    const key = `${log.userId}|${log.albumId}`;
+    if (!first.has(key) || log.date < first.get(key)!) first.set(key, log.date);
+  }
   for (const { log, comments: said, seen, rec, saved, kept } of told) {
     // Today is yours to log, and your friend already has.
     const theirs = log.userId === friend && log.date === today;
@@ -424,11 +436,13 @@ export function demoState(base: State, friend: UserId, { told, passed, left }: Y
       logs.push({ ...log, ...(kept && { heard: kept.slice(0, 10) }), createdAt: createdAt < today && theirs ? `${today}T00:00:00` : createdAt, likes: log.likes.filter((l) => l.at <= now) });
       comments.push(...said.filter((c) => c.createdAt <= now));
       if (seen && settle(seen)) {
-        const key = `${log.userId === me ? friend : me}:${log.id}`;
+        const other = log.userId === me ? friend : me;
+        const key = `${other}:${log.id}`;
         revealed.push(key);
+        const knew = (first.get(`${other}|${log.albumId}`) ?? '9') <= seen;
         // Mostly close, sometimes far off. Now and then nobody feels like guessing.
         const off = [0, -0.5, 1, 0.5, null, 0, -1, 0.5, -0.5, 1.5, null, 0][[...log.id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 997, 7) % 12];
-        if (off !== null) guesses[key] = Math.min(5, Math.max(0.5, log.rating + off));
+        if (knew && off !== null) guesses[key] = Math.min(5, Math.max(0.5, log.rating + off));
       }
     }
     if (rec && rec.createdAt <= now) recs.push({ ...rec, status: there ? 'logged' : 'pending' });

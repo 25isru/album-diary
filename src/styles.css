@@ -1336,7 +1336,7 @@ html[data-cut][data-nav='back']::view-transition-old(cover-active) { z-index: 1;
 ::view-transition-new(side) { animation: none; }
 
 button, a { transition: opacity 0.12s; }
-:is(.btn, .ib, .text-btn, .chip, .show, .act, .track, .tab, .side-item, .rail-item, .opt, .note, .row-main, .day-main, .set-row, .today-act, .album-act, .log-row, .sort, .words button, .month-name, .ask-more, .track-play, .pick, .stat-name, .stat-bar, .add-tile, .res-row, .send):active:not(:disabled) { opacity: 0.7; }
+:is(.btn, .ib, .text-btn, .chip, .show, .act, .track, .tab, .side-item, .rail-item, .opt, .note, .row-main, .day-main, .set-row, .today-act, .album-act, .log-row, .sort, .words button, .month-name, .ask-more, .track-play, .pick, .stat-name, .stat-bar, .rate-row, .rate-edit, .add-tile, .res-row, .send):active:not(:disabled) { opacity: 0.7; }
 
 /* Hover only where there is a real pointer, so taps on iPhone don't leave a stuck highlight. */
 @media (hover: hover) {
@@ -1349,7 +1349,7 @@ button, a { transition: opacity 0.12s; }
   :is(.ib:not(.ink-box, .on), .act, .show, .track, .text-btn, .today-act, .album-act, .ask-more, .month-name):hover:not(:disabled) { opacity: 0.72; }
   .ink-box:hover { opacity: 0.88; }
   :is(.row, .note, .pick-row, .opt, .stat-name, .fav:not(.on)):hover { background: rgba(255, 255, 255, 0.05); }
-  .menu :is(.opt, .pick-row):hover { background: var(--up3); }
+  .menu :is(.opt, .pick-row, .rate-edit, .rate-row):hover:not(:disabled) { background: var(--up3); }
   :is(.track-row:not(.waiting-row), .log-row, .ver:has(.ver-open)):not(.on):hover { background: color-mix(in srgb, var(--ink) 7%, var(--c)); }
   .log-row:has(.yesno):hover { background: none; }
   .mood-add:hover { background: #26262a; }
@@ -1423,8 +1423,16 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; touch-action: man
 [data-making-room] > .bar { background: none; }
 [data-making-room] .cover[data-slot='post'] { z-index: 2; transform-origin: 0 0; }
 [data-making-room] .block-body { animation: fade 0.3s 0.14s both; }
-.ask-head { padding: 14px 16px 0; display: flex; flex-direction: column; }
-.ask-them { padding: 28px 16px 6px; }
+.ask-head { margin-bottom: 26px; display: flex; flex-direction: column; }
+.ask-them > .ask-head { margin-bottom: 10px; }
+.ask-them { padding: 14px 16px 6px; }
+.ask-up { position: relative; }
+.ask-q { display: flex; flex-direction: column; justify-content: flex-end; }
+.ask-q .title { text-wrap: balance; }
+.ask-show { height: auto; padding: 10px 0; display: flex; gap: 0.26em; line-height: 1.1; letter-spacing: -0.03em; }
+.ask-word { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; }
+.ask-word > b { font-size: 17px; line-height: 22px; }
+.ask-up.over > :not(.ask-word) { visibility: hidden; }
 /* A swipe up or down still scrolls. Sideways is a guess. */
 .guess-stars { display: flex; justify-content: space-between; padding: 12px 0; border-radius: 4px; cursor: pointer; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .ask-foot { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
@@ -1432,6 +1440,9 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; touch-action: man
 .ask-foot .act { margin-right: -8px; }
 .verdict { padding: 26px 16px 0; }
 .verdict-n { display: block; overflow: visible; letter-spacing: -0.06em; margin-left: -0.045em; font-variant-numeric: tabular-nums; }
+/* Letters reach over the lines when they're this close. */
+.called { display: block; overflow: visible; margin-left: -0.03em; padding: 0; letter-spacing: -0.05em; white-space: nowrap; }
+.called > span { display: block; }
 .verdict-stars { display: flex; justify-content: space-between; }
 .verdict-stars.right > .star { animation: pop 0.42s cubic-bezier(.2, .8, .2, 1); }
 .verdict-stars.right > .star:nth-child(2) { animation-delay: 0.04s; }
@@ -1443,9 +1454,42 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; touch-action: man
 .verdict-g > span { position: absolute; top: 16px; }
 .verdict.in-row { display: flex; align-items: center; gap: 16px; padding-top: 18px; }
 .verdict.in-row p { margin-top: 4px; font-size: 15px; line-height: 20px; }
+.verdict.in-row.worded { display: block; }
+.verdict.in-row.worded > :last-child { margin-top: 10px; display: flex; align-items: center; gap: 14px; }
+.verdict.in-row.worded p { margin: 0; }
 .not-yet { visibility: hidden; }
 :is(.tablet, .desktop) :is(.ask-them, .verdict) { padding-left: 28px; padding-right: 28px; }
 :is(.tablet, .desktop) .ask-foot .show { font-size: 18px; }
+:is(.tablet, .desktop) .ask-word > b { font-size: 20px; line-height: 26px; }
+
+/* ---------- ratings, in your own words ---------- */
+.rate-row { position: relative; width: 100%; margin-bottom: 2px; padding: 0 16px; display: flex; align-items: center; overflow: hidden; }
+.rate-row b, .rate-field b { flex: none; width: 42px; font: 700 18px/1 var(--head); color: var(--soft); }
+.menu :is(.rate-row, .rate-field) b { width: 40px; }
+.rate-row .grow { min-width: 0; }
+.rate-row .stars { display: flex; color: var(--amber); }
+.theirs .rate-row .stars { color: var(--ink); }
+.rate-row .n { flex: none; margin-left: 12px; font-size: 17px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--soft); }
+.rate-word { display: block; font-family: var(--head); font-weight: 700; line-height: 1.06; letter-spacing: -0.035em; text-wrap: balance; }
+.rate-bar { position: absolute; inset: 0; padding: 0 16px; display: flex; align-items: center; background: var(--amber); color: var(--on-amber); }
+.theirs .rate-bar { background: var(--ink); }
+.rate-bar :is(b, .n, .stars), .theirs .rate-bar .stars { color: var(--on-amber); }
+.rate-row:focus-visible { outline-offset: -3px; }
+.rate-edit { width: 100%; padding: 0 16px; display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 700; }
+.rate-edit:focus-visible { outline-offset: -3px; }
+.rates-in { padding-bottom: var(--safe); }
+.rate-field { position: relative; margin-bottom: 2px; padding: 0 16px; display: flex; align-items: center; background: #27272b; cursor: text; }
+.menu .rate-field { background: var(--up3); }
+.rate-field:focus-within { background: var(--up3); }
+.menu .rate-field:focus-within { background: #4b4b51; }
+.rate-field input { flex: 1; min-width: 0; height: 100%; border: 0; padding: 0; background: none; outline: none; font: 700 24px/1.2 var(--head); letter-spacing: -0.03em; }
+.menu .rate-field input { font-size: 20px; }
+.rate-field .stars { position: absolute; left: 58px; color: var(--dim); opacity: 0.6; pointer-events: none; }
+.menu .rate-field .stars { left: 56px; }
+.rate-field:focus-within .stars { opacity: 0.35; }
+.rates-page .sheet-scroll { padding-top: 2px; }
+.kb .rates-page .sheet-scroll { padding-bottom: calc(var(--kb) + 16px); }
+.log-word { flex: none; height: 38px; margin-top: 6px; display: flex; align-items: center; }
 
 /* ---------- something said ---------- */
 .wave { display: flex; align-items: center; }

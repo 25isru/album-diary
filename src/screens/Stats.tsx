@@ -14,7 +14,7 @@ import { Page, TitleBar } from '../components/Page';
 import { bars, cols, names, nums, one, split, tracks, wall, type Piece, type Setting } from '../components/pieces';
 import { monthMoods, moods } from '../components/MoodMap';
 import { YearPicture } from '../components/Tiny';
-import { Bone, say, Words } from '../components/ui';
+import { Bone, say, under, Words } from '../components/ui';
 import { LibraryTabs } from './Library';
 import { openMonth } from './Month';
 
@@ -107,7 +107,7 @@ function piecesOf(f: Facts, state: State, mine: boolean, friend: string, today: 
     const { log } = f.talked;
     add(7 + 1.5 * fresh(state.comments.filter((c) => c.logId === log.id).map((c) => c.createdAt.slice(0, 10)).sort().at(-1) ?? '', today), one(s, 'talked', 'Most comments', album(log.albumId), String(f.talked.n), () => openLog(log.id)));
   }
-  // Only the ones where you've seen both ratings. Yours are never hidden, and theirs aren't once you've logged it too.
+  // Only the ones where you've seen both ratings.
   if (mine && f.apart.length >= 2) {
     const top = f.apart.slice(0, 3);
     add(6.8 + 1.5 * fresh(top.map((x) => (x.mine.date > x.theirs.date ? x.mine.date : x.theirs.date)).sort().at(-1)!, today), split(s, 'split', `You and ${friend} disagree`, top, friend, () => library({ libraryWho: 'both', librarySort: 'apart' }), (a) => openAlbum(a.id)));
@@ -129,7 +129,8 @@ function piecesOf(f: Facts, state: State, mine: boolean, friend: string, today: 
     add(6 + (6 * f.genres[0].n) / n, bars(s, 'genres', 'Genres', f.genres.slice(0, 9), () => library(), (g) => library({ libraryGenre: g })));
   }
   if (f.shown >= 5 && f.ratings.length >= 3) {
-    add(6, cols(s, 'ratings', 'Ratings', f.ratings, say, (r) => `${say(r)} stars`, () => library({ librarySort: 'high' }), (r) => library({ libraryRating: r }), f.shown < f.albums ? `${f.shown} of ${f.albums} shown` : undefined));
+    add(6, cols(s, 'ratings', 'Ratings', f.ratings, say, (r) => `${say(r)} stars`,
+      (e) => openSheet({ kind: 'ratings', who: mine ? state.me : friendOf(state.me), counts: new Map(f.ratings.map((r) => [r.name, r.n])), run: (r) => library({ libraryRating: r }), at: under(e) }), (r) => library({ libraryRating: r }), f.shown < f.albums ? `${f.shown} of ${f.albums} shown` : undefined));
   }
   if (logAlbums(f.five).length >= 4) {
     add(5.4 + fresh(f.five[0].date, today), wall(s, 'five', String(f.five.length), 'five-star albums', logAlbums(f.five), () => library({ libraryRating: 5 }), (a) => openAlbum(a.id)));

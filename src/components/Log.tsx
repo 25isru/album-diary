@@ -3,7 +3,7 @@ import { album } from '../data/albums';
 import { fmtDay, logWhen } from '../data/dates';
 import { fitsLine } from '../data/fit';
 import { pickedWhen, pickOf } from '../data/picks';
-import { isHidden, reveal, todayKey, toggleLike, useData, userName } from '../data/store';
+import { hasLogged, isHidden, reveal, todayKey, toggleLike, useData, userName } from '../data/store';
 import { toneVars } from '../data/tone';
 import type { Album, Log, Rec, State } from '../data/types';
 import { go } from '../router';
@@ -23,6 +23,8 @@ export interface LogView {
   who: string;
   /** Their rating, until you've chosen to see it. */
   hidden: boolean;
+  /** You've logged the album too, so you can guess what they gave it. */
+  known: boolean;
   comments: number;
   /** You like it, or (on your own) they do. */
   liked: boolean;
@@ -33,7 +35,7 @@ export interface LogView {
 export function viewOf(state: State, log: Log): LogView {
   const mine = log.userId === state.me;
   return {
-    log, mine, a: album(log.albumId), who: mine ? 'You' : userName(log.userId), hidden: isHidden(state, log, state.me),
+    log, mine, a: album(log.albumId), who: mine ? 'You' : userName(log.userId), hidden: isHidden(state, log, state.me), known: hasLogged(state, state.me, log.albumId),
     comments: state.comments.reduce((n, c) => n + (c.logId === log.id ? 1 : 0), 0),
     liked: log.likes.some((l) => mine || l.userId === state.me),
     pick: pickOf(state, log)
@@ -66,9 +68,9 @@ export function By({ a, year, after = '', className = 'by', style }: { a: Album;
   );
 }
 
-/** What they gave it is a guess first, on its own page. What's in the reserve has no page, so it's simply shown. */
+/** On an album you've both logged, what they gave it is a guess first, on its own page. What's in the reserve has no page. */
 export function ShowRating({ v, size = 15 }: { v: LogView; size?: number }) {
-  if (!v.log.id.startsWith('kept-')) return <button type="button" className="show" style={{ fontSize: size }} aria-label={`Guess ${v.who}’s rating of ${v.a.title}`} onClick={() => openLog(v.log.id)}><Star part={-1} size={21} />Guess rating</button>;
+  if (v.known && !v.log.id.startsWith('kept-')) return <button type="button" className="show" style={{ fontSize: size }} aria-label={`Guess ${v.who}’s rating of ${v.a.title}`} onClick={() => openLog(v.log.id)}><Star part={-1} size={21} />Guess rating</button>;
   return <button type="button" className="show" style={{ fontSize: size }} aria-label={`Show ${v.who}’s rating of ${v.a.title}`} onClick={() => show(v.log.id)}><Icon name="eye" size={19} />Show rating</button>;
 }
 

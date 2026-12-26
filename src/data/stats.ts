@@ -92,6 +92,7 @@ export function factsOf(s: State, who: UserId, today: string): Facts {
     const other = theirs.get(mine.albumId)!;
     return { a: album(mine.albumId), mine, theirs: other, diff: Math.abs(mine.rating - other.rating) };
   });
+  const known = pairs.filter((p) => !isHidden(s, p.theirs, s.me));
 
   return {
     logs, seen, albums: once.length, shown: shown.length, run: streak(s, who, today), longest: longestStreak(s, who),
@@ -106,8 +107,8 @@ export function factsOf(s: State, who: UserId, today: string): Facts {
     month: months.length > 1 ? months.reduce((a, b) => (b.average > a.average ? b : a)) : null,
     year: years.length && years[0].n >= 4 ? { year: years[0].name, albums: unique.filter((a) => a.year === years[0].name) } : null,
     talked: talked?.n >= 3 ? talked : null,
-    apart: pairs.filter((p) => p.diff >= 1).sort((a, b) => b.diff - a.diff || (a.mine.date < b.mine.date ? 1 : -1)),
-    same: pairs.filter((p) => !p.diff).length, both: pairs.length,
+    apart: known.filter((p) => p.diff >= 1).sort((a, b) => b.diff - a.diff || (a.mine.date < b.mine.date ? 1 : -1)),
+    same: known.filter((p) => !p.diff).length, both: pairs.length,
     hours: Math.round(logs.reduce((n, l) => n + minutes(album(l.albumId)), 0) / 60),
     again: logs.filter((l) => l.relisten).length
   };

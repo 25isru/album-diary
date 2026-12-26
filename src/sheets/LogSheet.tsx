@@ -12,8 +12,8 @@ import type { Log, Mood } from '../data/types';
 import { demo } from '../data/demo';
 import { removeKept } from '../data/actions';
 import {
-  closeSheet, deleteLog, dropKept, friendJoined, keepAlbum, keptAs, laterItem, logOn, logsOf, missedDays, openSheet, RESERVE, RESERVED, reserveOf, reserving, saveLog, schedule, scheduledOn, todayKey,
-  toast, undoPoint, useData, type Sheet as SheetSpec
+  closeSheet, deleteLog, dropKept, friendJoined, keepAlbum, keptAs, laterItem, logOn, logsOf, missedDays, openSheet, RATINGS, RESERVE, RESERVED, reserveOf, reserving, saveLog, schedule, scheduledOn, todayKey,
+  toast, undoPoint, useData, wordFor, type Sheet as SheetSpec
 } from '../data/store';
 import { back } from '../router';
 import { AlbumResults, Field, SavedAlbums, useAlbumSearch } from '../components/AlbumPicker';
@@ -237,6 +237,9 @@ export function LogSheet({ spec }: { spec: Spec }) {
       <div className="log-by">{[a.artist, a.year].filter(Boolean).join(', ')}</div>
     </>
   );
+  // What you call the rating you're giving it. Its place is kept, so nothing moves when it comes.
+  const named = RATINGS.some((r) => wordFor(state, me, r));
+  const called = named && <div className="log-word" aria-live="polite">{rating > 0 && <Title key={rating} text={wordFor(state, me, rating)} className="rv" w={W - (phone ? 32 : 40)} h={34} max={28} min={16} />}</div>;
   const rows = (
     <div className="log-rows">
       <button type="button" className="log-row mood-row" onClick={() => { was.current = moodKey; setLayer('mood'); }}><Icon name="cat" size={21} />Mood<span className="value ellipsis">{words(mood) || 'None'}</span>{mood.length > 0 && <MoodFace mood={mood} h={52} day={today} live />}</button>
@@ -268,6 +271,7 @@ export function LogSheet({ spec }: { spec: Spec }) {
           <div className="log-main">
             {heads}
             <StarInput value={rating} onChange={setRating} size={stars} className="spread" />
+            {called}
             <button type="button" className="log-text" onClick={write} aria-label={review ? 'Change what you wrote' : undefined}><span className={review ? undefined : 'none'}>{review || 'Write something'}</span></button>
             {rows}
           </div>
@@ -298,6 +302,7 @@ export function LogSheet({ spec }: { spec: Spec }) {
         {bp === 'desktop' && <div className="log-boxes">{dayBox}{xBox}</div>}
         {heads}
         {starRow}
+        {called}
         {text}
         {rows}
         {bar}

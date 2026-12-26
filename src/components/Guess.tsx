@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
-import { lineWidth } from '../data/fit';
-import { guess, guessOn, useData, userName } from '../data/store';
+import { fitLines, lineWidth } from '../data/fit';
+import { guess, guessOn, useData, userName, wordFor } from '../data/store';
 import { used } from '../data/usage';
 import { Icon } from './Icon';
 import { show, shownNow, type LogView } from './Log';
 import { Title } from './Title';
 import { say, Star, Stars } from './ui';
 
-// What the other gave it is a guess first. You slide over the stars and let go. Then the number climbs to what it really
-// was, past your guess or not all the way, and only after that you read why.
+// What the other gave an album you've both logged is a guess first. You slide over the stars and let go. Then they climb to
+// what it really was, past your guess or not all the way, and only after that you read why. Any other rating is just shown.
+// Where someone has their own words for a rating, those take the place of the number.
 
 /** "4.5", as large as it's written here. */
 const num = (r: number) => (r % 1 ? r.toFixed(1) : String(r));
@@ -17,14 +18,20 @@ const part = (r: number, i: number) => (r >= i ? 1 : r >= i - 0.5 ? 0.5 : 0);
 const sticks = (size: number) => Math.round(size * 0.08);
 const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+/** What a rating is called, as large as there's room for. */
+function Called({ text, w, h, max }: { text: string; w: number; h: number; max: number }) {
+  const { size, lines } = fitLines(text, w, h, max, 18, 0.96, -0.05);
+  return <span className="title called" style={{ fontSize: size, lineHeight: `${Math.round(size * 0.96)}px` }}>{lines.map((l, i) => <span key={i}>{l} </span>)}</span>;
+}
+
 /** Five stars to guess with. A finger covers the one it's on, so `onOver` says what it would be. */
-function GuessStars({ w, size, label, onOver, onGuess }: { w: number; size: number; label: string; onOver: (r: number) => void; onGuess: (r: number) => void }) {
+function GuessStars({ w, size, label, means, onOver, onGuess }: { w: number; size: number; label: string; means: (r: number) => string; onOver: (r: number) => void; onGuess: (r: number) => void }) {
   const [at, setAt] = useState(0);
   const down = useRef(false);
   const row = useRef<HTMLDivElement>(null);
-  const over = (r: number, finger: boolean) => {
+  const over = (r: number) => {
     setAt(r);
-    onOver(finger ? r : 0);
+    onOver(r);
   };
   const under = (e: PointerEvent) => {
     const b = row.current!.getBoundingClientRect();
@@ -36,42 +43,48 @@ function GuessStars({ w, size, label, onOver, onGuess }: { w: number; size: numb
   };
   const key = (e: KeyboardEvent) => {
     const by = { ArrowRight: 0.5, ArrowUp: 0.5, ArrowLeft: -0.5, ArrowDown: -0.5 }[e.key];
-    if (by) over(Math.min(5, Math.max(0.5, at ? at + by : by > 0 ? 0.5 : 5)), false);
+    if (by) over(Math.min(5, Math.max(0.5, at ? at + by : by > 0 ? 0.5 : 5)));
     else if (e.key !== 'Enter' || !at) return;
     else onGuess(at);
     e.preventDefault();
   };
   return (
-    <div ref={row} className="guess-stars" role="slider" tabIndex={0} aria-label={label} aria-valuemin={0.5} aria-valuemax={5} aria-valuenow={at || undefined} aria-valuetext={at ? say(at) : 'No guess yet'}
+    <div ref={row} className="guess-stars" role="slider" tabIndex={0} aria-label={label} aria-valuemin={0.5} aria-valuemax={5} aria-valuenow={at || undefined} aria-valuetext={at ? [say(at), means(at)].filter(Boolean).join(', ') : 'No guess yet'}
       onPointerDown={(e) => {
         if (e.button) return;
         down.current = true;
         e.currentTarget.setPointerCapture(e.pointerId);
-        over(under(e), e.pointerType !== 'mouse');
+        over(under(e));
       }}
-      onPointerMove={(e) => (down.current || e.pointerType === 'mouse') && over(under(e), down.current && e.pointerType !== 'mouse')}
+      onPointerMove={(e) => (down.current || e.pointerType === 'mouse') && over(under(e))}
       onPointerUp={(e) => {
         if (!down.current) return;
         down.current = false;
         const r = under(e);
         if (r) onGuess(r);
-        else over(0, false);
+        else over(0);
       }}
       onPointerCancel={() => {
         down.current = false;
-        over(0, false);
+        over(0);
       }}
-      style={{ width: w + 2 * sticks(size), margin: `0 ${-sticks(size)}px` }} onPointerLeave={() => !down.current && over(0, false)} onBlur={() => over(0, false)} onKeyDown={key}>
+      style={{ width: w + 2 * sticks(size), margin: `0 ${-sticks(size)}px` }} onPointerLeave={() => !down.current && over(0)} onBlur={() => over(0)} onKeyDown={key}>
       {[1, 2, 3, 4, 5].map((i) => <Star key={i} part={part(at, i)} size={size} />)}
     </div>
   );
 }
 
-/** Asks what they gave it. `end` goes on the right of the last line, `before` is called just before it's shown. */
-export function Ask({ v, w, q, star, end, before }: { v: LogView; w: number; q: number; star: number; end?: ReactNode; before: () => void }) {
+/**
+ * Asks what they gave it, or on an album you don't know, only offers to show it. While you slide, what that rating means to
+ * them takes the whole place above the stars: a finger covers what's under them. `head` is what the page has up there,
+ * `h` how high the question is, `end` goes on the right of the last line, `before` is called just before it's shown.
+ */
+export function Ask({ v, w, h, max, star, head, end, before }: { v: LogView; w: number; h: number; max: number; star: number; head?: ReactNode; end?: ReactNode; before: () => void }) {
+  const { state } = useData();
   const [over, setOver] = useState(0);
+  const up = useRef<HTMLDivElement>(null);
   const text = `What did ${v.who} give it?`;
-  const line = Math.round(q * 1.12);
+  const word = (r: number) => wordFor(state, v.log.userId, r);
   const tell = (r?: number) => {
     before();
     shownNow.add(v.log.id);
@@ -79,11 +92,18 @@ export function Ask({ v, w, q, star, end, before }: { v: LogView; w: number; q: 
     used('guess');
     guess(v.log.id, r);
   };
+  const foot = (say: string) => <div className={over ? 'ask-foot not-yet' : 'ask-foot'}><button type="button" className="show" onClick={() => tell()}><Icon name="eye" size={20} />{say}</button>{end}</div>;
+  // With the place to itself it's as large as the question would be.
+  if (!v.known) return <section className="ask-them" aria-label={`${v.who}’s rating`}>{head ? <>{head}{foot('Show rating')}</> : <button type="button" className="show title ask-show" style={{ fontSize: max }} onClick={() => tell()}><Icon name="eye" size={Math.round(max * 0.9)} stroke={2.3} />Show rating</button>}</section>;
   return (
     <section className="ask-them" aria-label={text}>
-      <Title text={over ? num(over) : text} as="h2" w={w} h={line} max={q} min={18} lh={1.12} />
-      <GuessStars w={w} size={star} label={text} onOver={setOver} onGuess={tell} />
-      <div className="ask-foot"><button type="button" className="show" onClick={() => tell()}><Icon name="eye" size={20} />Just show me</button>{end}</div>
+      <div ref={up} className={over ? 'ask-up over' : 'ask-up'}>
+        {head}
+        <div className="ask-q" style={{ height: h }}><Title text={text} as="h2" w={w} h={h} max={max} min={18} lh={1.06} /></div>
+        {over > 0 && <div className="ask-word" aria-hidden="true"><b>{text}</b><Called text={word(over) || num(over)} w={w} h={up.current!.offsetHeight - 30} max={120} /></div>}
+      </div>
+      <GuessStars w={w} size={star} label={text} means={word} onOver={setOver} onGuess={tell} />
+      {foot('Just show me')}
     </section>
   );
 }
@@ -112,20 +132,23 @@ function useClimb(to: number, on: boolean) {
 }
 
 /**
- * What it was: the number as large as it goes, the stars, and under them where the guess was. `row`: all of it on one
- * line, for a page that's opened for its comments. `fresh`: it's being shown right now. `after`: what follows once it's out.
+ * What it was: their words for it or the number, as large as it goes, the stars, and under them where the guess was. `row`:
+ * smaller, for a page that's opened for its comments. `fresh`: it's being shown right now. `after`: what follows once it's out.
  */
 export function Verdict({ v, size, star, w, row, fresh, after }: { v: LogView; size: number; star: number; w: number; row?: boolean; fresh: boolean; after?: ReactNode }) {
+  const { state } = useData();
+  const word = wordFor(state, v.log.userId, v.log.rating);
   const g = useGuess(v);
-  const [climbs] = useState(fresh && !calm());
+  const [climbs] = useState(fresh && v.known && !calm());
   const n = useClimb(v.log.rating, climbs);
   const out = n === v.log.rating;
-  const seen = <>{after && <div className={out ? (climbs ? 'rv' : undefined) : 'not-yet'}>{after}</div>}</>;
-  const big = <span className="title verdict-n" aria-hidden="true" style={{ fontSize: size, lineHeight: `${Math.round(size * 0.84)}px` }}>{num(n)}</span>;
+  const come = out ? (fresh ? 'rv' : undefined) : 'not-yet';
+  const seen = <>{after && <div className={come}>{after}</div>}</>;
+  const big = word ? <div className={come}><Called text={word} w={w} h={row ? Math.round(size * 1.1) : size} max={Math.round(size * (row ? 0.62 : 0.9))} /></div> : <span className="title verdict-n" aria-hidden="true" style={{ fontSize: size, lineHeight: `${Math.round(size * 0.84)}px` }}>{num(n)}</span>;
   if (row) {
     return (
       <>
-        <section className="verdict in-row" aria-label={v.mine ? 'Your rating' : `${v.who}’s rating`}>
+        <section className={`verdict in-row${word ? ' worded' : ''}`} aria-label={v.mine ? 'Your rating' : `${v.who}’s rating`}>
           {big}<div><Stars rating={v.log.rating} size={star} />{g && <p className="soft">{g.text}</p>}</div>
         </section>
         {seen}
