@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useSize } from '../data/media';
 import { AMBER } from '../data/tone';
 import { used } from '../data/usage';
-import { LONGEST, useVoice, type Clip } from '../data/voice';
+import { LONGEST, thirds, useVoice, type Clip } from '../data/voice';
 import { back } from '../router';
 import { BackBar, Page } from '../components/Page';
 import { clockOf, Spoken, Wave } from '../components/Voice';
@@ -13,9 +13,10 @@ const WHY = { NotAllowedError: 'The microphone is off for Rotation', NotFoundErr
 export function Mic() {
   const { w: page, bp } = useSize();
   const [clip, setClip] = useState<Clip | null>(null);
-  const v = useVoice((c) => {
-    used('mic', { type: c.blob.type, kb: Math.round(c.blob.size / 1024), s: Math.round(c.secs * 10) / 10, wait: Math.round(c.wait * 100) / 100, loud: Math.round(Math.max(0, ...c.levels) * 100) / 100 });
+  const v = useVoice(async (c) => {
     setClip(c);
+    const [first, last] = await thirds(c).catch(() => [0, 0]);
+    used('mic', { type: c.blob.type, kb: Math.round(c.blob.size / 1024), s: Math.round(c.secs * 10) / 10, wait: Math.round(c.wait * 100) / 100, first: Number(first.toFixed(3)), last: Number(last.toFixed(3)) });
   });
   const w = Math.min(640, page) - (bp === 'phone' ? 32 : 56);
   const on = v.talk === 'on';

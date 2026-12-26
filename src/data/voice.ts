@@ -32,7 +32,8 @@ interface Take {
 
 async function record(pressed: number): Promise<Take> {
   session('play-and-record');
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  // All of that is for calls. An iPhone takes someone who talks on without a pause for noise, and turns them down.
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
   const off = () => stream.getTracks().forEach((t) => t.stop());
   try {
     const mimeType = TYPES.find((t) => MediaRecorder.isTypeSupported(t));
@@ -164,50 +165,96 @@ export function useVoice(onClip: (c: Clip) => void) {
   return { talk, no, at, levels: take.current?.levels ?? [], begin, end };
 }
 
+/** The sound itself, to measure and to play. */
+const decode = async (clip: Clip) => new OfflineAudioContext(1, 1, 48_000).decodeAudioData(await clip.blob.arrayBuffer());
+/** How loud someone talks in there, between `from` and `to` (0–1 of it). Pauses don't count, nor does a single bang. */
+function loudness(b: AudioBuffer, from = 0, to = 1): number {
+  const x = b.getChannelData(0);
+  const n = Math.round(b.sampleRate / 20);
+  const each: number[] = [];
+  for (let i = Math.floor(x.length * from); i + n <= x.length * to; i += n) {
+    let sum = 0;
+    for (let j = i; j < i + n; j++) sum += x[j] * x[j];
+    each.push(Math.sqrt(sum / n));
+  }
+  each.sort((a, c) => a - c);
+  const high = each[Math.floor(each.length * 0.9)] ?? 0;
+  const talk = each.filter((x) => x > high * 0.15);
+  return talk[Math.floor(talk.length * 0.6)] ?? 0;
+}
+/** Whether it stays as loud: its first and its last third. */
+export async function thirds(clip: Clip): Promise<[number, number]> {
+  const b = await decode(clip);
+  return [loudness(b, 0, 1 / 3), loudness(b, 2 / 3)];
+}
+
+/** As loud as everyone is played, however far from the phone they were. */
+const TALK = 0.15;
+/** What gets too loud with that is bent down instead of cut off. */
+const LID = Float32Array.from({ length: 1025 }, (_, i) => {
+  const x = i / 512 - 1;
+  const far = Math.abs(x) - 0.7;
+  return far <= 0 ? x : Math.sign(x) * (0.7 + 0.3 * Math.tanh(far / 0.3));
+});
+
 /** Hearing it back. */
 export function useClip(clip: Clip | null) {
   const [on, setOn] = useState(false);
   const [at, setAt] = useState(0);
-  const audio = useRef<HTMLAudioElement | null>(null);
-  useEffect(() => {
+  const sound = useRef<{ ear: AudioContext; stop: () => void } | null>(null);
+  const from = useRef(0);
+  const quiet = useCallback(() => {
+    sound.current?.stop();
+    void sound.current?.ear.close();
+    sound.current = null;
+    setOn(false);
+  }, []);
+  useEffect(() => () => {
+    quiet();
+    from.current = 0;
+    setAt(0);
+  }, [clip, quiet]);
+
+  const toggle = async () => {
     if (!clip) return;
-    const url = URL.createObjectURL(clip.blob);
-    const a = new Audio(url);
-    audio.current = a;
-    let raf = 0;
-    const tick = () => {
-      setAt(a.currentTime);
-      raf = requestAnimationFrame(tick);
-    };
-    const stop = () => {
-      cancelAnimationFrame(raf);
-      setOn(false);
-    };
-    a.addEventListener('playing', () => {
-      setOn(true);
-      cancelAnimationFrame(raf);
-      tick();
-    });
-    a.addEventListener('pause', stop);
-    a.addEventListener('ended', () => {
-      stop();
-      setAt(0);
-    });
-    return () => {
-      a.pause();
-      stop();
-      setAt(0);
-      URL.revokeObjectURL(url);
-      audio.current = null;
-    };
-  }, [clip]);
-  const toggle = () => {
-    const a = audio.current;
-    if (!a) return;
-    if (!a.paused) return a.pause();
+    if (sound.current) return quiet();
     stopPreview();
     session('playback');
-    a.play().catch((e: Error) => used('mic', { no: `play ${e.name}`, says: e.message.slice(0, 120) }));
+    // Made while the finger is on it, or an iPhone keeps it silent.
+    const ear = new AudioContext();
+    const mine = { ear, stop: () => {} };
+    sound.current = mine;
+    setOn(true);
+    try {
+      const [b] = await Promise.all([decode(clip), ear.resume()]);
+      if (sound.current !== mine) return;
+      const src = new AudioBufferSourceNode(ear, { buffer: b });
+      const up = new GainNode(ear, { gain: Math.min(10, TALK / Math.max(0.005, loudness(b))) });
+      src.connect(up).connect(new WaveShaperNode(ear, { curve: LID })).connect(ear.destination);
+      const t0 = ear.currentTime - from.current;
+      let raf = 0;
+      const tick = () => {
+        from.current = Math.min(b.duration, ear.currentTime - t0);
+        setAt(from.current);
+        raf = requestAnimationFrame(tick);
+      };
+      src.onended = () => {
+        if (sound.current !== mine) return;
+        quiet();
+        from.current = 0;
+        setAt(0);
+      };
+      mine.stop = () => {
+        cancelAnimationFrame(raf);
+        src.onended = null;
+        src.stop();
+      };
+      src.start(0, from.current);
+      tick();
+    } catch (e) {
+      used('mic', { no: `play ${(e as Error).name}`, says: String((e as Error).message).slice(0, 120) });
+      if (sound.current === mine) quiet();
+    }
   };
   return { on, at, toggle };
 }

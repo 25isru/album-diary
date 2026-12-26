@@ -13,17 +13,16 @@ Very creative, very unique, extremely polished: what a small team makes when it 
 These are agreed on and drawn. They're also the measure for anything new:
 
 - **Guess the rating** before the other's is shown.
-- **Choosing**: covers to flick through, each one playing.
+- **Choosing**: covers to flick through in random order, each one playing. Flat and square like every other cover, no wheel.
 - **The album page** knows who made it and where, and what else they've both heard by the same hands or from the same year.
-- **A month becomes a poster**, loved albums larger. Twelve make the year.
-- **Listening**: the song that's playing, a heart and a line for each. Spotify says which song it is.
+- **A month becomes a poster**, loved albums larger. Twelve make the year. The numbers, the calendar and the rest of the month are under it.
+- **Listening**: the song that's playing, a heart and a line for each. With Spotify connected it follows along, without it you tap the song, and the page is the same.
 - **Say it**: fifteen seconds of voice instead of a written review, and on Sunday a small radio show of the week.
 - **This or that**: two covers, one tap, and slowly a real order.
 - **One album for both** on a Sunday, ratings opened together.
 - **Where you haven't been**: a map of genres and years with its empty places.
 - **Still?** An old rating, asked again half a year later.
-- **The other one is listening**, right now, and what you write arrives while it plays.
-- **Fiona finds one** neither has heard, and keeps score of how often she was right.
+- **Fiona finds one** a month that neither has heard, and keeps score of how often she was right.
 
 ## How it hangs together
 

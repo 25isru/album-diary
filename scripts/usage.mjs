@@ -72,7 +72,7 @@ for (const demo of [false, true]) for (const who of new Set(bundles.map((b) => b
   const net = every(mine, 'net');
   line('waiting for', [...new Set(net.map((x) => x.place))].map((k) => { const l = net.filter((x) => x.place === k); const n = l.reduce((a, x) => a + x.n, 0); return `${k} ${Math.round(l.reduce((a, x) => a + x.ms * x.n, 0) / n)} ms (${n}×, at most ${Math.max(...l.map((x) => x.max))})`; }).join(', ') || 'none');
   const mic = every(mine, 'mic');
-  if (mic.length) line('microphone', `\n    ${mic.slice(-8).map((m) => (m.no ? `no: ${m.no} ${m.says ?? ''}` : `${m.type} ${m.kb} KB, ${m.s} s, on after ${m.wait} s, loudest ${m.loud}`)).join('\n    ')}`);
+  if (mic.length) line('microphone', `\n    ${mic.slice(-8).map((m) => (m.no ? `no: ${m.no} ${m.says ?? ''}` : `${m.type} ${m.kb} KB, ${m.s} s, on after ${m.wait} s, ${m.first === undefined ? `loudest ${m.loud}` : `starts at ${m.first}, ends at ${m.last}`}`)).join('\n    ')}`);
   line('went wrong', `\n    ${top(count([...every(mine, 'fault'), ...every(mine, 'sorry')], (f) => `${f.b.version} ${f.page ?? ''} ${f.says}${f.at ? ` (${f.at.slice(0, 120)})` : ''}`))}`);
 }
 if (!bundles.length) console.log(`Nothing kept since ${since}.`);
