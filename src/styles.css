@@ -361,6 +361,36 @@ nav.side::-webkit-scrollbar { display: none; }
 .empty h2, .sorry h2 { font-size: 26px; line-height: 30px; letter-spacing: -0.025em; overflow-wrap: anywhere; }
 .sorry { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; padding: 24px 16px; }
 
+/* ---------- picking one ---------- */
+.page.picks { padding-bottom: 0; }
+.deck { flex: none; display: flex; overflow: auto hidden; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.deck::-webkit-scrollbar { display: none; }
+.deck-slot { flex: none; height: 100%; scroll-snap-align: center; }
+.deck-slot > .flat { display: block; width: 100%; height: 100%; }
+.deck-slot > .flat:focus-visible { outline: 3px solid var(--ink); outline-offset: -3px; }
+/* Where you see whole covers beside it, the one in the middle has to be the one. Only on the few that have a picture: a couple of hundred see-through squares are too much for a browser. */
+.deck.wide .deck-slot > .flat { opacity: calc(0.35 + 0.65 * var(--on, 0)); }
+.deck-block { flex: 1 0 auto; position: relative; margin-top: 7px; overflow: hidden; }
+.deck-block > i { position: absolute; inset: 0; }
+.deck-block > i + i { opacity: 0; will-change: opacity; }
+.deck-text { position: absolute; inset: 0; display: flex; flex-direction: column; color: var(--ink); --focus: var(--ink); will-change: opacity; }
+.deck-text > * { flex: none; }
+.deck-by { display: flex; min-width: 0; margin-top: 8px; font-size: 17px; line-height: 23px; white-space: nowrap; }
+.deck-by > .artist { flex: 0 1 auto; min-width: 0; }
+.deck-by > .ellipsis { flex: 0 10000 auto; }
+.deck-text .deck-by > .how-long { margin: 0 0 0 22px; }
+/* This is what you decide by. */
+.deck-text .how-long { flex: none; margin-top: 2px; line-height: 23px; font-size: 17px; font-weight: 600; color: var(--ink); }
+.deck-note { margin-top: 6px; font-size: 15px; line-height: 22px; }
+.deck-song { align-self: flex-start; max-width: 100%; height: 44px; margin-top: 6px; display: flex; align-items: center; gap: 9px; font-size: 17px; line-height: 23px; white-space: nowrap; }
+.deck-song .soft { flex: none; padding-left: 4px; font-size: 15px; }
+.deck-by > .deck-song { flex: 0 1 auto; min-width: 120px; max-width: 45%; margin: -9px 0 -9px auto; padding-left: 24px; }
+.deck-text > .progress { position: absolute; left: 0; right: 0; bottom: 0; }
+.deck-wait { flex: 1; display: flex; justify-content: center; }
+:is(.tablet, .desktop) .deck-by { font-size: 20px; line-height: 27px; }
+:is(.tablet, .desktop) .deck-text .how-long { font-size: 20px; line-height: 27px; }
+:is(.tablet, .desktop) :is(.deck-note, .deck-song) { font-size: 18px; }
+
 /* ---------- one log ---------- */
 .who { color: var(--soft); }
 .who b { color: var(--ink); }
@@ -413,6 +443,9 @@ section.quiet b { color: var(--ink); }
 .ask .field > span { font-size: 17px; }
 .ask-more { height: 44px; padding: 0 16px; display: flex; align-items: center; gap: 4px; font-size: 16px; font-weight: 700; width: fit-content; }
 .ask-links { display: flex; justify-content: space-between; }
+.ask-links > :not(:first-child) { padding-left: 8px; }
+.ask-links > :not(:last-child) { padding-right: 8px; }
+@media (max-width: 349px) { .ask-links .ic { display: none; } }
 .ask-strip { display: flex; overflow: hidden; }
 .ask-strip .flat, .ask-strip > i { flex: none; }
 .ask-strip > i { background: rgba(17, 17, 18, 0.14); }
@@ -870,7 +903,6 @@ input.set-name { overflow: visible; caret-color: var(--ink); box-shadow: inset 0
 .sheet-scroll { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; padding-bottom: calc(16px + var(--safe)); }
 .sheet.full, .sheet.side { height: 100%; max-height: none; }
 :is(.sheet.full, .sheet.side) > .sheet-handle { display: none; }
-.sheet.shuffle > .sheet-handle { display: none; }
 @keyframes up { from { transform: translateY(100%); } }
 @keyframes down { to { transform: translateY(100%); } }
 @keyframes fade { from { opacity: 0; } }
@@ -1101,21 +1133,6 @@ input.set-name { overflow: visible; caret-color: var(--ink); box-shadow: inset 0
 .mood-pick button:disabled { opacity: 0.26; }
 
 /* ---------- pick for me ---------- */
-.shuffle-cover { position: relative; flex: none; animation: fade 0.25s ease-out; }
-.phone .shuffle-cover { max-height: 58dvh; overflow: hidden; }
-.shuffle-cover .ink-box { position: absolute; right: 12px; top: 12px; }
-.shuffle-text { min-width: 0; padding: 14px 16px calc(14px + max(8px, var(--safe))); }
-.shuffle-text .log-by { font-size: 17px; line-height: 22px; }
-.shuffle-btns { display: flex; gap: 8px; margin-top: 16px; }
-.shuffle-btns .btn { flex: 1; min-width: 0; height: 54px; padding: 0 10px; }
-:is(.tablet, .desktop) .shuffle { width: 800px; height: 460px; flex-direction: row; }
-.tablet .shuffle { width: 640px; height: 380px; }
-:is(.tablet, .desktop) .shuffle-cover { height: 100%; aspect-ratio: 1; }
-:is(.tablet, .desktop) .shuffle-text { flex: 1; padding: 14px 14px 24px 24px; display: flex; flex-direction: column; }
-.shuffle-x { display: flex; justify-content: flex-end; margin-bottom: 14px; }
-:is(.tablet, .desktop) .shuffle-text .log-by { font-size: 19px; line-height: 27px; margin-top: 8px; white-space: normal; }
-:is(.tablet, .desktop) .shuffle-btns { margin: auto 10px 0 0; flex-direction: column; }
-:is(.tablet, .desktop) .shuffle-btns .btn { flex: none; }
 
 /* ---------- notifications ---------- */
 .side-top { flex: none; margin: 0; height: var(--bar-h); padding: var(--top) 6px 0 16px; }

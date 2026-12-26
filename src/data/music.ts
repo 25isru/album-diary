@@ -29,7 +29,13 @@ try {
 
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((f) => f());
+let keeping = 0;
+/** A moment later: a dozen albums can come in at once. */
 function persist() {
+  window.clearTimeout(keeping);
+  keeping = window.setTimeout(write, 200);
+}
+function write() {
   const out: Record<string, Track[]> = {};
   cache.forEach((v, k) => {
     if (v.status === 'ok') out[k] = v.tracks;
@@ -48,7 +54,7 @@ export function norm(s: string, loose = false): string {
   return t.replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
 }
 
-interface ITunesTrack { wrapperType: string; kind?: string; artistName?: string; trackNumber?: number; discNumber?: number; trackName?: string; trackTimeMillis?: number; previewUrl?: string }
+interface ITunesTrack { wrapperType: string; kind?: string; collectionId?: number; artistName?: string; trackNumber?: number; discNumber?: number; trackName?: string; trackTimeMillis?: number; previewUrl?: string }
 
 // One request at a time, so a feed full of albums doesn't trip the API's rate limit.
 let queue: Promise<unknown> = Promise.resolve();
@@ -64,18 +70,22 @@ function get<T>(url: string): Promise<T> {
 
 const API = 'https://itunes.apple.com';
 
+const lookup = (albums: Album[]) => get<{ results: ITunesTrack[] }>(`${API}/lookup?id=${albums.map((a) => a.itunesId).join(',')}&entity=song&limit=200&country=${COUNTRY}&lang=en_us`);
+function tracksIn(results: ITunesTrack[]): Track[] | null {
+  const tracks = results
+    .filter((t) => t.wrapperType === 'track' && t.trackName)
+    .map((t) => ({ n: t.trackNumber ?? 0, disc: t.discNumber ?? 1, name: cleanTrack(t.trackName!), ms: t.trackTimeMillis ?? 0, preview: t.previewUrl ?? null }))
+    .sort((x, y) => x.disc - y.disc || x.n - y.n);
+  return tracks.length ? tracks : null;
+}
+
 async function fetchTracks(a: Album): Promise<Track[] | null> {
   if (a.id.startsWith('mb')) {
     const list = await musicBrainzTracks(a.id);
     return list.length ? list.map((t) => ({ ...t, preview: null })) : null;
   }
   if (!a.itunesId) return null;
-  const songs = await get<{ results: ITunesTrack[] }>(`${API}/lookup?id=${a.itunesId}&entity=song&limit=200&country=${COUNTRY}&lang=en_us`);
-  const tracks = songs.results
-    .filter((t) => t.wrapperType === 'track' && t.trackName)
-    .map((t) => ({ n: t.trackNumber ?? 0, disc: t.discNumber ?? 1, name: cleanTrack(t.trackName!), ms: t.trackTimeMillis ?? 0, preview: t.previewUrl ?? null }))
-    .sort((x, y) => x.disc - y.disc || x.n - y.n);
-  return tracks.length ? tracks : null;
+  return tracksIn((await lookup([a])).results);
 }
 
 const inflight = new Map<string, Promise<Track[] | null>>();
@@ -85,18 +95,33 @@ export function loadTracks(a: Album): Promise<Track[] | null> {
   const hit = cache.get(a.id);
   if (hit?.status === 'ok') return Promise.resolve(hit.tracks);
   if (hit?.status === 'none') return Promise.resolve(null);
-  const running = inflight.get(a.id);
-  if (running) return running;
+  return inflight.get(a.id) ?? wait(a, fetchTracks(a), () => cache.set(a.id, { status: 'none' }));
+}
+
+/** Many albums, the first ones first: Apple gives the tracks of a dozen in one go. */
+export async function loadMany(albums: Album[]) {
+  for (;;) {
+    const some = albums.filter((a) => a.itunesId && !a.id.startsWith('mb') && !cache.has(a.id)).slice(0, 12);
+    if (!some.length) return;
+    const all = lookup(some);
+    // If this fails, each is looked up by itself once you get to it. The next dozen waits for this one, so anything else you
+    // want in the meantime gets its turn.
+    for (const a of some) void wait(a, all.then((r) => tracksIn(r.results.filter((t) => t.collectionId === a.itunesId))), () => cache.delete(a.id));
+    if (!(await all.then(() => true, () => false))) return;
+  }
+}
+
+function wait(a: Album, coming: Promise<Track[] | null>, failed: () => void): Promise<Track[] | null> {
   cache.set(a.id, { status: 'loading' });
   emit();
-  const p = fetchTracks(a)
+  const p = coming
     .then((tracks) => {
       cache.set(a.id, tracks ? { status: 'ok', tracks } : { status: 'none' });
       if (tracks) persist();
       return tracks;
     })
     .catch(() => {
-      cache.set(a.id, { status: 'none' });
+      failed();
       return null;
     })
     .finally(() => {
@@ -116,19 +141,25 @@ const subscribe = (f: () => void) => {
 export function useTracks(a: Album | null, load = true): Tracks | undefined {
   const v = useSyncExternalStore(subscribe, () => (a ? cache.get(a.id) : undefined));
   useEffect(() => {
-    if (a && load && !cache.has(a.id)) void loadTracks(a);
-  }, [a, load]);
+    if (a && load && !v) void loadTracks(a);
+  }, [a, load, v]);
   return v;
 }
 
+/** How long an album takes. 0 if that isn't known for every one of its tracks. */
+export const lengthOf = (tracks: Track[]) => (tracks.every((x) => x.ms > 0) ? tracks.reduce((sum, x) => sum + x.ms, 0) : 0);
+
 /** The track that best matches what someone typed. */
 export function findTrack(tracks: Track[], name: string): Track | undefined {
+  // Word for word first: of "★", or anything in Japanese, the rest leaves nothing to compare.
+  const same = tracks.find((t) => t.name === name);
   const q = norm(name);
-  if (!q) return undefined;
+  if (same || !q) return same;
   const ql = norm(name, true);
+  const start = (t: Track) => norm(t.name, true);
   return tracks.find((t) => norm(t.name) === q)
     ?? tracks.find((t) => norm(t.name, true) === ql)
-    ?? tracks.find((t) => norm(t.name, true).startsWith(ql) || ql.startsWith(norm(t.name, true)));
+    ?? tracks.find((t) => ql && start(t) && (start(t).startsWith(ql) || ql.startsWith(start(t))));
 }
 
 /** A track's preview: from the album's tracklist, or by searching for the song itself. */

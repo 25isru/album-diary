@@ -39,7 +39,7 @@ const line = (label, text) => console.log(`  ${label}: ${text}`);
 const PARTS = {
   'Log an album': (p) => /Log (an album|it|again)/.test(p.says ?? ''), 'Bell': (p) => /^Notifications/.test(p.says ?? ''), 'Show or guess a rating': (p) => /Show|show me|Guess/.test(p.says ?? ''),
   'Like': (p) => /^(Like|Unlike)/.test(p.says ?? ''), 'Comment': (p) => /comment/i.test(`${p.says} ${p.el}`), 'Undo': (p) => p.says === 'Undo', 'Play': (p) => /^Play/.test(p.says ?? ''),
-  'Lyrics': (p) => /Lyrics/.test(p.says ?? ''), 'Later': (p) => /Later|Save to|Saved/.test(p.says ?? ''), 'Pick for me': (p) => /Pick for me/.test(p.says ?? ''), 'Reserve': (p) => /reserve/i.test(`${p.says} ${p.el}`),
+  'Lyrics': (p) => /Lyrics/.test(p.says ?? ''), 'Later': (p) => /Later|Save to|Saved/.test(p.says ?? ''), 'Pick one': (p) => /^Pick one/.test(p.says ?? ''), 'Reserve': (p) => /reserve/i.test(`${p.says} ${p.el}`),
   'Recommend': (p) => /Recommend|Send/.test(p.says ?? '') || p.where === 'recommend', 'Filters': (p) => /chip/.test(p.el), 'Moods in Library': (p) => p.where === 'moods', 'Favourite tracks': (p) => p.where === 'tracks' || /fav-play/.test(p.el), 'The other’s list': (p) => p.where === 'later' && /words/.test(p.el), 'Fiona herself': (p) => /cat-hit/.test(p.el), 'Fiona’s page': (p) => p.says === 'Fiona' || p.where === 'fiona',
   'Signs': (p) => /fiona\/signs/.test(p.where), 'Mood': (p) => /mood/i.test(`${p.el} ${p.says}`), 'Month and year': (p) => /^(month|year)$/.test(p.where), 'Settings': (p) => p.where === 'settings'
 };
@@ -71,6 +71,8 @@ for (const demo of [false, true]) for (const who of new Set(bundles.map((b) => b
   line('smooth', [...new Set(smooth.map((x) => `${x.what} ${x.page}`))].map((k) => { const l = smooth.filter((x) => `${x.what} ${x.page}` === k); return `${k} ${mid(l.map((x) => x.fps))} fps (worst wait ${Math.max(...l.map((x) => x.worst))} ms)`; }).join(', ') || 'none');
   const net = every(mine, 'net');
   line('waiting for', [...new Set(net.map((x) => x.place))].map((k) => { const l = net.filter((x) => x.place === k); const n = l.reduce((a, x) => a + x.n, 0); return `${k} ${Math.round(l.reduce((a, x) => a + x.ms * x.n, 0) / n)} ms (${n}×, at most ${Math.max(...l.map((x) => x.max))})`; }).join(', ') || 'none');
+  const deck = every(mine, 'deck');
+  if (deck.length) line('picking', `${deck.length}×, ${mid(deck.map((d) => d.seen))} covers in the middle, ${Math.max(...deck.map((d) => d.seen))} at most, with sound ${deck.filter((d) => d.sound).length}×, only the other’s picks ${deck.filter((d) => d.picks).length}×`);
   const mic = every(mine, 'mic');
   if (mic.length) line('microphone', `\n    ${mic.slice(-8).map((m) => (m.no ? `no: ${m.no} ${m.says ?? ''}` : `${m.type} ${m.kb} KB, ${m.s} s, on after ${m.wait} s, ${m.first === undefined ? `loudest ${m.loud}` : `starts at ${m.first}, ends at ${m.last}`}`)).join('\n    ')}`);
   line('went wrong', `\n    ${top(count([...every(mine, 'fault'), ...every(mine, 'sorry')], (f) => `${f.b.version} ${f.page ?? ''} ${f.says}${f.at ? ` (${f.at.slice(0, 120)})` : ''}`))}`);

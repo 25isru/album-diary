@@ -46,7 +46,6 @@ export type Sheet =
   | { kind: 'ask'; title: string; text?: string; yes: string; no: string; danger?: boolean; onYes: () => void; onNo?: () => void }
   // Your friend just got interesting: offered once, after your first log.
   | { kind: 'know' }
-  | { kind: 'shuffle' }
   // Logging: choose an album and a day, then rate it (or, for a later day, just plan it). Any field can be filled in up front.
   | { kind: 'log'; albumId?: string; date?: string; rating?: number; editId?: string; search?: boolean };
 

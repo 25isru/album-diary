@@ -26,6 +26,7 @@ let s = OFF;
 let list: Tune[] = [];
 /** How many of the list in a row had nothing to play. */
 let misses = 0;
+let hush = false;
 /** Whose sound the element has. */
 let loaded: string | null = null;
 let audio: HTMLAudioElement | null = null;
@@ -37,7 +38,7 @@ const set = (next: Partial<PlayerState>) => {
 /** Tracks that turned out to have no preview, so their buttons can say so. */
 const missing = new Set<string>();
 
-export const previewKey = (albumId: string, track: string) => `${albumId}:${norm(track)}`;
+export const previewKey = (albumId: string, track: string) => `${albumId}:${norm(track) || track}`;
 
 function el(): HTMLAudioElement {
   if (audio) return audio;
@@ -81,7 +82,7 @@ function next() {
 function nothing(why: string) {
   if (s.all && ++misses < 5) return next();
   stopPreview();
-  toast(why);
+  if (!hush) toast(why);
 }
 
 async function start({ albumId, track }: Tune) {
@@ -110,8 +111,14 @@ async function start({ albumId, track }: Tune) {
 export function togglePreview(albumId: string, track: string) {
   const key = previewKey(albumId, track);
   if (s.key === key) return pauseOrGo();
-  if (s.all && !list.some((x) => previewKey(x.albumId, x.track) === key)) set({ all: false });
   used('preview');
+  playPreview(albumId, track);
+}
+/** Play it, whatever was on before. `quiet`: it goes on by itself, so if there's nothing to play that's not worth a message. */
+export function playPreview(albumId: string, track: string, quiet = false) {
+  const key = previewKey(albumId, track);
+  if (s.all && !list.some((x) => previewKey(x.albumId, x.track) === key)) set({ all: false });
+  hush = quiet;
   void start({ albumId, track });
 }
 export function pauseOrGo() {
@@ -125,6 +132,7 @@ export function playAll(tunes: Tune[]) {
   // The same one twice would send it back to the first.
   list = tunes.filter((t, i) => tunes.findIndex((x) => previewKey(x.albumId, x.track) === previewKey(t.albumId, t.track)) === i);
   misses = 0;
+  hush = false;
   used('preview', { all: true });
   set({ all: true });
   void start(list[0]);

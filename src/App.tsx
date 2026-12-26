@@ -19,6 +19,7 @@ import { Later } from './screens/Later';
 import { Library } from './screens/Library';
 import { Mic } from './screens/Mic';
 import { MonthScreen } from './screens/Month';
+import { Pick } from './screens/Pick';
 import { Post } from './screens/Post';
 import { Search } from './screens/Search';
 import { SettingsScreen } from './screens/Settings';
@@ -54,6 +55,7 @@ function pageFor(path: string): ReactNode {
     case 'month': return <MonthScreen id={id} />;
     case 'settings': return <SettingsScreen />;
     case 'search': return <Search />;
+    case 'pick': return <Pick />;
     case 'mic': return <Mic />;
     case 'fiona': return id === 'signs' ? <Signs /> : <Fiona />;
     default: return null;
@@ -167,7 +169,7 @@ export function App() {
       <Strip />
       {phone && tab && <TabBar />}
       <SheetHost />
-      <Toast dark={/^\/(album|post)\//.test(path)} />
+      <Toast dark={/^\/((album|post)\/|pick)/.test(path)} />
       <Cat />
     </div>
   );

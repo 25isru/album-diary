@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useStill } from '../router';
-import { fmtDur, useTracks } from '../data/music';
+import { fmtDur, lengthOf, useTracks } from '../data/music';
 import { songLyrics } from '../data/lyrics';
 import { togglePreview, usePreview } from '../data/player';
 import type { Album } from '../data/types';
@@ -56,8 +56,7 @@ export function HowLong({ album: a }: { album: Album }) {
   if (!t || t.status === 'loading') return <span className="how-long"><Bone on w={120} h={13} /></span>;
   const list = t.status === 'ok' ? t.tracks : [];
   const n = list.length || a.tracks;
-  // Without the length of every one of them, there's no saying.
-  const ms = list.every((x) => x.ms > 0) ? list.reduce((sum, x) => sum + x.ms, 0) : 0;
+  const ms = lengthOf(list);
   return <span className="how-long soft">{[n > 0 && `${n} ${n === 1 ? 'track' : 'tracks'}`, ms > 0 && fmtLength(ms)].filter(Boolean).join(', ')}</span>;
 }
 

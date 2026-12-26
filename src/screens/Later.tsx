@@ -19,6 +19,7 @@ import { Empty, IconButton, Stars } from '../components/ui';
 import { useDragSwap } from '../components/useDragSwap';
 import { useGrow } from '../components/useGrow';
 import { addAlbums } from '../sheets/Sheets';
+import { openPick } from './Pick';
 import { TheirLater } from './TheirLater';
 
 // Places for the drag: `d:<day>`, `a:<album>` in the grid, `r:<album>` in the reserve, `none`, the grid itself, and `any`, the plus that opens the calendar.
@@ -216,7 +217,7 @@ function MyLater() {
 
   const waiting = (
     <section aria-label="No day yet" data-drag-id={NONE} className={`waiting${over === NONE ? ' over' : ''}`}>
-      <div className="sec" style={{ paddingInline: pad }}><h2 className="h-24">No day yet</h2>{undated.length > 1 && !editing && !drag && <button type="button" className="text-btn amber-text" onClick={() => openSheet({ kind: 'shuffle' })}>Pick for me</button>}</div>
+      <div className="sec" style={{ paddingInline: pad }}><h2 className="h-24">No day yet</h2>{undated.length + picks.length > 1 && !editing && !drag && <button type="button" className="text-btn amber-text" onClick={openPick}>Pick one</button>}</div>
       <div className="covers" style={{ '--n': grid.n, gap: grid.gap, padding: `0 ${pad}px` } as CSSProperties}>
         {undated.slice(0, count).map((i) => {
           const a = album(i.albumId);

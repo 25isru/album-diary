@@ -200,7 +200,7 @@ export class Room {
         const r = el.getBoundingClientRect();
         if (note && r.left < note.right && r.right > note.left && r.top > note.top + 5 * size && r.top - head < note.bottom) return;
         if (r.width < 34 || r.top < top + head || r.top > foot - 14 || r.left > window.innerWidth - 30 || r.right < 30) return;
-        if (el.closest('.scrolls, .talk-scroll, .sheet')) return;
+        if (el.closest('.scrolls, .talk-scroll, .sheet, .deck')) return; // a cover that moves away sideways is no place to sit
         out.push({ el, els: [el], host: page, kind: 'cover', l: r.left - o.left, r: r.right - o.left, y: r.top - o.top });
       };
       const main = page.parentElement!;

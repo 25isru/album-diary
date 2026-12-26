@@ -5,13 +5,10 @@ import { useBreakpoint, useSize } from '../data/media';
 import { isNew } from '../data/inbox';
 import { startTyping } from '../data/keyboard';
 import { usePush } from '../data/push';
-import { saveForDay } from '../data/actions';
-import { toneVars } from '../data/tone';
 import {
-  closeSheet, friendName, friendOf, hasNoDay, logOn, markSeen, notifications, otherDay, recommend, scheduledOn, setSetting, todayKey, toast, undoPoint, useData, useStore, userName, type Sheet as SheetSpec
+  closeSheet, friendName, friendOf, markSeen, notifications, otherDay, recommend, setSetting, todayKey, toast, undoPoint, useData, useStore, userName, type Sheet as SheetSpec
 } from '../data/store';
 import type { Notification } from '../data/types';
-import { addDays } from '../data/dates';
 import { pickOf } from '../data/picks';
 import { go } from '../router';
 import { byLine } from '../components/AlbumPicker';
@@ -23,7 +20,6 @@ import { MoodPick } from '../components/MoodPick';
 import { playInApp } from '../components/PlayLink';
 import { onPopup } from '../data/usage';
 import { CTRL_ENTER, Menu, Sheet, SheetLeaving, useCtrlEnter } from '../components/Sheet';
-import { Title } from '../components/Title';
 import { BoneRow, Empty, IconButton, say, Stars } from '../components/ui';
 import { AskSheet } from './AskSheet';
 import { LogSheet } from './LogSheet';
@@ -58,7 +54,6 @@ export function SheetHost() {
     case 'choose': body = <ChooseSheet key={`c-${s.title}`} spec={s} />; break;
     case 'ask': body = <AskSheet key={`a-${s.title}`} title={s.title} text={s.text} yes={s.yes} no={s.no} danger={s.danger} onNo={() => { closeSheet(); s.onNo?.(); }} onYes={() => { closeSheet(); s.onYes(); }} />; break;
     case 'know': body = <KnowSheet key="k" />; break;
-    case 'shuffle': body = <Shuffle key="s" />; break;
     case 'log': body = <LogSheet key={`l-${s.albumId ?? ''}-${s.editId ?? ''}`} spec={s} />; break;
   }
   return <SheetLeaving.Provider value={!ui.sheet}>{body}</SheetLeaving.Provider>;
@@ -207,41 +202,6 @@ function KnowSheet() {
 }
 
 // ---------------------------------------------------------------------------
-
-/** Pick for me: one album from the ones without a day. */
-function Shuffle() {
-  const { state } = useData();
-  const { bp, w } = useSize();
-  const me = state.me;
-  const pool = state.later.filter((i) => i.userId === me && hasNoDay(i, todayKey())).map((i) => i.albumId);
-  const any = (not?: string) => {
-    const left = pool.length > 1 ? pool.filter((id) => id !== not) : pool;
-    return left[Math.floor(Math.random() * left.length)];
-  };
-  const [id, setId] = useState(() => any());
-  const a = id ? album(id) : null;
-  // The first day that's still free, which is nearly always today.
-  let day = todayKey();
-  while (logOn(state, me, day) || (scheduledOn(state, me, day) && scheduledOn(state, me, day)!.albumId !== id)) day = addDays(day, 1);
-  const phone = bp === 'phone';
-  if (!a) return null;
-  const x = <IconButton icon="x" className={phone ? 'ink-box' : ''} size={phone ? 24 : 26} stroke={2.3} label="Close" onClick={closeSheet} />;
-  const width = phone ? w - 32 : bp === 'desktop' ? 300 : 246;
-  return (
-    <Sheet label="Picked for you" className="tone shuffle" style={toneVars(a.cover.bg)}>
-      <div className="shuffle-cover" key={id}><Cover album={a} px={460} />{phone && x}</div>
-      <div className="shuffle-text">
-        {!phone && <div className="shuffle-x">{x}</div>}
-        <Title text={a.title} as="h2" w={width} h={phone ? 72 : bp === 'desktop' ? 162 : 92} max={phone ? 34 : bp === 'desktop' ? 52 : 40} min={18} />
-        <div className="log-by">{byLine(a)}</div>
-        <div className="shuffle-btns">
-          <button type="button" className="btn ink" onClick={() => { closeSheet(); saveForDay(a.id, day); if (day === todayKey()) go('/today'); }}>{day === todayKey() ? 'Listen today' : `Save for ${fmtDay(day)}`}</button>
-          <button type="button" className="btn ink-soft" disabled={pool.length < 2} onClick={() => setId(any(id))}>Another</button>
-        </div>
-      </div>
-    </Sheet>
-  );
-}
 
 /** Opens the keyboard along with the page that adds albums. */
 export const addAlbums = () => {

@@ -23,6 +23,7 @@ import { YearPicture } from '../components/Tiny';
 import { Title } from '../components/Title';
 import { TrackLine } from '../components/Tracks';
 import { BellButton, FionaButton, Bone, Empty, MeButton, StarInput, Stars, Words } from '../components/ui';
+import { openPick } from './Pick';
 
 /** What today looks like for you. */
 type Day = { kind: 'ask' | 'before' | 'wait' } | { kind: 'done'; log: Log } | { kind: 'planned'; a: Album };
@@ -131,6 +132,7 @@ function Ask({ w, h, short, before, wait, stacked }: { w: number; h: number; sho
         <div className="ask-saved">
           <div className="ask-links">
             {saved.length > 0 && <a href="#/later" className="ask-more">Listen later<Icon name="right" size={phone ? 18 : 20} stroke={2.6} /></a>}
+            {saved.length > 1 && <button type="button" className="ask-more" onClick={openPick}>Pick one<Icon name="right" size={phone ? 18 : 20} stroke={2.6} /></button>}
             {kept.length > 0 && <button type="button" className="ask-more" onClick={() => openSheet({ kind: 'log', date })}>Reserve<Icon name="right" size={phone ? 18 : 20} stroke={2.6} /></button>}
           </div>
           <div className="ask-strip">
