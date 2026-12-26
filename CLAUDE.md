@@ -17,7 +17,7 @@ These are agreed on and drawn. They're also the measure for anything new:
 - **The album page** knows who made it and where, and what else they've both heard by the same hands or from the same year.
 - **A month becomes a poster**, loved albums larger. Twelve make the year. The numbers, the calendar and the rest of the month are under it.
 - **Listening**: the song that's playing, a heart and a line for each. With Spotify connected it follows along, without it you tap the song, and the page is the same.
-- **Say it**: fifteen seconds of voice instead of a written review, and on Sunday a small radio show of the week.
+- **Say it**: fifteen seconds of voice instead of a written review.
 - **This or that**: two covers, one tap, and slowly a real order.
 - **One album for both** on a Sunday, ratings opened together.
 - **Where you haven't been**: a map of genres and years with its empty places.
