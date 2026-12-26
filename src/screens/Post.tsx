@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { logWhen, parseStamp, relDay } from '../data/dates';
 import { useSaw } from '../data/front';
 import { useSize } from '../data/media';
@@ -8,12 +8,13 @@ import { back } from '../router';
 import { Composer } from '../components/Composer';
 import { Cover } from '../components/Cover';
 import { Icon } from '../components/Icon';
-import { By, Heart, LogBlock, openAlbum, Opens, Rating, Said, viewOf, Who } from '../components/Log';
+import { Ask, Verdict } from '../components/Guess';
+import { By, Heart, LogBlock, openAlbum, Opens, Said, viewOf, Who } from '../components/Log';
 import { BackBar, Page } from '../components/Page';
 import { Title } from '../components/Title';
 import { Empty, IconButton } from '../components/ui';
 
-/** One log and its comments, in the album's colour. */
+/** One log and its comments, in the album's colour. Theirs asks what you think they gave it before it says so. */
 export function Post({ logId }: { logId: string }) {
   const { state, ready } = useData();
   const { bp, w, h } = useSize();
@@ -26,6 +27,36 @@ export function Post({ logId }: { logId: string }) {
   if (ready) here.current ??= new Set(comments.map((c) => c.id));
   const last = comments.at(-1)?.id;
   const newest = useRef(last);
+  const hidden = !!log && viewOf(state, log).hidden;
+  /** It was hidden when you came, so what you see now has just been shown. */
+  const asked = useRef(false);
+  if (hidden) asked.current = true;
+  /** Opened for its comments: then the rating takes a single line. Settled once, so nothing moves while you write the first one. */
+  const talked = useRef<boolean | null>(null);
+  if (ready && log) talked.current ??= comments.length > 0;
+  /** Where the page's cover was just before the rating was shown. */
+  const was = useRef<DOMRect | null>(null);
+  const cover_ = () => end.current?.closest('.page')?.querySelector<HTMLElement>('[data-slot="post"]');
+  const before = () => { was.current = cover_()?.getBoundingClientRect() ?? null; };
+
+  // On a phone the cover makes room for the number, and goes there from where it was.
+  useLayoutEffect(() => {
+    const from = was.current;
+    const el = cover_();
+    was.current = null;
+    if (hidden || !from || !el) return;
+    el.closest('.frame-scroll')?.scrollTo(0, 0);
+    const to = el.getBoundingClientRect();
+    if (Math.abs(to.width - from.width) < 2 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const frame = el.closest<HTMLElement>('.frame');
+    const move = el.animate(
+      [{ transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width})` }, { transform: 'none' }],
+      { duration: 460, easing: 'cubic-bezier(.32, .72, 0, 1)' }
+    );
+    // It passes under the bar and over the words, which come in behind it.
+    frame?.setAttribute('data-making-room', '');
+    move.onfinish = move.oncancel = () => frame?.removeAttribute('data-making-room');
+  }, [hidden]);
 
   // A new comment: scroll so it sits just above the comment line.
   useEffect(() => {
@@ -42,25 +73,50 @@ export function Post({ logId }: { logId: string }) {
   const { a } = v;
   const edit = v.mine && <button type="button" className="text-btn" onClick={() => openSheet({ kind: 'log', editId: log.id })}>Edit</button>;
   const talk = (
-    <section className="coms" aria-label="Comments">
+    <section className={v.pick || comments.length ? 'coms' : undefined} aria-label="Comments">
       {v.pick && <Picked rec={v.pick} />}
-      {comments.length ? <Comments list={comments} here={here.current} /> : !v.pick && <p className="soft">No comments yet</p>}
+      <Comments list={comments} here={here.current} />
       <div ref={end} />
     </section>
   );
   const write = <Composer key={log.id} id={log.id} onSend={(t) => addComment(log.id, t)} />;
   const goBack = () => back('/feed');
 
+  const when = logWhen(log.createdAt, log.date, todayKey());
+  /** The question, or the answer and what goes with it, `room` wide. */
+  const inRow = !asked.current && !!talked.current;
+  const rating = (room: number, q: number, star: number, number: number, said: number, heart = false) => (v.hidden
+    ? <Ask v={v} w={room} q={q} star={star} end={heart && <Heart v={v} size={24} />} before={before} />
+    : <Verdict v={v} w={room} star={inRow ? (bp === 'phone' ? 28 : 38) : star} size={inRow ? (bp === 'phone' ? 72 : 100) : number} row={inRow} fresh={asked.current} after={<Said v={v} mood="all" size={said} className="talk-said" />} />);
+
   if (bp === 'phone') {
+    const room = w - 32;
+    const star = Math.min(62, Math.floor((room - 28) / 5));
+    // What's left under the small cover for the number, with the stars and some of what was said still in view.
+    const number = Math.round(Math.max(96, Math.min(214, w * 0.55, h - 504)));
+    const all = rating(room, 28, star, number, log.review.length > 200 ? 17 : 21, v.hidden && h - w >= 370);
+    // The whole cover, where the question fits under it.
+    if (v.hidden && h - w >= 370) {
+      return (
+        <Page noTabs color={a.cover.bg} over past={w - 60} bar={<BackBar title={a.title} late onBack={goBack} />} foot={write}>
+          <button type="button" className="flat ask-cover" aria-label={`${a.title}, the album`} style={{ height: w }} onClick={() => openAlbum(a.id)}><Cover album={a} px={w} slot="post" /></button>
+          <div className="ask-head">
+            <Who v={v} when={when} size={15} room={room} page />
+            <Opens className="ask-name" label={`${a.title}, the album`} onClick={() => openAlbum(a.id)}><Title text={a.title} as="h1" w={room} h={40} max={34} min={20} track={-0.03} /></Opens>
+          </div>
+          {all}
+          {talk}
+        </Page>
+      );
+    }
     return (
       <Page noTabs color={a.cover.bg} past={64} bar={<BackBar title={a.title} late onBack={goBack}>{edit}</BackBar>} foot={write}>
-        <LogBlock log={log} slot="post" w={w} page />
+        <LogBlock log={log} slot="post" w={w} page>{all}</LogBlock>
         {talk}
       </Page>
     );
   }
 
-  const when = logWhen(log.createdAt, log.date, todayKey());
   const name = (width: number, height: number, max: number, one?: number) => (
     <Opens className="talk-name" label={`${a.title}, the album`} onClick={() => openAlbum(a.id)}>
       <Title text={a.title} as="h1" w={width} h={height} max={max} one={one} min={22} track={-0.035} />
@@ -70,20 +126,20 @@ export function Post({ logId }: { logId: string }) {
 
   if (bp === 'desktop') {
     const half = Math.floor(w / 2);
+    const room = Math.min(620, half - 56);
     return (
       <Page noTabs color={a.cover.bg} className="split">
         <div className="split-half">
-          <button type="button" className="flat" aria-label={`${a.title}, the album`} style={{ height: Math.min(half, h - 216) }} onClick={() => openAlbum(a.id)}><Cover album={a} px={half} slot="post" /></button>
+          <button type="button" className="flat" aria-label={`${a.title}, the album`} style={{ height: Math.min(half, h - 176) }} onClick={() => openAlbum(a.id)}><Cover album={a} px={half} slot="post" /></button>
           <BackBox onBack={goBack} />
           <div className="talk-head">
             <div className="talk-who"><Who v={v} when={when} size={17} page /><Heart v={v} size={26} /></div>
             {name(half - 56, 56, 52)}
-            <div className="talk-stars"><Rating v={v} size={38} text={18} /></div>
           </div>
         </div>
         <div className="split-half talk">
           <div className="talk-top">{edit}</div>
-          <div className="talk-scroll"><Said v={v} mood="all" size={reading(log)} className="talk-said" />{talk}</div>
+          <div className="talk-scroll">{rating(room, Math.min(52, Math.round(half / 13)), Math.min(104, Math.floor((room - 48) / 5)), Math.round(Math.min(300, half * 0.42, h * 0.32)), reading(log))}{talk}</div>
           {write}
         </div>
       </Page>
@@ -97,12 +153,11 @@ export function Post({ logId }: { logId: string }) {
         <button type="button" className="flat" aria-label={`${a.title}, the album`} onClick={() => openAlbum(a.id)}><Cover album={a} size={cover} slot="post" /></button>
         <div className="album-side">
           <Who v={v} when={when} size={17} room={w - cover - 44} page />
-          {name(w - cover - 44, 154, 48, 36)}
-          <div className="talk-stars"><Rating v={v} size={Math.min(40, Math.floor((w - cover - 60) / 5))} text={18} /></div>
+          {name(w - cover - 44, 210, 56, 40)}
           <div className="to-end talk-who">{edit || <span />}<Heart v={v} size={26} /></div>
         </div>
       </div>
-      <Said v={v} mood="all" size={reading(log) - 2} className="talk-said" />
+      {rating(Math.min(560, w - 56), 44, 92, 240, reading(log) - 2)}
       {talk}
     </Page>
   );

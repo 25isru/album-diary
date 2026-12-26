@@ -9,7 +9,7 @@ import { deviceName, useSize } from '../data/media';
 import { usePush } from '../data/push';
 import { defaultSettings, friendName, openSheet, setName, setSetting, todayKey, useData, userName } from '../data/store';
 import { AMBER, toneVars } from '../data/tone';
-import { back } from '../router';
+import { back, go } from '../router';
 import { Icon } from '../components/Icon';
 import { BackBar, Page } from '../components/Page';
 import { Switch } from '../components/ui';
@@ -63,6 +63,7 @@ export function SettingsScreen() {
       <button type="button" className="set-row" onClick={() => openSheet({ kind: 'play' })}><span>Play in</span><span className="set-end soft">{s.playIn || 'Choose'}<Icon name="down" size={15} stroke={2.4} /></span></button>
       {row('Fiona', <Switch label="Fiona" on={cat} onChange={() => { setCat(!cat); setSetting('cat', !cat); }} />)}
       {!demo && row('Share usage', <Switch label="Share usage" on={!!s.usage} onChange={() => setSetting('usage', !s.usage)} />, 'Taps, searches, speed and errors')}
+      <button type="button" className="set-row" onClick={() => go('/mic')}><span>Microphone<span className="sub">Try it, nothing is kept</span></span><Icon name="right" size={18} /></button>
       {row('Demo', <Switch label="Demo" on={demo} onChange={() => setDemo(!demo)} />, 'A whole year of made-up logs')}
       {bp !== 'desktop' && <button type="button" className="set-row danger" onClick={signOut}>Sign out</button>}
     </div>

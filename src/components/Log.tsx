@@ -12,7 +12,7 @@ import { Icon } from './Icon';
 import { MoodLine } from './Mood';
 import { Title } from './Title';
 import { TrackLine } from './Tracks';
-import { Stars } from './ui';
+import { Star, Stars } from './ui';
 
 // One log, as a block in its album's colour. Here are the parts; the phone's block, and the wide ones for the feed.
 
@@ -66,7 +66,9 @@ export function By({ a, year, after = '', className = 'by', style }: { a: Album;
   );
 }
 
+/** What they gave it is a guess first, on its own page. What's in the reserve has no page, so it's simply shown. */
 export function ShowRating({ v, size = 15 }: { v: LogView; size?: number }) {
+  if (!v.log.id.startsWith('kept-')) return <button type="button" className="show" style={{ fontSize: size }} aria-label={`Guess ${v.who}’s rating of ${v.a.title}`} onClick={() => openLog(v.log.id)}><Star part={-1} size={21} />Guess rating</button>;
   return <button type="button" className="show" style={{ fontSize: size }} aria-label={`Show ${v.who}’s rating of ${v.a.title}`} onClick={() => show(v.log.id)}><Icon name="eye" size={19} />Show rating</button>;
 }
 
@@ -135,9 +137,9 @@ export function Said({ v, size = 17, mood, className = '' }: { v: LogView; size?
   );
 }
 
-/** The phone's block: cover, who and what, the rating; the review and track below. `page` is the log's own page. */
-export function LogBlock({ log, slot, when, w, cover: most = 132, title = 24, acts = true, page }: {
-  log: Log; slot: string; when?: string; w: number; cover?: number; title?: number; acts?: boolean; page?: boolean;
+/** The phone's block: cover, who and what, the rating; the review and track below. On the log's own page (`page`) the rating is what's below, as `children`. */
+export function LogBlock({ log, slot, when, w, cover: most = 132, title = 24, acts = true, page, children }: {
+  log: Log; slot: string; when?: string; w: number; cover?: number; title?: number; acts?: boolean; page?: boolean; children?: ReactNode;
 }) {
   const { state } = useData();
   const v = viewOf(state, log);
@@ -159,10 +161,10 @@ export function LogBlock({ log, slot, when, w, cover: most = 132, title = 24, ac
         </button>
         <div className="block-body" style={{ height: cover }}>
           <Opens className="block-text" label={page ? `${a.title}, the album` : a.title} onClick={open}>{text}</Opens>
-          <div className="block-foot"><Rating v={v} size={w < 340 ? 15 : 17} />{acts && (page ? <span className="acts"><Heart v={v} size={21} /></span> : <Acts v={v} size={21} />)}</div>
+          <div className="block-foot">{page ? <span className="page-heart"><Heart v={v} size={23} /></span> : <><Rating v={v} size={w < 340 ? 15 : 17} />{acts && <Acts v={v} size={21} />}</>}</div>
         </div>
       </div>
-      <Said v={v} mood={page ? 'all' : 'short'} className="block-said" />
+      {page ? children : <Said v={v} mood="short" className="block-said" />}
     </article>
   );
 }

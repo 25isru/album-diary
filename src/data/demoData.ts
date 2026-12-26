@@ -412,6 +412,7 @@ export function demoState(base: State, friend: UserId, { told, passed, left }: Y
   const recs: Rec[] = [];
   const later: LaterItem[] = [];
   const revealed: string[] = [];
+  const guesses: Record<string, number> = {};
   const reserve: Kept[] = [];
   const settle = (day: string) => day <= today;
   for (const { log, comments: said, seen, rec, saved, kept } of told) {
@@ -422,7 +423,13 @@ export function demoState(base: State, friend: UserId, { told, passed, left }: Y
       const createdAt = theirs && log.createdAt > now ? pushed(now, -40) : log.createdAt;
       logs.push({ ...log, ...(kept && { heard: kept.slice(0, 10) }), createdAt: createdAt < today && theirs ? `${today}T00:00:00` : createdAt, likes: log.likes.filter((l) => l.at <= now) });
       comments.push(...said.filter((c) => c.createdAt <= now));
-      if (seen && settle(seen)) revealed.push(`${log.userId === me ? friend : me}:${log.id}`);
+      if (seen && settle(seen)) {
+        const key = `${log.userId === me ? friend : me}:${log.id}`;
+        revealed.push(key);
+        // Mostly close, sometimes far off. Now and then nobody feels like guessing.
+        const off = [0, -0.5, 1, 0.5, null, 0, -1, 0.5, -0.5, 1.5, null, 0][[...log.id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 997, 7) % 12];
+        if (off !== null) guesses[key] = Math.min(5, Math.max(0.5, log.rating + off));
+      }
     }
     if (rec && rec.createdAt <= now) recs.push({ ...rec, status: there ? 'logged' : 'pending' });
     if (kept && kept <= now && !there) {
@@ -452,7 +459,7 @@ export function demoState(base: State, friend: UserId, { told, passed, left }: Y
   return {
     ...base,
     users: { ...base.users, [me]: { ...base.users[me], joined: `${YEAR_START}T09:00:00` }, [friend]: { ...base.users[friend], joined: `${YEAR_START}T09:20:00` } },
-    logs, comments, recs, later, signs, reserve, revealed,
+    logs, comments, recs, later, signs, reserve, revealed, guesses,
     lastSeen: { [me]: `${addDays(today, -1)}T12:00:00`, [friend]: `${addDays(today, -1)}T12:00:00` },
     read: {}
   };

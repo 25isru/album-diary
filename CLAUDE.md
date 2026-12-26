@@ -6,6 +6,25 @@ Two friends, one album a day each, all of 2027. This page is only what the code 
 - Small fixes: just do them. Bigger changes to how it looks or works: a picture first, and build after a yes.
 - Look at the result on every size, not only at whether the tests pass.
 
+## What it should be
+
+Very creative, very unique, extremely polished: what a small team makes when it works on something it loves for a year or two. An idea is good when only this app could have it, because it's about these two people and their albums. Finish one in every state and on every size before the next.
+
+These are agreed on and drawn. They're also the measure for anything new:
+
+- **Guess the rating** before the other's is shown.
+- **Choosing**: covers to flick through, each one playing.
+- **The album page** knows who made it and where, and what else they've both heard by the same hands or from the same year.
+- **A month becomes a poster**, loved albums larger. Twelve make the year.
+- **Listening**: the song that's playing, a heart and a line for each. Spotify says which song it is.
+- **Say it**: fifteen seconds of voice instead of a written review, and on Sunday a small radio show of the week.
+- **This or that**: two covers, one tap, and slowly a real order.
+- **One album for both** on a Sunday, ratings opened together.
+- **Where you haven't been**: a map of genres and years with its empty places.
+- **Still?** An old rating, asked again half a year later.
+- **The other one is listening**, right now, and what you write arrives while it plays.
+- **Fiona finds one** neither has heard, and keeps score of how often she was right.
+
 ## How it hangs together
 
 - React 19 and Vite, no other libraries on the page but Firebase. TypeScript everywhere. No linter: `npm run typecheck`.

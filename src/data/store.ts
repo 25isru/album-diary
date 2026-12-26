@@ -66,7 +66,7 @@ export interface Snapshot {
   ui: UI;
 }
 
-const emptyState = (me: UserId = ''): State => ({ me, users: {}, logs: [], comments: [], recs: [], later: [], signs: [], reserve: [], revealed: [], lastSeen: {}, read: {}, settings: {} });
+const emptyState = (me: UserId = ''): State => ({ me, users: {}, logs: [], comments: [], recs: [], later: [], signs: [], reserve: [], revealed: [], guesses: {}, lastSeen: {}, read: {}, settings: {} });
 
 let state: State = emptyState();
 export const getState = (): State => state;
@@ -255,7 +255,8 @@ const mineOf = (s: State, me: UserId) => ({
   settings: s.settings[me],
   lastSeen: s.lastSeen[me],
   read: s.read[me],
-  revealed: s.revealed.filter((k) => k.startsWith(`${me}:`)).map((k) => k.slice(me.length + 1))
+  revealed: s.revealed.filter((k) => k.startsWith(`${me}:`)).map((k) => k.slice(me.length + 1)),
+  guesses: Object.fromEntries(Object.entries(s.guesses).filter(([k]) => k.startsWith(`${me}:`)).map(([k, r]) => [k.slice(me.length + 1), r]))
 });
 
 /** Write what an action changed: your own documents, plus likes, pick statuses and which signs you've seen. */
@@ -487,6 +488,7 @@ export function startSession(user: SessionUser) {
     const lastSeen: Record<UserId, string> = {};
     const read: Record<UserId, string[]> = {};
     const revealed: string[] = [];
+    const guesses: Record<string, number> = {};
     const raw: Record<UserId, Record<string, unknown>> = {};
     for (const d of snap.docs) {
       const x = d.data();
@@ -498,14 +500,15 @@ export function startSession(user: SessionUser) {
       if (typeof x.lastSeen === 'string') lastSeen[d.id] = x.lastSeen; // none yet: everything is new
       if (Array.isArray(x.read)) read[d.id] = x.read as string[];
       for (const logId of (x.revealed ?? []) as string[]) revealed.push(`${d.id}:${logId}`);
+      for (const [logId, r] of Object.entries((x.guesses ?? {}) as Record<string, number>)) guesses[`${d.id}:${logId}`] = r;
     }
     if (!snap.metadata.fromCache) {
       reached = true;
       setOffline(false);
     }
     if (keep && !live && snap.metadata.fromCache && !snap.size) return;
-    if (!same([state.users, state.settings, state.lastSeen, state.read, state.revealed], [users, settings, lastSeen, read, revealed])) {
-      state = { ...state, users, settings, lastSeen, read, revealed };
+    if (!same([state.users, state.settings, state.lastSeen, state.read, state.revealed, state.guesses], [users, settings, lastSeen, read, revealed, guesses])) {
+      state = { ...state, users, settings, lastSeen, read, revealed, guesses };
       emit();
     }
     const mine = users[user.uid];
@@ -852,6 +855,14 @@ export function reveal(logId: string) {
   const key = `${state.me}:${logId}`;
   if (!state.revealed.includes(key)) commit({ ...state, revealed: [...state.revealed, key] });
 }
+
+/** What you think they gave it. Then you see what it was. */
+export function guess(logId: string, rating: number) {
+  const key = `${state.me}:${logId}`;
+  if (state.revealed.includes(key)) return;
+  commit({ ...state, revealed: [...state.revealed, key], guesses: { ...state.guesses, [key]: rating } });
+}
+export const guessOn = (s: State, u: UserId, log: Log): number | undefined => s.guesses[`${u}:${log.id}`];
 
 export function toggleLike(logId: string) {
   const me = state.me;

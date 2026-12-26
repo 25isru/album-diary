@@ -17,6 +17,7 @@ import { Fiona } from './screens/Fiona';
 import { Signs } from './screens/Signs';
 import { Later } from './screens/Later';
 import { Library } from './screens/Library';
+import { Mic } from './screens/Mic';
 import { MonthScreen } from './screens/Month';
 import { Post } from './screens/Post';
 import { Search } from './screens/Search';
@@ -53,6 +54,7 @@ function pageFor(path: string): ReactNode {
     case 'month': return <MonthScreen id={id} />;
     case 'settings': return <SettingsScreen />;
     case 'search': return <Search />;
+    case 'mic': return <Mic />;
     case 'fiona': return id === 'signs' ? <Signs /> : <Fiona />;
     default: return null;
   }

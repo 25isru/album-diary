@@ -150,6 +150,9 @@ html { caret-color: var(--amber); }
 }
 .mainbar:focus-visible { outline-offset: -7px; }
 .mainbar:disabled { color: color-mix(in srgb, var(--c) 50%, var(--ink)); }
+/* Held down to talk. A finger that moves a little is still on it. */
+.hold { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.hold.held { background: color-mix(in srgb, var(--ink) 80%, var(--c)); }
 
 .field { height: 48px; padding: 0 0 0 14px; display: flex; align-items: center; gap: 10px; width: 100%; border-radius: 4px; background: var(--up); color: #f4f3f1; font-size: 17px; cursor: text; }
 .field:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: -2px; }
@@ -388,6 +391,8 @@ nav.side::-webkit-scrollbar { display: none; }
   .block-foot .act.from { min-width: 0; padding: 0 2px; gap: 5px; }
   .block-foot .show { font-size: 14px !important; gap: 5px; }
 }
+.page-heart { margin-left: -8px; }
+.page-heart .act.from { padding: 0 8px; }
 .block-said { padding: 13px 16px 16px; }
 .block-said:has(.track, .mood-line) { padding-bottom: 3px; }
 .block-said > :is(.track, .mood-line, .said-row):first-child { margin-top: -9px; }
@@ -514,15 +519,13 @@ section.half { position: static; width: auto; display: flex; flex-direction: col
 .talk-head { padding: 14px 28px 0; }
 .talk-who { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
 .talk-who .act { margin-right: -8px; }
-.talk-stars { margin-top: 12px; min-height: 40px; }
 .talk-name .by { font-size: 19px; line-height: 26px; margin-top: 4px; }
 .talk-top { height: 72px; flex: none; padding: 0 18px; display: flex; align-items: center; justify-content: flex-end; }
 .talk-top .text-btn { font-size: 18px; }
-.talk-said { padding: 0 28px 20px; }
+.talk-said { padding: 20px 28px; }
+.phone .talk-said { padding: 16px 16px 14px; }
 .talk-said .track { margin-top: 8px; }
-.tablet .talk-said { padding-top: 22px; }
 .coms { padding-bottom: 18px; border-top: 1px solid var(--rule); }
-.coms > .soft { padding: 22px 16px; font-size: 17px; }
 .com { padding: 12px 16px 0; }
 .com > div { font-size: 16px; line-height: 21px; }
 .com > div .soft { font-size: 14px; margin-left: 3px; }
@@ -538,7 +541,6 @@ section.half { position: static; width: auto; display: flex; flex-direction: col
 :is(.tablet, .desktop) .com > div { font-size: 18px; line-height: 25px; }
 :is(.tablet, .desktop) .com > div .soft { font-size: 15px; }
 :is(.tablet, .desktop) .com p { font-size: 19px; line-height: 28px; }
-:is(.tablet, .desktop) .coms > .soft { padding: 24px 28px; font-size: 19px; }
 
 .composer { flex: none; display: flex; background: var(--band); padding-bottom: min(28px, var(--safe)); }
 .frame.typing .composer { padding-bottom: 0; }
@@ -1378,3 +1380,42 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; touch-action: man
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- guessing what the other gave it ---------- */
+.ask-cover { display: block; width: 100%; }
+.ask-cover > .cover { width: 100%; height: 100%; aspect-ratio: auto; }
+[data-making-room] > .bar { background: none; }
+[data-making-room] .cover[data-slot='post'] { z-index: 2; transform-origin: 0 0; }
+[data-making-room] .block-body { animation: fade 0.3s 0.14s both; }
+.ask-head { padding: 14px 16px 0; display: flex; flex-direction: column; }
+.ask-them { padding: 28px 16px 6px; }
+/* A swipe up or down still scrolls. Sideways is a guess. */
+.guess-stars { display: flex; justify-content: space-between; padding: 12px 0; border-radius: 4px; cursor: pointer; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.ask-foot { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
+.ask-foot .show { font-size: 16px; }
+.ask-foot .act { margin-right: -8px; }
+.verdict { padding: 26px 16px 0; }
+.verdict-n { display: block; overflow: visible; letter-spacing: -0.06em; margin-left: -0.045em; font-variant-numeric: tabular-nums; }
+.verdict-stars { display: flex; justify-content: space-between; }
+.verdict-stars.right > .star { animation: pop 0.42s cubic-bezier(.2, .8, .2, 1); }
+.verdict-stars.right > .star:nth-child(2) { animation-delay: 0.04s; }
+.verdict-stars.right > .star:nth-child(3) { animation-delay: 0.08s; }
+.verdict-stars.right > .star:nth-child(4) { animation-delay: 0.12s; }
+.verdict-stars.right > .star:nth-child(5) { animation-delay: 0.16s; }
+.verdict-g { position: relative; height: 38px; font-size: 16px; line-height: 22px; font-weight: 600; white-space: nowrap; }
+.verdict-g > i { position: absolute; top: 5px; margin-left: -7px; border: 7px solid transparent; border-top: 0; border-bottom: 8px solid var(--ink); }
+.verdict-g > span { position: absolute; top: 16px; }
+.verdict.in-row { display: flex; align-items: center; gap: 16px; padding-top: 18px; }
+.verdict.in-row p { margin-top: 4px; font-size: 15px; line-height: 20px; }
+.not-yet { visibility: hidden; }
+:is(.tablet, .desktop) :is(.ask-them, .verdict) { padding-left: 28px; padding-right: 28px; }
+:is(.tablet, .desktop) .ask-foot .show { font-size: 18px; }
+
+/* ---------- something said ---------- */
+.wave { display: flex; align-items: center; }
+.wave > i { flex: none; height: 100%; border-radius: 2px; background: currentcolor; }
+.clip { display: flex; align-items: center; gap: 16px; height: 60px; width: 100%; }
+.clip-t { width: 46px; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.mic { margin: auto; padding: 12px 0 40px; display: flex; flex-direction: column; gap: 28px; min-height: 340px; }
+.mic-t { letter-spacing: -0.05em; font-variant-numeric: tabular-nums; }
+.tablet .mic, .desktop .mic { min-height: 520px; }

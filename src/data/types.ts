@@ -158,6 +158,8 @@ export interface State {
   reserve: Kept[];
   /** `${viewer}:${logId}` for ratings the viewer has revealed. */
   revealed: string[];
+  /** What someone thought the other gave it, by the same key. */
+  guesses: Record<string, number>;
   /** When you last closed the bell, and what under it you've seen since then without opening it. */
   lastSeen: Record<UserId, string>;
   read: Record<UserId, string[]>;

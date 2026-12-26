@@ -17,10 +17,11 @@ const HALF = '12,2 12,17.4 5.8,21 7.3,14 2,9.3 9.1,8.6';
 /** 3.5 → "3½", 0.5 → "½". */
 export const say = (r: number): string => `${Math.floor(r) || (r % 1 ? '' : 0)}${r % 1 ? '½' : ''}`;
 
-function Star({ part, size }: { part: number; size?: number }) {
+/** `part`: 1, 0.5 or 0 of it. Less than nothing is only its outline, still to be filled in. */
+export function Star({ part, size }: { part: number; size?: number }) {
   return (
     <svg className="ic" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
-      <polygon points={FULL} fill="currentColor" fillOpacity={part >= 1 ? 1 : 0.24} />
+      {part < 0 ? <polygon points={FULL} fill="none" stroke="currentColor" strokeWidth={2} strokeLinejoin="round" /> : <polygon points={FULL} fill="currentColor" fillOpacity={part >= 1 ? 1 : 0.24} />}
       {part === 0.5 && <polygon points={HALF} fill="currentColor" />}
     </svg>
   );
