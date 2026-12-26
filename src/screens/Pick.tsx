@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type RefObject } from 'react';
 import { album } from '../data/albums';
 import { saveForDay, scheduledFor } from '../data/actions';
 import { addDays, fmtDay, YEAR_END, YEAR_START } from '../data/dates';
@@ -6,9 +6,9 @@ import { deal, dealtAt, onward, stopAt } from '../data/deck';
 import { lineWidth } from '../data/fit';
 import { yearAndGenres } from '../data/genres';
 import { useSize } from '../data/media';
-import { findTrack, loadMany, loadTracks, useTracks, type Track } from '../data/music';
+import { findTrack, lengthOf, loadMany, loadTracks, useTracks, type Track } from '../data/music';
 import { playPreview, stopPreview, togglePreview, usePreview, warm } from '../data/player';
-import { friendOf, isHidden, logOn, logsOf, scheduledOn, sheetOpen, todayKey, useData, userName } from '../data/store';
+import { friendOf, getState, isHidden, logOn, logsOf, scheduledOn, sheetOpen, todayKey, useData, userName } from '../data/store';
 import { toneVars } from '../data/tone';
 import type { Album, State } from '../data/types';
 import { used } from '../data/usage';
@@ -17,7 +17,7 @@ import { Cover } from '../components/Cover';
 import { openAlbum, openArtist } from '../components/Log';
 import { BackBar, Page } from '../components/Page';
 import { Title } from '../components/Title';
-import { Glyph, HowLong } from '../components/Tracks';
+import { fmtLength, Glyph, HowLong } from '../components/Tracks';
 import { Bone, Empty, useStrip, Words } from '../components/ui';
 import { addAlbums } from '../sheets/Sheets';
 
@@ -50,6 +50,20 @@ function freeDay(s: State, id: string): string | null {
   return day <= YEAR_END ? day : null;
 }
 
+const BAR = { phone: 0, tablet: 96, desktop: 84 };
+/** What's under the covers in the row along the bottom, and above them. */
+const UNDER = 52;
+/**
+ * On a computer, and on a tablet on its side: one big cover with its words beside it, and the others small in a row along
+ * the bottom. Null where there's no room for words beside a cover.
+ */
+function beside(w: number, h: number, others: boolean): { cover: number; cell: number } | null {
+  const least = others ? Math.round(Math.max(76, Math.min(124, h * 0.145))) + UNDER : 0;
+  const cover = Math.floor(Math.min(h - least, w * 0.6));
+  const rest = h - cover;
+  return cover < 200 || w - cover < 340 || rest > 312 ? null : { cover, cell: others ? rest - UNDER : 0 };
+}
+
 /** Which album today: covers to flick through, and the one in the middle fills the page with its colour and plays. */
 export function Pick() {
   const { ready } = useData();
@@ -75,10 +89,11 @@ function Deck() {
 
   // On a low window the title needs the room more than the cover does.
   const tall = h - (useStrip() ? 44 : 0);
-  const size = Math.round(Math.min(w - (phone ? 70 : 160), tall * (phone ? 0.42 : 0.43)));
-  const step = size + (phone ? 7 : 8);
-  // It goes round: after the last comes the first one again, so there's always one on either side.
   const n = ids.length;
+  const side = phone ? null : beside(w, tall - BAR[bp], n > 1);
+  const size = side?.cover ?? Math.round(Math.min(w - (phone ? 70 : 160), tall * (phone ? 0.42 : 0.48)));
+  const step = size + (side ? 0 : phone ? 7 : 8);
+  // It goes round: after the last comes the first one again, so there's always one on either side.
   const rounds = n > 1 ? Math.ceil(80 / n) : 0;
   const count = n * (rounds * 2 + 1);
   /** The place in the middle round for the album you're at, or for the next one that's in this list. */
@@ -98,6 +113,7 @@ function Deck() {
   const under = useRef<HTMLElement>(null);
   const over = useRef<HTMLElement>(null);
   const text = useRef<HTMLDivElement>(null);
+  const small = useRef<HTMLDivElement>(null);
   const live = useRef({ ids, step, at, aim: at, timer: 0, x: at, t: 0, by: 1, moving: false, lit: [] as HTMLElement[] });
   live.current.ids = ids;
   live.current.step = step;
@@ -120,6 +136,9 @@ function Deck() {
     for (const e of L.lit) if (!lit.includes(e)) e.style.removeProperty('--on');
     lit.forEach((e, k) => e.style.setProperty('--on', String(Math.max(0, 1 - Math.abs(x - (i - 1 + k + (i ? 0 : 1)))))));
     L.lit = lit;
+    // The small ones go along, unless they're all there to see.
+    const s = small.current;
+    if (s) s.style.transform = s.dataset.step ? `translate3d(${-x * Number(s.dataset.step)}px, 0, 0)` : '';
     return x;
   }, []);
 
@@ -246,7 +265,7 @@ function Deck() {
   }, [move]);
 
   // A few hundred of them, so not again for every other thing that changes. Only those nearby have their picture.
-  const reach = phone ? 4 : Math.ceil(w / step / 2) + 3;
+  const reach = phone || side ? 4 : Math.ceil(w / step / 2) + 3;
   const looks = ids.map((x) => album(x).cover.bg).join();
   const slots = useMemo(() => Array.from({ length: count }, (_, k) => {
     const x = album(ids[k % n]);
@@ -274,18 +293,59 @@ function Deck() {
     </button>
   );
   const note = theirs.get(a.id)?.note;
-  const pad = phone ? 16 : bp === 'desktop' ? 28 : 24;
-  // On a low window the song goes beside the artist. Along the bottom there's room for Fiona.
-  const low = !phone && room < 290;
-  const left = room - (phone ? (room < 230 ? 158 : 178) : low ? 146 : 190) - (note ? 28 : 0);
-  const whose = song?.theirs ? `${userName(friend)}’s favourite` : '';
-  const hear = song && <Song a={a} name={song.name} whose={whose} onPlay={setSound} toggle={toggle} />;
-  // As many of its genres as there's room for.
-  const about = yearAndGenres(a).split(', ');
-  const px = phone ? 17 : 20;
-  const taken = (phone ? 0 : 190) + (low && song ? Math.min(w * 0.4, lineWidth(song.name + whose, 18, 700) + 70) : 0);
-  while (about.length > 1 && lineWidth(a.artist, px, 700) + lineWidth(`, ${about.join(', ')}`, px, 400) + taken > w - pad * 2) about.pop();
+  const colour = toneVars(a.cover.bg);
+  const hear = song && <Song a={a} name={song.name} whose={song.theirs ? `${userName(friend)}’s favourite` : ''} stacked={!!side} onPlay={setSound} toggle={toggle} />;
+  const who = a.artist && <button type="button" className="flat artist" onClick={() => openArtist(a.artist)}><b className="ellipsis">{a.artist}</b></button>;
+  const said = note && <p className="deck-note ellipsis"><b>{userName(friend)}</b> {note}</p>;
+  const along = song && <Along albumId={a.id} name={song.name} />;
+  /** As many of its genres as there's room for. */
+  const about = (px: number, wide: number) => {
+    const all = yearAndGenres(a).split(', ');
+    while (all.length > 1 && lineWidth(a.artist, px, 700) + lineWidth(`, ${all.join(', ')}`, px, 400) > wide) all.pop();
+    return <span className="ellipsis">{a.artist && all[0] ? ', ' : ''}{all.join(', ')}</span>;
+  };
 
+  if (side) {
+    const big = size > 700;
+    const pad = big ? 40 : 28;
+    const top = size < 340 ? 14 : pad - 6;
+    const px = big ? 24 : 20;
+    const mins = Math.round(Math.max(30, Math.min(96, size * 0.115)));
+    const gap = Math.round(Math.max(6, Math.min(30, size * 0.04)));
+    const button = foot ? (big ? 88 : size < 340 ? 56 : 72) : 0;
+    const wide = w - size - pad * 2;
+    const free = size - button - top - (8 + Math.round(px * 1.35)) - (gap + mins) - (note ? 34 : 0) - 16;
+    // On a low window the song goes beside the length.
+    const low = free - gap - 44 < Math.min(120, size * 0.3);
+    return (
+      <Page noTabs className="picks" bar={bar}>
+        <div className="deck-side">
+          <div className="deck-main" style={{ height: size }}>
+            <div ref={row} className="deck" role="group" aria-label="Albums" onScroll={onScroll} style={{ width: size, height: size }}>{slots}</div>
+            <div className="deck-beside" style={colour}>
+              <section className="deck-block" aria-live="polite">
+                <i ref={under} /><i ref={over} />
+                <div ref={text} className="deck-text" style={{ ...colour, padding: `${top}px ${pad}px 0` }}>
+                  <Title as="h2" text={a.title} w={wide} h={Math.min(low ? free : free - gap - 44, size * 0.45)} max={Math.round(Math.min(210, size * 0.25))} min={20} lh={0.98} track={-0.04} />
+                  <div className="deck-by" style={{ marginTop: 8, fontSize: px, lineHeight: `${Math.round(px * 1.35)}px` }}>{who}{about(px, wide)}</div>
+                  <div className="deck-time" style={{ marginTop: gap, height: mins, fontSize: px }}><Time album={a} size={mins} w={(low ? wide * 0.6 : wide) - px * 5.5} />{low && hear}</div>
+                  {said}
+                  {!low && <div style={{ marginTop: gap - 4, fontSize: px }}>{hear}</div>}
+                  {along}
+                </div>
+              </section>
+              {foot && <div className="deck-foot" style={{ height: button }}>{foot}</div>}
+            </div>
+          </div>
+          {n > 1 && <Strip ids={ids} at={at} cell={side.cell} w={w} rail={small} onMove={move} aim={() => live.current.aim} />}
+        </div>
+      </Page>
+    );
+  }
+
+  const pad = phone ? 16 : bp === 'desktop' ? 28 : 24;
+  const px = phone ? 17 : 20;
+  const left = room - (phone ? (room < 230 ? 158 : 178) : 190) - (note ? 28 : 0);
   return (
     <Page noTabs className="picks" bar={bar} foot={foot}>
       <div ref={row} className={`deck${phone ? '' : ' wide'}`} role="group" aria-label="Albums" onScroll={onScroll} style={{ height: size, gap: step - size, paddingInline: (w - size) / 2 }}>
@@ -293,23 +353,85 @@ function Deck() {
       </div>
       <section ref={box} className="deck-block" aria-live="polite">
         <i ref={under} /><i ref={over} />
-        <div ref={text} className="deck-text" style={{ ...toneVars(a.cover.bg), padding: phone ? '14px 16px 0' : `18px ${pad}px 0` }}>
+        <div ref={text} className="deck-text" style={{ ...colour, padding: phone ? '14px 16px 0' : `18px ${pad}px 0` }}>
           {room > 0 && <Title as="h2" text={a.title} w={w - pad * 2} h={left} max={phone ? 104 : 150} min={20} lh={0.95} track={-0.04} />}
-          <div className="deck-by">
-            {a.artist && <button type="button" className="flat artist" onClick={() => openArtist(a.artist)}><b className="ellipsis">{a.artist}</b></button>}
-            <span className="ellipsis">{a.artist && about[0] ? ', ' : ''}{about.join(', ')}</span>
-            {!phone && <HowLong album={a} />}
-            {low && hear}
-          </div>
+          <div className="deck-by">{who}{about(px, w - pad * 2 - (phone ? 0 : 190))}{!phone && <HowLong album={a} />}</div>
           {phone && <HowLong album={a} />}
-          {note && <p className="deck-note ellipsis"><b>{userName(friend)}</b> {note}</p>}
-          {!low && hear}
-          {song && <Along albumId={a.id} name={song.name} />}
+          {said}
+          {hear}
+          {along}
         </div>
       </section>
     </Page>
   );
 }
+
+/** How long it takes, in letters you can't miss: that's what you decide by. */
+function Time({ album: a, size, w }: { album: Album; size: number; w: number }) {
+  const t = useTracks(a);
+  if (!t || t.status === 'loading') return <Bone on w={size * 3} h={size * 0.7} />;
+  const list = t.status === 'ok' ? t.tracks : [];
+  const n = list.length || a.tracks;
+  const ms = lengthOf(list);
+  const count = n > 0 && `${n} ${n === 1 ? 'track' : 'tracks'}`;
+  const long = ms > 0 ? fmtLength(ms) : count || '';
+  return <>{long && <b className="title" style={{ fontSize: Math.min(size, w / long.length / 0.49), lineHeight: `${size}px` }}>{long}</b>}{ms > 0 && count && <span>{count}</span>}</>;
+}
+
+const GAP = 8;
+const FIRST = 28;
+/**
+ * The others, in a row along the bottom, each with how long it takes. The one you're at stays in its frame on the left and
+ * the row slides past. If they all fit, they stay where they are and the frame goes along them.
+ */
+function Strip({ ids, at, cell, w, rail, onMove, aim }: { ids: string[]; at: number; cell: number; w: number; rail: RefObject<HTMLDivElement | null>; onMove: (by: number) => void; aim: () => number }) {
+  const n = ids.length;
+  const step = cell + GAP;
+  const all = n * step <= w - FIRST * 2;
+  const from = all ? 0 : at - 2;
+  const to = all ? n - 1 : at + Math.ceil(w / step) + 2;
+  const here = all ? at % n : at;
+  const pick = useCallback((k: number) => onMove(k - (all ? aim() % n : aim())), [onMove, all, n]);
+  // Pulled aside, it goes on by as many as you pull past.
+  const drag = useRef<{ x: number; aim: number; on: boolean } | null>(null);
+  const pull = (e: PointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    if (!d || all) return;
+    if (!d.on && Math.abs(e.clientX - d.x) < 8) return;
+    if (!d.on) e.currentTarget.setPointerCapture(e.pointerId);
+    d.on = true;
+    const by = d.aim + Math.round((d.x - e.clientX) / step) - aim();
+    if (by) onMove(by);
+  };
+  const was = useRef(false);
+  const drop = () => {
+    was.current = !!drag.current?.on;
+    drag.current = null;
+  };
+  return (
+    <div className="deck-strip" role="group" aria-label="All of them" onPointerDown={(e) => { was.current = false; if (e.button === 0) drag.current = { x: e.clientX, aim: aim(), on: false }; }} onPointerMove={pull} onPointerUp={drop} onPointerCancel={drop}
+      onClickCapture={(e) => { if (was.current) { e.stopPropagation(); e.preventDefault(); } was.current = false; }}>
+      <div ref={rail} data-step={all ? undefined : step} style={{ left: FIRST }}>
+        {Array.from({ length: to - from + 1 }, (_, i) => from + i).filter((k) => k >= 0).map((k) => <Small key={k} k={k} id={ids[k % n]} left={k * step} cell={cell} on={k === here} onPick={pick} />)}
+      </div>
+      <i style={{ width: cell, height: cell, left: FIRST, transform: all ? `translateX(${here * step}px)` : undefined }} />
+    </div>
+  );
+}
+const Small = memo(function Small({ id, k, left, cell, on, onPick }: { id: string; k: number; left: number; cell: number; on: boolean; onPick: (k: number) => void }) {
+  const a = album(id);
+  const t = useTracks(a, false);
+  const list = t?.status === 'ok' ? t.tracks : null;
+  const ms = list ? lengthOf(list) : 0;
+  // Its song is fetched when you point at it.
+  const song = list && songOf(getState(), a, list).name;
+  return (
+    <button type="button" className={`flat deck-small${on ? ' on' : ''}`} style={{ left, width: cell }} aria-label={`${a.title}, ${a.artist}`} aria-current={on || undefined} title={`${a.title}, ${a.artist}`} data-song={song || undefined} data-of={song ? id : undefined} onClick={() => onPick(k)}>
+      <Cover album={a} size={cell} slot="small" />
+      <span>{ms > 0 ? fmtLength(ms) : list ? `${list.length} tracks` : ' '}</span>
+    </button>
+  );
+});
 
 const Slot = memo(function Slot({ art, bg, size, near, on, k, onOpen }: { art: Album; bg: string; size: number; near: boolean; on: boolean; k: number; onOpen: (k: number, id: string) => void }) {
   return (
@@ -333,7 +455,7 @@ function songOf(s: State, a: Album, tracks: Track[]): { name: string; theirs: bo
   return { name: (list.find((x) => x.ms > 90_000) ?? list[0]).name, theirs: false };
 }
 
-function Song({ a, name, whose, onPlay, toggle }: { a: Album; name: string; whose: string; onPlay: (on: boolean) => void; toggle: { current: () => void } }) {
+function Song({ a, name, whose, stacked, onPlay, toggle }: { a: Album; name: string; whose: string; stacked: boolean; onPlay: (on: boolean) => void; toggle: { current: () => void } }) {
   const pv = usePreview(a.id, name);
   const press = () => {
     onPlay(!pv.playing);
@@ -346,7 +468,7 @@ function Song({ a, name, whose, onPlay, toggle }: { a: Album; name: string; whos
   if (pv.missing) return null;
   return (
     <button type="button" className="deck-song" aria-label={`${pv.playing ? 'Pause' : 'Play'} ${name}`} onClick={press}>
-      <Glyph size={15} playing={pv.playing} loading={pv.loading} /><b className="ellipsis">{name}</b>{whose && <span className="soft">{whose}</span>}
+      <Glyph size={15} playing={pv.playing} loading={pv.loading} />{stacked ? <span><b className="ellipsis">{name}</b>{whose && <span className="soft">{whose}</span>}</span> : <><b className="ellipsis">{name}</b>{whose && <span className="soft">{whose}</span>}</>}
     </button>
   );
 }

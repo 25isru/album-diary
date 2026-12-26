@@ -67,7 +67,7 @@ function TrackRow({ album: a, n, name, ms, next }: { album: Album; n: number; na
 }
 
 /** 38 min, or 1 h 12 min. */
-const fmtLength = (ms: number) => {
+export const fmtLength = (ms: number) => {
   const min = Math.max(1, Math.round(ms / 60_000));
   return [min >= 60 && `${Math.floor(min / 60)} h`, (min % 60 || min < 60) && `${min % 60} min`].filter(Boolean).join(' ');
 };

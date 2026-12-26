@@ -150,7 +150,7 @@ export class Room {
     const now = performance.now();
     if (now - this.looked > 100 || this.lows.some((e) => !e.isConnected)) {
       this.looked = now;
-      this.lows = [...document.querySelectorAll<HTMLElement>('.tabbar, .strip, .toast, .frame > .mainbar, .frame > .composer, .page-in > .mainbar, .page-in > .composer')];
+      this.lows = [...document.querySelectorAll<HTMLElement>('.tabbar, .strip, .toast, .frame > .mainbar, .frame > .composer, .page-in > .mainbar, .page-in > .composer, .deck-foot > .mainbar')];
     }
     return this.lows.filter((e) => !e.matches('.toast:is(.leaving, [data-drag])'));
   }
@@ -168,7 +168,7 @@ export class Room {
     const end = this.bottom();
     const wide = document.documentElement.clientWidth;
     const lows = this.along().map((e) => ({ e, r: glass(e), note: e.matches('.toast') }))
-      .filter((x) => x.r.height && x.r.right > 0 && x.r.left < wide && x.r.bottom > end - 170 && x.r.top < end)
+      .filter((x) => x.r.height && x.r.right > 0 && x.r.left < wide && (x.r.bottom > end - 170 || x.e.closest('.deck-foot')) && x.r.top < end)
       .sort((a, b) => a.r.top - b.r.top);
     const narrow = lows.find((x) => x.note && x.r.width <= wide * 0.8);
     const low = lows.find((x) => x !== narrow);
@@ -178,7 +178,9 @@ export class Room {
       if (at > left - by && at < right + by && bottom > (low?.r.top ?? end) - 50 * this.size) return { el: narrow.e, els: [], host: this.air, kind: 'floor', l: left, r: right, y: top };
     }
     const side = low?.note ? undefined : low?.r;
-    return { el: low?.e ?? null, els: [], host: this.air, kind: 'floor', l: side?.left ?? 0, r: Math.min(wide, side?.right ?? wide), y: low?.r.top ?? end };
+    // While picking on a computer, that button has the words above its left side.
+    const beside = low?.e.closest('.deck-foot') ? low.r.width : 0;
+    return { el: low?.e ?? null, els: [], host: this.air, kind: 'floor', l: (side?.left ?? 0) + Math.min(Math.max(beside * 0.55, beside && 265), Math.max(0, beside - 90)), r: Math.min(wide, side?.right ?? wide) - (beside && 26 * this.size), y: low?.r.top ?? end };
   }
 
   /**
@@ -200,7 +202,7 @@ export class Room {
         const r = el.getBoundingClientRect();
         if (note && r.left < note.right && r.right > note.left && r.top > note.top + 5 * size && r.top - head < note.bottom) return;
         if (r.width < 34 || r.top < top + head || r.top > foot - 14 || r.left > window.innerWidth - 30 || r.right < 30) return;
-        if (el.closest('.scrolls, .talk-scroll, .sheet, .deck')) return; // a cover that moves away sideways is no place to sit
+        if (el.closest('.scrolls, .talk-scroll, .sheet, .deck, .deck-strip')) return; // a cover that moves away sideways is no place to sit
         out.push({ el, els: [el], host: page, kind: 'cover', l: r.left - o.left, r: r.right - o.left, y: r.top - o.top });
       };
       const main = page.parentElement!;
@@ -216,7 +218,7 @@ export class Room {
       }
     }
     // Under the menu on the left, the floor is the edge of the window.
-    if (floor.l > 30) rows.push({ el: null, els: [], host: this.air, kind: 'corner', l: 0, r: floor.l, y: this.bottom() });
+    if (floor.l > 30) rows.push({ el: null, els: [], host: this.air, kind: 'corner', l: 0, r: Math.min(floor.l, this.left()), y: this.bottom() });
     return [...rows, floor];
   }
 
