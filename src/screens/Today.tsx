@@ -23,7 +23,7 @@ import { YearPicture } from '../components/Tiny';
 import { Title } from '../components/Title';
 import { TrackLine } from '../components/Tracks';
 import { BellButton, FionaButton, Bone, Empty, MeButton, StarInput, Stars, Words } from '../components/ui';
-import { openPick } from './Pick';
+import { openPick, usePickSoon } from './Pick';
 
 /** What today looks like for you. */
 type Day = { kind: 'ask' | 'before' | 'wait' } | { kind: 'done'; log: Log } | { kind: 'planned'; a: Album };
@@ -92,6 +92,7 @@ const QUESTION = 'What are you listening to today?';
 /** `h` is its height side by side; 0 lets it be as tall as it needs. */
 function Ask({ w, h, short, before, wait, stacked }: { w: number; h: number; short?: boolean; before?: boolean; wait?: boolean; stacked?: boolean }) {
   const { state } = useData();
+  usePickSoon(state);
   const me = state.me;
   const today = todayKey();
   const phone = !h;

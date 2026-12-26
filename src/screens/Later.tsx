@@ -19,7 +19,7 @@ import { Empty, IconButton, Stars } from '../components/ui';
 import { useDragSwap } from '../components/useDragSwap';
 import { useGrow } from '../components/useGrow';
 import { addAlbums } from '../sheets/Sheets';
-import { openPick } from './Pick';
+import { openPick, usePickSoon } from './Pick';
 import { TheirLater } from './TheirLater';
 
 // Places for the drag: `d:<day>`, `a:<album>` in the grid, `r:<album>` in the reserve, `none`, the grid itself, and `any`, the plus that opens the calendar.
@@ -64,6 +64,7 @@ export function Later() {
 
 function MyLater() {
   const { state, ready } = useData();
+  usePickSoon(state);
   const { bp, w } = useSize();
   const mouse = useMedia('(hover: hover)');
   const [editing, setEditing] = useState(false);

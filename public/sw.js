@@ -2,6 +2,8 @@
 // waiting for the network, and shows push notifications.
 const APP = 'app-v1';
 const COVERS = 'covers-v1';
+/** Thirty seconds of a song, a megabyte each. */
+const SONGS = 'songs-v1';
 const ROOT = new URL('./', self.location.href);
 /** The development server registers sw.js?dev: its files change all the time, so nothing is kept. */
 const KEEP = !new URL(self.location.href).searchParams.has('dev');
@@ -10,7 +12,7 @@ self.addEventListener('install', (event) => {
   self.skipWaiting();
   if (KEEP) event.waitUntil(keepApp().catch(() => {}));
 });
-self.addEventListener('activate', (event) => event.waitUntil(Promise.all([self.clients.claim(), KEEP && trim(COVERS, 1500)])));
+self.addEventListener('activate', (event) => event.waitUntil(Promise.all([self.clients.claim(), KEEP && trim(COVERS, 1500), KEEP && trim(SONGS, 60)])));
 
 /** Save the page and the files it starts with. */
 async function keepApp() {
@@ -34,6 +36,11 @@ self.addEventListener('fetch', (event) => {
   if (!KEEP || request.method !== 'GET') return;
   const url = new URL(request.url);
   if ((url.hostname.endsWith('.mzstatic.com') || url.hostname === 'coverartarchive.org') && request.destination === 'image' && request.mode === 'cors') event.respondWith(kept(event, COVERS));
+  // Fetched beforehand, whole (player.ts). The player itself asks for pieces, and those can't be kept.
+  else if (url.hostname === 'audio-ssl.itunes.apple.com' && request.mode === 'cors' && !request.headers.has('range')) {
+    event.respondWith(kept(event, SONGS));
+    event.waitUntil(trim(SONGS, 60));
+  }
   else if (url.origin !== ROOT.origin) return;
   // Built files have their contents in their name, so a kept one is never out of date.
   else if (url.pathname.startsWith(`${ROOT.pathname}assets/`)) event.respondWith(kept(event, APP));

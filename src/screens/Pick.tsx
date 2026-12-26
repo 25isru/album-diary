@@ -6,8 +6,8 @@ import { deal, dealtAt, onward, stopAt } from '../data/deck';
 import { lineWidth } from '../data/fit';
 import { yearAndGenres } from '../data/genres';
 import { useSize } from '../data/media';
-import { findTrack, loadMany, useTracks } from '../data/music';
-import { playPreview, stopPreview, togglePreview, usePreview } from '../data/player';
+import { findTrack, loadMany, loadTracks, useTracks, type Track } from '../data/music';
+import { playPreview, stopPreview, togglePreview, usePreview, warm } from '../data/player';
 import { friendOf, isHidden, logOn, logsOf, scheduledOn, sheetOpen, todayKey, useData, userName } from '../data/store';
 import { toneVars } from '../data/tone';
 import type { Album, State } from '../data/types';
@@ -27,6 +27,21 @@ export const openPick = () => {
   onward();
   go('/pick');
 };
+/** Where you can open it from, their songs are looked up already. */
+export function usePickSoon(s: State) {
+  const { ready } = useData();
+  useEffect(() => {
+    if (!ready) return;
+    const soon = window.setTimeout(() => void loadMany(nearFirst(deal(s, todayKey()))), 1200);
+    return () => window.clearTimeout(soon);
+  }, [ready, s.later, s.recs]);
+}
+/** From the one you're at, and the one before it. */
+function nearFirst(all: string[]): Album[] {
+  const from = Math.max(0, all.indexOf(dealtAt()));
+  const near = [...all.slice(from), ...all.slice(0, from)];
+  return [near[0], near[1], near.at(-1)!, ...near.slice(2, -1)].filter((x, i, l) => x && l.indexOf(x) === i).map(album);
+}
 
 /** The first day that's still free for this album, which is nearly always today. */
 function freeDay(s: State, id: string): string | null {
@@ -74,7 +89,7 @@ function Deck() {
   };
   const [pos, setPos] = useState({ ids, at: home() });
   const at = pos.ids === ids ? pos.at : home();
-  /** The one it came to rest on. While you're flicking there is none. */
+  /** The one it comes to rest on. While you're flicking there is none. */
   const [rest, setRest] = useState<number | null>(at);
   const id = ids[at % n];
   const a = id ? album(id) : null;
@@ -83,7 +98,7 @@ function Deck() {
   const under = useRef<HTMLElement>(null);
   const over = useRef<HTMLElement>(null);
   const text = useRef<HTMLDivElement>(null);
-  const live = useRef({ ids, step, at, aim: at, timer: 0, lit: [] as HTMLElement[] });
+  const live = useRef({ ids, step, at, aim: at, timer: 0, x: at, t: 0, by: 1, moving: false, lit: [] as HTMLElement[] });
   live.current.ids = ids;
   live.current.step = step;
 
@@ -105,30 +120,40 @@ function Deck() {
     for (const e of L.lit) if (!lit.includes(e)) e.style.removeProperty('--on');
     lit.forEach((e, k) => e.style.setProperty('--on', String(Math.max(0, 1 - Math.abs(x - (i - 1 + k + (i ? 0 : 1)))))));
     L.lit = lit;
-    return Math.round(x);
+    return x;
   }, []);
 
   const onScroll = useCallback(() => {
     const L = live.current;
-    const k = paint();
-    if (k === undefined) return;
+    const x = paint();
+    if (x === undefined) return;
+    const k = Math.round(x);
+    const now = performance.now();
+    // Covers a second. Below three it won't get past the one it's at, so that one can start before it stands still.
+    const speed = (1000 * Math.abs(x - L.x)) / Math.max(1, now - L.t);
+    L.x = x;
+    L.t = now;
     window.clearTimeout(L.timer);
     L.timer = window.setTimeout(() => {
       L.aim = L.at;
+      L.moving = false;
       stopAt(L.ids[L.at % L.ids.length]);
       setRest(L.at);
     }, 150);
-    if (k === L.at) return;
-    L.at = k;
-    stopPreview();
-    setRest(null);
-    setPos({ ids: L.ids, at: k });
+    if (k !== L.at) {
+      L.by = Math.sign(k - L.at);
+      L.at = k;
+      stopPreview();
+      setRest(null);
+      setPos({ ids: L.ids, at: k });
+    }
+    if (speed < 3 || (L.moving && k === L.aim)) setRest(k);
   }, [paint]);
 
   // Another list, or another size: the same album stays in the middle.
   useLayoutEffect(() => {
     const L = live.current;
-    L.at = L.aim = at;
+    L.at = L.aim = L.x = at;
     setPos({ ids, at });
     setRest(at);
     row.current?.scrollTo({ left: at * step, behavior: 'instant' });
@@ -141,6 +166,7 @@ function Deck() {
     const L = live.current;
     const last = (row.current?.children.length ?? 1) - 1;
     L.aim = Math.max(0, Math.min(last, L.aim + by));
+    L.moving = true;
     row.current?.scrollTo({ left: L.aim * L.step, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
   }, []);
 
@@ -148,11 +174,7 @@ function Deck() {
   const open = useCallback((k: number, id: string) => (k === live.current.at ? openAlbum(id) : move(k - live.current.at)), [move]);
 
   // All their songs at once, from the one you're at.
-  useEffect(() => {
-    const from = Math.max(0, all.indexOf(dealtAt()));
-    const near = [...all.slice(from), ...all.slice(0, from)];
-    void loadMany([near[0], near[1], near.at(-1)!, ...near.slice(2, -1)].filter((x, i, l) => x && l.indexOf(x) === i).map(album));
-  }, [all]);
+  useEffect(() => void loadMany(nearFirst(all)), [all]);
 
   // Once you've started one, the next ones start by themselves, until you stop one.
   const [sound, setSound] = useState(false);
@@ -161,6 +183,24 @@ function Deck() {
   useEffect(() => {
     if (sound && rest !== null && id && name) playPreview(id, name, true);
   }, [rest, id, name]);
+  // The one you're at is fetched before you tap it. After that so are the next two and the one before, so there's no wait.
+  useEffect(() => {
+    if (rest === null || !n) return;
+    const drop: (() => void)[] = [];
+    let over = false;
+    const { by } = live.current;
+    for (const k of sound ? [0, by, 2 * by, -by] : [0]) {
+      const x = album(ids[(rest + k + n * 4) % n]);
+      void loadTracks(x).then((tracks) => {
+        const t = !over && tracks && songOf(state, x, tracks);
+        if (t) drop.push(warm(x.id, t.name, !k));
+      });
+    }
+    return () => {
+      over = true;
+      drop.forEach((f) => f());
+    };
+  }, [rest, sound, ids]);
 
   // Which ones you got to see, how many, and whether you listened.
   const seen = useRef({ n: 0, sound: false, picks: false });
@@ -282,12 +322,14 @@ const Slot = memo(function Slot({ art, bg, size, near, on, k, onOpen }: { art: A
 /** What to hear of an album: the song your friend liked best, if you know what they gave it. Or else its first real one. */
 function useSong(a: Album | null, load: boolean, s: State): { name: string; theirs: boolean } | null {
   const t = useTracks(a, load);
-  if (!a || t?.status !== 'ok') return null;
+  return a && t?.status === 'ok' ? songOf(s, a, t.tracks) : null;
+}
+function songOf(s: State, a: Album, tracks: Track[]): { name: string; theirs: boolean } {
   const log = logsOf(s, friendOf(s.me)).find((l) => l.albumId === a.id && l.favTrack && !isHidden(s, l, s.me));
-  const fav = log?.favTrack && findTrack(t.tracks, log.favTrack);
+  const fav = log?.favTrack && findTrack(tracks, log.favTrack);
   if (fav) return { name: fav.name, theirs: true };
-  const can = t.tracks.filter((x) => x.preview);
-  const list = can.length ? can : t.tracks;
+  const can = tracks.filter((x) => x.preview);
+  const list = can.length ? can : tracks;
   return { name: (list.find((x) => x.ms > 90_000) ?? list[0]).name, theirs: false };
 }
 

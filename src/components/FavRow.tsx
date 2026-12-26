@@ -13,7 +13,7 @@ export function FavRow({ log, pad }: { log: Log; pad: number }) {
   return (
     <div className={`fav${pv.on ? ' on tone' : ''}`} style={{ paddingInline: pad, ...(pv.on ? toneVars(a.cover.bg) : {}) }}>
       <button type="button" className="flat" aria-label={`${a.title}, the log`} title={a.title} onClick={() => openLog(log.id)}><Cover album={a} size={56} slot="fav" /></button>
-      <Opens className="fav-play" label={`${pv.playing ? 'Pause' : 'Play'} ${log.favTrack}`} onClick={() => togglePreview(a.id, log.favTrack)}>
+      <Opens className="fav-play" data-song={log.favTrack} data-of={a.id} label={`${pv.playing ? 'Pause' : 'Play'} ${log.favTrack}`} onClick={() => togglePreview(a.id, log.favTrack)}>
         <span className="row-text"><span className="ellipsis">{log.favTrack}</span><By a={a} className="sub" /></span>
         <span className="fav-day">{pv.on ? <Glyph size={14} playing={pv.playing} loading={pv.loading} /> : Number(log.date.slice(8))}</span>
       </Opens>

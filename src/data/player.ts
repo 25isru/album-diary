@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { album } from './albums';
-import { findPreview, loadTracks, norm } from './music';
+import { findPreview, norm } from './music';
 import { toast } from './store';
 import { used } from './usage';
 
@@ -27,6 +27,10 @@ let list: Tune[] = [];
 /** How many of the list in a row had nothing to play. */
 let misses = 0;
 let hush = false;
+/** An iPhone plays nothing until you've tapped something that does. After that it doesn't matter when it starts. */
+let free = false;
+/** Lets go of the one that comes after this. */
+let coming = () => {};
 /** Whose sound the element has. */
 let loaded: string | null = null;
 let audio: HTMLAudioElement | null = null;
@@ -40,6 +44,92 @@ const missing = new Set<string>();
 
 export const previewKey = (albumId: string, track: string) => `${albumId}:${norm(track) || track}`;
 
+// Songs are fetched before you ask for them, so they start the moment you do. Each is about a megabyte, so it's only what
+// you're likely to play next, and the last few of them.
+interface Ahead extends Tune {
+  /** How many places want it. */
+  wanted: number;
+  stop: AbortController | null;
+  /** Settles when the fetch is over, however it went. */
+  done?: Promise<void>;
+  /** Here, and ready to play. */
+  url: string;
+}
+const ahead = new Map<string, Ahead>();
+const KEEP = 8;
+/** A browser that can't play what's been fetched gets everything from Apple as it goes. */
+let canKeep = true;
+
+/** Have this song ready. Call what you get back when it's no longer likely: a fetch that isn't done stops. `first`: before any other. */
+export function warm(albumId: string, track: string, first = false): () => void {
+  const key = previewKey(albumId, track);
+  if (!canKeep || missing.has(key) || (navigator as { connection?: { saveData?: boolean } }).connection?.saveData) return () => {};
+  const x = ahead.get(key) ?? { albumId, track, wanted: 0, stop: null, url: '' };
+  x.wanted++;
+  // The newest go last: that's the order they leave in.
+  ahead.delete(key);
+  ahead.set(key, x);
+  if (first && !x.stop && !x.url) x.done = bring(key, x);
+  else more();
+  let over = false;
+  return () => {
+    if (over) return;
+    over = true;
+    if (--x.wanted || x.url || ahead.get(key) !== x) return;
+    x.stop?.abort();
+    ahead.delete(key);
+  };
+}
+/** Two at a time, or the one you're waiting for gets none of the connection. */
+function more() {
+  const all = [...ahead];
+  let busy = all.filter(([, x]) => x.stop).length;
+  for (const [key, x] of all) if (busy < 2 && !x.stop && !x.url && ++busy) x.done = bring(key, x);
+}
+async function bring(key: string, x: Ahead) {
+  const stop = (x.stop = new AbortController());
+  try {
+    const { url } = await findPreview(album(x.albumId), x.track);
+    if (!url || stop.signal.aborted) throw 0;
+    const r = await fetch(url, { signal: stop.signal });
+    if (!r.ok) throw 0;
+    // Apple calls it audio/x-m4p, which not every browser takes.
+    x.url = URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: 'audio/mp4' }));
+    x.stop = null;
+    const here = [...ahead].filter(([k, y]) => y.url && !y.wanted && k !== loaded);
+    for (const [k, y] of here.slice(0, Math.max(0, here.length - KEEP))) {
+      URL.revokeObjectURL(y.url);
+      ahead.delete(k);
+    }
+  } catch {
+    if (ahead.get(key) === x) ahead.delete(key);
+  }
+  more();
+}
+
+// Pointing at a song, or putting a finger on it, comes a moment before the tap.
+const songAt = (e: Event) => (e.target as Element | null)?.closest?.<HTMLElement>('[data-song]');
+let pointed: { at: HTMLElement; timer: number; drop: () => void } | null = null;
+const point = (e: PointerEvent, after: number) => {
+  const at = songAt(e) ?? null;
+  if (at === pointed?.at) return;
+  if (pointed) {
+    window.clearTimeout(pointed.timer);
+    pointed.drop();
+  }
+  const p = (pointed = at && { at, timer: 0, drop: () => {} });
+  if (!p) return;
+  const now = () => { p.drop = warm(p.at.dataset.of!, p.at.dataset.song!, true); };
+  if (after) p.timer = window.setTimeout(now, after);
+  else now();
+};
+document.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') point(e, 0); }, { capture: true, passive: true });
+document.addEventListener('pointerover', (e) => { if (e.pointerType === 'mouse') point(e, 60); }, { capture: true, passive: true });
+document.addEventListener('pointercancel', () => {
+  pointed?.drop();
+  pointed = null;
+}, { capture: true, passive: true });
+
 function el(): HTMLAudioElement {
   if (audio) return audio;
   audio = new Audio();
@@ -51,17 +141,22 @@ function el(): HTMLAudioElement {
     if (audio && !audio.paused) raf = requestAnimationFrame(tick);
   };
   audio.addEventListener('playing', () => {
+    free = true;
     set({ playing: true, loading: false });
     misses = 0;
     const soon = after();
-    if (soon) void loadTracks(album(soon.albumId)); // so there's hardly a gap
+    coming();
+    coming = soon ? warm(soon.albumId, soon.track) : () => {}; // so there's hardly a gap
     cancelAnimationFrame(raf);
     raf = requestAnimationFrame(tick);
   });
-  audio.addEventListener('pause', () => set({ playing: false }));
+  // It's told late, and by then the next one may be on.
+  audio.addEventListener('pause', () => audio!.paused && set({ playing: false }));
   audio.addEventListener('ended', () => (s.all ? next() : set(OFF)));
   audio.addEventListener('error', () => {
-    if (s.key && s.key === loaded) nothing('Couldn’t play the preview');
+    if (!s.key || s.key !== loaded) return;
+    if (audio!.src.startsWith('blob:') && canKeep) return again();
+    nothing('Couldn’t play the preview');
   });
   return audio;
 }
@@ -85,25 +180,46 @@ function nothing(why: string) {
   if (!hush) toast(why);
 }
 
+/** What was fetched won't play here: the same song again, the plain way. */
+function again() {
+  canKeep = false;
+  used('fault', { says: 'A song that was here wouldn’t play' });
+  const x = s.key && ahead.get(s.key);
+  if (x) void start(x);
+}
+
 async function start({ albumId, track }: Tune) {
   const key = previewKey(albumId, track);
   const a = el();
   a.pause();
-  set({ key, loading: true, playing: false, p: 0 });
-  const found = await findPreview(album(albumId), track);
-  if (s.key !== key) return; // something else started meanwhile
-  if (!found.url) {
-    missing.add(key);
-    return nothing(`No preview for “${track}”`);
+  const x = canKeep ? ahead.get(key) : undefined;
+  // If it's here it plays at once, and there's nothing to wait for.
+  set({ key, loading: !x?.url, playing: !!x?.url, p: 0 });
+  // Nearly here is still sooner than asking for it again.
+  if (free && x?.stop) {
+    await Promise.race([x.done, new Promise((r) => setTimeout(r, 300))]);
+    if (s.key !== key) return;
   }
-  a.src = found.url;
+  const here = x?.url;
+  if (here) a.src = here;
+  else {
+    x?.stop?.abort();
+    const found = await findPreview(album(albumId), track);
+    if (s.key !== key) return; // something else started meanwhile
+    if (!found.url) {
+      missing.add(key);
+      return nothing(`No preview for “${track}”`);
+    }
+    a.src = found.url;
+  }
   loaded = key;
   try {
     await a.play();
   } catch (e) {
-    if (s.key !== key || !s.loading) return;
-    if ((e as Error).name === 'NotSupportedError') nothing('Couldn’t play the preview');
-    else stopPreview(); // the browser won't have it, and wouldn't have the next one either
+    const { name } = e as Error;
+    if (s.key !== key || name === 'AbortError') return;
+    if (name !== 'NotSupportedError') stopPreview(); // the browser won't have it, and wouldn't have the next one either
+    else if (!here) nothing('Couldn’t play the preview');
   }
 }
 
@@ -154,6 +270,11 @@ const mounted = new Map<string, number>();
 const leaves = (key: string | null) => window.setTimeout(() => {
   if (key && !mounted.get(key) && s.key === key && !s.all) stopPreview();
 }, 400);
+
+/** Have a song ready for as long as this is on the screen. */
+export function useWarm(albumId: string, track: string | undefined, when = true) {
+  useEffect(() => (when && track ? warm(albumId, track) : undefined), [albumId, track, when]);
+}
 
 /** Is anything playing? Between two of a list it still is. */
 export const usePlaying = () => useSyncExternalStore(subscribe, () => s.playing || (s.all && s.loading));

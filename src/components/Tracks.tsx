@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useStill } from '../router';
 import { fmtDur, lengthOf, useTracks } from '../data/music';
 import { songLyrics } from '../data/lyrics';
-import { togglePreview, usePreview } from '../data/player';
+import { togglePreview, usePreview, useWarm } from '../data/player';
 import type { Album } from '../data/types';
 import { Icon, PlayIcon } from './Icon';
 import { Bone } from './ui';
@@ -15,11 +15,31 @@ function Progress({ p, w }: { p: number; w: number }) {
   return <span className="progress" aria-hidden="true" style={{ width: w }}><i style={{ transform: `scaleX(${p.toFixed(3)})` }} /></span>;
 }
 
+/** On the screen, and not just passing by. */
+function useOnScreen(ref: { current: HTMLElement | null }) {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    let timer = 0;
+    const eye = new IntersectionObserver(([e]) => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(setOn, e.isIntersecting ? 500 : 0, e.isIntersecting);
+    });
+    eye.observe(ref.current!);
+    return () => {
+      eye.disconnect();
+      window.clearTimeout(timer);
+    };
+  }, []);
+  return on;
+}
+
 /** A favourite track. Tapping it plays 30 seconds of it. */
 export function TrackLine({ albumId, name, size = 16 }: { albumId: string; name: string; size?: number }) {
   const pv = usePreview(albumId, name);
+  const ref = useRef<HTMLButtonElement>(null);
+  useWarm(albumId, name, useOnScreen(ref));
   return (
-    <button type="button" className="track" style={{ fontSize: size }} aria-label={`${pv.playing ? 'Pause' : 'Play'} ${name}`}
+    <button ref={ref} type="button" className="track" data-song={name} data-of={albumId} style={{ fontSize: size }} aria-label={`${pv.playing ? 'Pause' : 'Play'} ${name}`}
       onClick={(e) => { e.stopPropagation(); void togglePreview(albumId, name); }}>
       <Glyph size={12} playing={pv.playing} loading={pv.loading} />
       <span className="ellipsis">{name}</span>
@@ -29,11 +49,13 @@ export function TrackLine({ albumId, name, size = 16 }: { albumId: string; name:
 }
 
 /** One of an album's tracks, on its page: 30 seconds of it, and its lyrics. */
-function TrackRow({ album: a, n, name, ms }: { album: Album; n: number; name: string; ms: number }) {
+function TrackRow({ album: a, n, name, ms, next }: { album: Album; n: number; name: string; ms: number; next?: string }) {
   const pv = usePreview(a.id, name);
+  // Most go down the list.
+  useWarm(a.id, next, pv.playing);
   return (
     <div className={`track-row${pv.on ? ' on' : ''}`}>
-      <button type="button" className="track-play" aria-label={`${pv.playing ? 'Pause' : 'Play'} ${name}`} onClick={() => void togglePreview(a.id, name)}>
+      <button type="button" className="track-play" data-song={name} data-of={a.id} aria-label={`${pv.playing ? 'Pause' : 'Play'} ${name}`} onClick={() => void togglePreview(a.id, name)}>
         <span className="n">{pv.on ? <Glyph size={12} playing={pv.playing} loading={pv.loading} /> : n}</span>
         <span className="ellipsis grow">{name}</span>
         {pv.on && <Progress p={pv.p} w={90} />}
@@ -70,13 +92,13 @@ export function AlbumTracks({ album: a }: { album: Album }) {
     return <div aria-busy="true" aria-label="Loading tracks">{[24, 46, 34, 58, 40, 52, 30].map((w, i) => <div key={i} className="track-row waiting-row"><Bone on w={`${w}%`} h={13} /></div>)}</div>;
   }
   if (t.status === 'none') return null;
-  return <div className="rv">{t.tracks.map((x, i) => <TrackRow key={`${x.disc}-${x.n}-${x.name}`} album={a} n={i + 1} name={x.name} ms={x.ms} />)}</div>;
+  return <div className="rv">{t.tracks.map((x, i) => <TrackRow key={`${x.disc}-${x.n}-${x.name}`} album={a} n={i + 1} name={x.name} ms={x.ms} next={t.tracks[i + 1]?.name} />)}</div>;
 }
 
 function PlayButton({ albumId, name }: { albumId: string; name: string }) {
   const pv = usePreview(albumId, name);
   return (
-    <button type="button" className={`ib play${pv.on ? ' on' : ''}`} aria-label={`${pv.playing ? 'Pause' : 'Play'} ${name}`} onClick={() => void togglePreview(albumId, name)}>
+    <button type="button" className={`ib play${pv.on ? ' on' : ''}`} data-song={name} data-of={albumId} aria-label={`${pv.playing ? 'Pause' : 'Play'} ${name}`} onClick={() => void togglePreview(albumId, name)}>
       <Glyph size={14} playing={pv.playing} loading={pv.loading} />
     </button>
   );
