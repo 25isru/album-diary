@@ -1,16 +1,10 @@
 # Working on Rotation
 
-@ROTATION.md
+Two friends, one album a day each, all of 2027. This page is only what the code doesn't tell you: how to run it, and what went wrong before.
 
-That page is what the app is. This one is how to work on it. Both are read at the start of every session: keep them short and true.
-
-## Every time
-
-1. Hold the change against *Rules that don't bend* and *What touches what* before writing any code, and go through *Before you add something* for anything new.
-2. Small fixes: just do them. Anything that changes how the app looks or works in a bigger way: propose it with a picture first, and build after a yes. *Open* in ROTATION.md isn't a yes.
-3. Look at the result on every size, not only at whether the tests pass.
-4. Change ROTATION.md in the same commit when something in it is no longer true. A decision against something goes there too, with the reason, so nobody proposes it again.
-5. **This repository is public.** No addresses, real names or anything else about the two of them, also not in commit messages, tests or examples. The test people are Alex and Deandra.
+- **This repository is public.** No addresses, real names or anything else about the two of them, also not in commit messages, tests or examples. The test people are Alex and Deandra.
+- Small fixes: just do them. Bigger changes to how it looks or works: a picture first, and build after a yes.
+- Look at the result on every size, not only at whether the tests pass.
 
 ## How it hangs together
 
