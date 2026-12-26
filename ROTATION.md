@@ -23,7 +23,7 @@ This is what it's for, what never bends, how it looks, everything it can do, and
 
 ## Rules that don't bend
 
-1. **A rating is a spoiler.** The other's stars, review, favourite track and moods are hidden until you tap, or until you've logged that album yourself. Nothing else may give them away: no push, no order in a list, no number, nothing Fiona does or is given. Comments are the exception: both of you can always read and write them. What's in the reserve isn't seen at all until it's used.
+1. **A rating is a spoiler.** The other's stars, review, favourite track and moods are hidden until you tap, or until you've logged that album yourself. Nothing else may give them away: no push, no order in a list, no number, nothing Fiona does or is given. Comments are the exception: both of you can always read and write them. It goes for the reserve too: the other sees what's in it, not what you gave it.
 2. **One album a day, on any day.** Today, one you missed, one that's coming. A log always has a rating. An album on a day without one is a plan. There is no separate thing called scheduling. A second album goes on a day you missed, or in the reserve: up to five, heard and rated, for days you can't.
 3. **It doesn't punish and it doesn't boss you around.** Miss a day and the square stays empty, the run starts over, Fiona gets hungry. No points, nothing earned is ever taken back, and the app suggests but never tells you what to do.
 4. **You decide what reaches you.** Every kind of push has a switch of its own in Settings.
@@ -55,7 +55,7 @@ The direction is called **Bold**. One rule carries it: *one album is a block in 
 An amber cat, drawn by a shaky hand, who lives in the app. The two of them named her. She isn't decoration: she's the thing they share, because she only does well if both of them log.
 
 - **Born 1 January 2027**, and grows up with the year. She changes fast at first, slower later.
-- **Never in the way.** Nothing of hers goes into a page's layout, and what she plays with stays near her. She stands on covers and along the bottom, not on words, buttons or charts, and lets every tap through that was meant for something behind her. Her things leave when she's done with them.
+- **Never in the way.** Nothing of hers goes into a page's layout, and what she plays with stays near her. She stands on covers and along the bottom, not on words, buttons or charts, gets up onto a message instead of sitting behind it, and lets every tap through that was meant for something behind her. Her things leave when she's done with them.
 - **She changes nothing.** She plays with copies. Only her clothes and the signs are saved, everything else about her follows from the logs, so she's the same on both phones and can't get lost.
 - **She never costs you anything.** She may be hungry, sulk or leave, and she always comes back. Nobody is rewarded for starving her, and nobody has to do something in the app just to feed a trick.
 - **She stays a little off:** a torn ear, a crooked mouth, a real cat's body. No cute captions, no speech bubbles, no costume. Don't tidy her up.
@@ -94,7 +94,7 @@ Paths are in `src/`.
 | Album | Play, lyrics, save, send, log. What each of you thought. How long it is, and its tracks with 30 seconds of each | `screens/Album` |
 | Artist | What you've logged of theirs, and what's left | `screens/Artist` |
 | Library | Yours, the other's, or both; by decade, genre, rating and mood; six ways to sort | `screens/Library`, `components/MoodPick` |
-| Listen later | Coming up by day (rated ones too), the reserve, the rest without a day, drag between them, pick for me. The other's too, with your picks they haven't got to: to look at and save from, not to change | `screens/Later`, `screens/TheirLater`, `components/LaterParts` |
+| Listen later | Coming up by day (rated ones too), the reserve, the rest without a day, drag between them, pick for me. The other's too, with your picks they haven't got to and their reserve: to look at and save from, not to change | `screens/Later`, `screens/TheirLater`, `components/LaterParts` |
 | Play and lyrics | Opens the music app you chose, Genius for the words | `components/PlayLink`, `data/lyrics` |
 
 **Looking back**
@@ -137,7 +137,7 @@ Paths are in `src/`.
 | **Likes a log** | "Alex liked Blue", once | Likes and comments | yes | tap again | notices |
 | **Comments** | "Alex commented on Blue" and the comment | Likes and comments | yes | delete, then Undo | |
 | **Sends a pick** | "Alex picked Blue" and the note | Picks from … | yes | Undo | counts, once it's listened to |
-| **Puts one in reserve** | nothing: the database doesn't let them see it. Using it is logging | | no | Undo | feeds her on the day it's used |
+| **Puts one in reserve** | nothing; it's on the list they can look at, the rating hidden. Using it is logging | | no | Undo | feeds her on the day it's used |
 | **Saves or plans** | nothing; it's on the list they can look at, and plans show faintly in their calendar | | no | Undo | may drag a saved one out |
 | **Shows a rating** | nothing, ever | | | stays shown | |
 | **Gives a sign** | "Fiona has something for you", never the words | Signs from … | no: a red dot on Fiona | asks first | carries it |
@@ -154,7 +154,7 @@ Paths are in `src/`.
 - **The date.** Always `todayKey()`, `now()` and `nowStamp()`, never `new Date()`: the demo has a day of its own. Days count from when you joined (`startDay`). Check 31 December to 1 January at both ends, and midnight with the app open.
 - **Before there are two.** Until the other has signed in there's nobody to name (`friendJoined`, `friendName`). Then there are the first days, when there's nearly nothing.
 - **The demo.** Has to have the new thing in it, all through the year and for both of you (`data/demoData`). Nothing may be written there. `state.me` is who you are in it, `account()` who's signed in.
-- **What's saved.** The type, the defaults for older documents (`DEFAULTS` in `data/store`), older copies on the device (`data/saved`), `firestore.rules` (each writes only their own; the other may like, answer a pick, or say a sign got there). Both can read all of it, but the reserve is under `users/<you>/`, where only you can.
+- **What's saved.** The type, the defaults for older documents (`DEFAULTS` in `data/store`), older copies on the device (`data/saved`), `firestore.rules` (each writes only their own; the other may like, answer a pick, or say a sign got there). Both can read all of it.
 - **What the server shares.** `dates`, `titles`, `types`, `inbox`, `picks`, `reminders`, `dinner`, `genreLookup` and `musicbrainz` run there too. Changed one? Deploy the functions as well.
 - **Fiona.** `components/Cat` tells her what's going on. New rows of covers and bars are places to stand, new popups are something to climb on, new buttons at the bottom something not to cover.
 - **Stats and Library.** Something you can say about an album is something to count and to narrow down by. A stat opens the Library or the month it's about.
@@ -168,7 +168,7 @@ Paths are in `src/`.
 | What a log holds | type, defaults, rules (`validLog`), log popup, `Said`, Post, `Heard` on the album page, the heights in Feed (`roomy`), Today, stats, the filters in Library, demo, usage, the spoiler |
 | What you can do with an album | album page, rows in the pickers, Listen later, artist page, Fiona's hands |
 | How albums are found or told apart | search, artist page, `nameKey`, genres on the server, her things and secrets, which go by genre, year and name |
-| What the reserve does | `RESERVE` stands where a day would in the log popup; `saveLog` takes the album out and keeps the day as `heard`; Today, Listen later, album and artist page, search, the demo |
+| What the reserve does | `RESERVE` stands where a day would in the log popup; `saveLog` takes the album out and keeps the day as `heard`; `asLog` for whatever shows a rating; Today, Listen later, album and artist page, search, the demo |
 | Which days count | `dates`, `store` (streaks, missed days), `dinner`, `unlocks`, `reminders`, calendar, day picker, Coming up |
 | Which logs count in a year | `counting` in `data/stats`: Stats and Favourite tracks |
 | A page | `App`, `router` (which tab it belongs to), where Back goes, the bar, the opening animation, whether Fiona lives there |
@@ -194,6 +194,7 @@ Paths are in `src/`.
 - **Texts that explain** how the app works.
 - **Scheduling as its own thing.** It's logging, for another day.
 - **Several albums on one day.** The second goes in the reserve.
+- **A secret reserve.** It was, for a day. Everything else is open between the two of you, only ratings aren't.
 - **A row in the track list** for how many and how long. It looked like a track without a name. It's under the artist.
 - **The other's picks as a block on Today.** They're under the bell and on top of Listen later.
 - **Apple's genres.** "Alternative" says nothing. They come from MusicBrainz.

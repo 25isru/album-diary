@@ -9,7 +9,7 @@ import {
 } from '../data/store';
 import type { Album, Log, Rec } from '../data/types';
 import { AlbumResults, Field, useAlbumSearch } from '../components/AlbumPicker';
-import { coverGrid } from '../components/Covers';
+import { coverGrid, fiveGrid, starsUnder } from '../components/Covers';
 import { Cover } from '../components/Cover';
 import { Icon } from '../components/Icon';
 import { LaterBones, PickBlock, Picks, WhoseLater } from '../components/LaterParts';
@@ -194,7 +194,7 @@ function MyLater() {
     </section>
   );
 
-  const five = Math.min(wide ? 15 : 14, Math.floor((half - pad * 2 - grid.gap * (RESERVED - 1)) / RESERVED / 5 - 2));
+  const five = starsUnder(fiveGrid(bp, half).cell, wide ? 15 : 14);
   const reserve = (reserving(today) || kept.length > 0) && (
     <section aria-label="Reserve">
       <div className="sec" style={{ paddingInline: pad }}><h2 className="h-24">Reserve</h2></div>

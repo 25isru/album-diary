@@ -729,12 +729,16 @@ function* pricks(c: Cat): Act {
   c.puff('bang');
   yield 0.8;
 }
-function* onToast(c: Cat): Act {
-  yield 0.35;
+/** Up onto the message, where it stays until that's gone. */
+export function* onToast(c: Cat): Act {
+  // From a cover behind it straight up: she can't be seen there.
+  const behind = c.ledge?.kind === 'cover';
+  yield behind ? 0.06 : 0.35;
   const e = all('.toast')[0];
   if (!e) return;
   const r = box(e);
-  yield* c.go(c.spot(e, r.top + 1, r.left, r.right, c.room.over), rnd(r.left + 40, r.right - 40), 'run');
+  const x = behind ? clamp(c.screen().x + rnd(-20, 20), r.left + 40, r.right - 40) : rnd(r.left + 40, r.right - 40);
+  yield* c.go(c.spot(e, r.top + 1, r.left, r.right, c.room.over), x, 'run');
   c.hold('sit', { lookY: 0.9 });
   yield 1.4;
   c.hold('loaf');

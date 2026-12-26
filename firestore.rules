@@ -1,7 +1,7 @@
 rules_version = '2';
 
 // Only the two of you can read or write anything. Each of you writes your own logs,
-// comments, picks, signs and Listen later; the other can only like a log or answer a pick.
+// comments, picks, signs, reserve and Listen later; the other can only like a log or answer a pick.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -60,10 +60,12 @@ service cloud.firestore {
         && (!('mood' in data()) || (data().mood is list && data().mood.size() <= 3));
     }
 
-    // The reserve: heard and rated, but not on a day yet. The other can't see it.
-    match /users/{uid}/reserve/{id} {
-      allow read, delete: if member() && uid == me();
-      allow create, update: if member() && uid == me() && data().userId == me() && said();
+    // The reserve: heard and rated, but not on a day yet.
+    match /reserve/{id} {
+      allow read: if member();
+      allow create: if member() && data().userId == me() && said();
+      allow update: if member() && resource.data.userId == me() && data().userId == me() && said();
+      allow delete: if member() && resource.data.userId == me();
     }
 
     function validLog() {

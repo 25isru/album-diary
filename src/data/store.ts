@@ -158,8 +158,6 @@ document.addEventListener('visibilitychange', () => {
 type Coll = 'logs' | 'comments' | 'recs' | 'later' | 'signs' | 'reserve';
 const COLLS: Coll[] = ['logs', 'comments', 'recs', 'later', 'signs', 'reserve'];
 type Item = Log | Comment | Rec | LaterItem | Sign | Kept;
-/** Where they are. Each of you can read all of it, except for the reserve: that's with your own things. */
-const pathOf = (c: Coll, me: UserId): string => (c === 'reserve' ? `users/${me}/reserve` : c);
 
 export const defaultSettings = (): Settings => ({
   morning: '09:00', morningOn: true, evening: '21:00', eveningOn: true, notifyLogs: true, notifyPicks: true, notifySocial: true, notifySigns: true, playIn: ''
@@ -276,7 +274,7 @@ function push(prev: State, next: State) {
     for (const [id, x] of after) {
       const old = before.get(id);
       if (old && same(old, x)) continue;
-      const ref = doc(db, pathOf(c, me), id);
+      const ref = doc(db, c, id);
       if (owns(c, x, me)) {
         batch.set(ref, strip(x));
         n++;
@@ -293,7 +291,7 @@ function push(prev: State, next: State) {
     }
     for (const [id, old] of before) {
       if (after.has(id) || !owns(c, old, me)) continue;
-      batch.delete(doc(db, pathOf(c, me), id));
+      batch.delete(doc(db, c, id));
       n++;
     }
   }
@@ -445,7 +443,7 @@ export function startSession(user: SessionUser) {
 
   for (const c of COLLS) {
     // The logs also say when the server has confirmed that this is all of them.
-    unsubs.push(onSnapshot(collection(db, pathOf(c, user.uid)), { includeMetadataChanges: c === 'logs' }, (snap) => {
+    unsubs.push(onSnapshot(collection(db, c), { includeMetadataChanges: c === 'logs' }, (snap) => {
       // An empty reserve is nothing out of the ordinary, so there's no waiting for the server to say so.
       const enough = !snap.metadata.fromCache || snap.size > 0 || c === 'reserve';
       if (keep && !live && snap.metadata.fromCache && !snap.size) return void (enough && done(c)); // nothing kept by Firestore yet: the saved copy is better
@@ -704,6 +702,10 @@ export const RESERVE = 'reserve';
 export const RESERVED = 5;
 /** What someone has in the reserve, the last one first. */
 export const reserveOf = (s: State, u: UserId): Kept[] => s.reserve.filter((k) => k.userId === u).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+/** What it's called where a log would be: when its rating is shown, and to look at (`asLog`). */
+const keptId = (albumId: string) => `kept-${albumId}`;
+/** One in the reserve as if it was logged for the day it was heard, for whatever shows logs. */
+export const asLog = (k: Kept): Log => ({ ...k, id: keptId(k.albumId), date: k.createdAt.slice(0, 10), likes: [] });
 export const keptAs = (s: State, u: UserId, albumId: string) => s.reserve.find((k) => k.userId === u && k.albumId === albumId);
 /** The year is on, so there are days to keep something for. */
 export const reserving = (today: string): boolean => today >= YEAR_START && today <= YEAR_END;
@@ -717,6 +719,8 @@ export function otherDay(log: Log): boolean {
 export function isHidden(s: State, log: Log, viewer: UserId): boolean {
   if (log.userId === viewer) return false;
   if (s.revealed.includes(`${viewer}:${log.id}`)) return false;
+  // Seen while it was in the reserve: it stays seen.
+  if (log.heard && s.revealed.includes(`${viewer}:${keptId(log.albumId)}`)) return false;
   // Once you've logged the same album yourself, theirs is no longer a spoiler.
   return !loggedAlbums(s.logs).has(`${viewer}|${log.albumId}`);
 }
@@ -830,7 +834,7 @@ export function keepAlbum({ albumId, rating, review, favTrack, relisten, mood }:
   commit({
     ...state,
     reserve: [...state.reserve, { id: uid('kept'), userId: me, albumId, createdAt: nowStamp(), ...said }],
-    // You've heard it. The other finds out once it's logged.
+    // You've heard it. The other isn't told until it's logged, but can look, like with Listen later.
     later: state.later.filter((i) => !(i.userId === me && i.albumId === albumId)),
     recs: state.recs.map((r) => (r.from !== me && r.albumId === albumId && r.status === 'pending' ? { ...r, status: 'saved' } : r))
   });

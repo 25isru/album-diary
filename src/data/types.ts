@@ -66,8 +66,8 @@ export interface Log {
 }
 
 /**
- * An album in the reserve: heard and rated, but not on a day yet. Nobody sees it but you, until you log it for a day it's
- * needed on.
+ * An album in the reserve: heard and rated, but not on a day yet. The other can see it's there. What you gave it is hidden,
+ * like on a log.
  */
 export interface Kept extends Pick<Log, 'id' | 'userId' | 'albumId' | 'createdAt' | 'rating' | 'review' | 'favTrack' | 'relisten' | 'mood'> {}
 

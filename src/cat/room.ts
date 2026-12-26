@@ -137,11 +137,11 @@ export class Room {
   foot(L = this.floor()) {
     return glass(L.host).top + L.y;
   }
-  /** What's along the bottom of the screen: the menu, a button, a message, or the edge of the window. */
-  floor(): Ledge {
+  /** What's along the bottom of the screen: the menu, a button, a message, or the edge of the window. `at`: where on it, see `ground`. */
+  floor(at?: number, on = false): Ledge {
     const p = this.popup();
     if (p) return this.perch(p);
-    return this.typing() ?? this.ground();
+    return this.typing() ?? this.ground(at, on);
   }
   private lows: HTMLElement[] = [];
   private looked = -1000;
@@ -154,15 +154,30 @@ export class Room {
     }
     return this.lows.filter((e) => !e.matches('.toast:is(.leaving, [data-drag])'));
   }
-  /** The same, whatever is open over the page. */
-  ground(): Ledge {
+  /** Where the message is that's there now, if there is one. Whoever is behind it can't be seen. */
+  note(): DOMRect | null {
+    const e = this.along().find((x) => x.matches('.toast'));
+    const r = e && glass(e);
+    return r?.height ? r : null;
+  }
+  /**
+   * The same, whatever is open over the page. A message as wide as the screen is the floor for everybody. One that leaves
+   * room beside it is only for who is behind it (`at`), or on it already (`on`).
+   */
+  ground(at?: number, on = false): Ledge {
     const end = this.bottom();
     const wide = document.documentElement.clientWidth;
-    // A message as wide as the screen would cover it. A narrow one leaves room beside it.
-    const low = this.along().map((e) => ({ e, r: glass(e) }))
-      .filter((x) => x.r.height && x.r.right > 0 && x.r.left < wide && x.r.bottom > end - 170 && x.r.top < end && (!x.e.matches('.toast') || x.r.width > wide * 0.8))
-      .sort((a, b) => a.r.top - b.r.top)[0];
-    const side = low?.e.matches('.toast') ? undefined : low?.r;
+    const lows = this.along().map((e) => ({ e, r: glass(e), note: e.matches('.toast') }))
+      .filter((x) => x.r.height && x.r.right > 0 && x.r.left < wide && x.r.bottom > end - 170 && x.r.top < end)
+      .sort((a, b) => a.r.top - b.r.top);
+    const narrow = lows.find((x) => x.note && x.r.width <= wide * 0.8);
+    const low = lows.find((x) => x !== narrow);
+    if (narrow && at !== undefined) {
+      const { left, right, top, bottom } = narrow.r;
+      const by = on ? 0 : 24 * this.size;
+      if (at > left - by && at < right + by && bottom > (low?.r.top ?? end) - 50 * this.size) return { el: narrow.e, els: [], host: this.air, kind: 'floor', l: left, r: right, y: top };
+    }
+    const side = low?.note ? undefined : low?.r;
     return { el: low?.e ?? null, els: [], host: this.air, kind: 'floor', l: side?.left ?? 0, r: Math.min(wide, side?.right ?? wide), y: low?.r.top ?? end };
   }
 
@@ -178,10 +193,12 @@ export class Room {
     const head = 56 * size;
     const top = this.top();
     const foot = this.foot(floor);
+    const note = this.note();
     if (page) {
       const o = page.getBoundingClientRect();
       const add = (el: HTMLElement) => {
         const r = el.getBoundingClientRect();
+        if (note && r.left < note.right && r.right > note.left && r.top > note.top + 5 * size && r.top - head < note.bottom) return;
         if (r.width < 34 || r.top < top + head || r.top > foot - 14 || r.left > window.innerWidth - 30 || r.right < 30) return;
         if (el.closest('.scrolls, .talk-scroll, .sheet')) return;
         out.push({ el, els: [el], host: page, kind: 'cover', l: r.left - o.left, r: r.right - o.left, y: r.top - o.top });

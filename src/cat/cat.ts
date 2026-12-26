@@ -9,7 +9,7 @@ import { comes, meal, out, snubs, wakes } from './meals';
 import { brings, errand, walks, type Errand, type Mail } from './sign';
 import { jokeOf, unwraps } from './toys';
 import { GARMENTS, worn } from './wear';
-import { TRICKS, aboard, arrive, booped, caught, chase, climb, feeling, feels, hears, huh, hurt, judge, oops, petted, reborn, spill, swat, tumble, warm, type Trick } from './acts';
+import { TRICKS, aboard, arrive, booped, caught, chase, climb, feeling, feels, hears, huh, hurt, judge, onToast, oops, petted, reborn, spill, swat, tumble, warm, type Trick } from './acts';
 
 /** What she could always do, until the year begins and she has to be given it. */
 export const EVERYTHING = ['carton', 'balloon', 'umbrella', 'fishing', 'board', 'shades', 'phones'];
@@ -864,6 +864,7 @@ export class Cat extends Body {
       return;
     }
     if (this.mode === 'ground' && this.ledge && (this.ledge.kind === 'sheet' || this.ledge.kind === 'floor' || this.frames % 4 === 0)) this.stay(this.ledge, dt);
+    if (this.frames % 6 === 0 && this.mode === 'ground' && this.ledge?.kind === 'cover' && this.doing !== 'toast' && this.covered()) this.start(onToast(this), 'toast');
     this.blow();
     // Scrolled out of sight: it comes along after a while.
     if (this.frames % 20 === 0 && this.mode === 'ground' && (this.doing === 'rest' || this.doing === 'nap')) {
@@ -891,6 +892,16 @@ export class Cat extends Body {
     return super.paint();
   }
 
+  /** How far it still has to go sideways, to stand on a message or next to it. */
+  private beside = 0;
+  /** On a cover with a message in front of it: then it can't be seen. */
+  private covered(): boolean {
+    const n = !this.blind && this.host !== this.room.over ? this.room.note() : null;
+    if (!n) return false;
+    const p = this.screen();
+    const s = this.size;
+    return p.x > n.left - 8 * s && p.x < n.right + 8 * s && p.y > n.top + 5 * s && p.y - 40 * s < n.bottom;
+  }
   /** What it stands on may move, or be gone. */
   private stay(L: Ledge, dt: number) {
     if (L.kind === 'bowl') {
@@ -912,7 +923,23 @@ export class Cat extends Body {
       return;
     }
     if (L.kind === 'floor') {
-      const now = this.room.floor();
+      const s = this.size;
+      const at = this.screen().x;
+      const on = !!L.el?.matches('.toast');
+      const now = this.room.floor(at, on);
+      // Up onto a message that's in front of it, and off again past its end: with its feet on it, or well beside it.
+      if (now.el !== L.el && now.host === L.host) {
+        if (now.el?.matches('.toast')) this.beside = clamp(at, now.l + 20 * s, now.r - 20 * s) - at;
+        else if (on && L.el!.isConnected && !L.el!.matches('.leaving')) {
+          const n = glass(L.el!);
+          this.beside = (at > (n.left + n.right) / 2 ? n.right + 28 * s : n.left - 28 * s) - at;
+        }
+      }
+      if (this.beside) {
+        const by = Math.abs(this.beside) < 0.5 ? this.beside : this.beside * (1 - Math.exp(-dt * 14));
+        this.beside -= by;
+        this.x += by;
+      }
       // The page it came up with has arrived, or you started writing: from here on it moves when that does.
       if (now.host !== L.host && this.host === L.host) {
         this.moveTo(now.host);

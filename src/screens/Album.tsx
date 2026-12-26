@@ -7,7 +7,7 @@ import { yearAndGenres } from '../data/genres';
 import { albumLyrics } from '../data/lyrics';
 import { useSize } from '../data/media';
 import { dayName, pickDay, removeFromDay, toggleLater } from '../data/actions';
-import { friendJoined, friendName, friendOf, keptAs, laterItem, openSheet, passRec, pendingRecs, todayKey, toast, undoPoint, useData, userName } from '../data/store';
+import { asLog, friendJoined, friendName, friendOf, keptAs, laterItem, openSheet, passRec, pendingRecs, todayKey, toast, undoPoint, useData, userName } from '../data/store';
 import type { Album, Kept, Log } from '../data/types';
 import { back } from '../router';
 import { Cover } from '../components/Cover';
@@ -18,7 +18,7 @@ import { BackBar, Page } from '../components/Page';
 import { PlayLink } from '../components/PlayLink';
 import { Title } from '../components/Title';
 import { AlbumTracks, HowLong } from '../components/Tracks';
-import { Bone, Stars } from '../components/ui';
+import { Bone } from '../components/ui';
 import { BackBox } from './Post';
 
 /** One album: play it, keep it, send it, log it; what you both thought of it; its tracks. */
@@ -32,7 +32,7 @@ export function AlbumScreen({ id }: { id: string }) {
   const mine = state.logs.filter((l) => l.albumId === id && l.userId === me).sort(newest);
   const theirs = state.logs.filter((l) => l.albumId === id && l.userId === friendOf(me)).sort(newest);
 
-  const kept = keptAs(state, me, id);
+  const kept = [me, friendOf(me)].map((u) => keptAs(state, u, id)).filter((k) => !!k);
 
   const goBack = () => back('/library');
   const log = <button type="button" className="mainbar" disabled={!known} onClick={() => openSheet({ kind: 'log', albumId: id })}>{mine.length ? 'Log again' : 'Log it'}</button>;
@@ -43,7 +43,7 @@ export function AlbumScreen({ id }: { id: string }) {
       <HowLong album={a} />
     </>
   ) : <Bone on w={160} h={16} />;
-  const about = <><OnDay a={a} />{kept && <InReserve kept={kept} a={a} big={bp !== 'phone'} />}{[...mine, ...theirs].map((l) => <Heard key={l.id} log={l} big={bp !== 'phone'} />)}</>;
+  const about = <><OnDay a={a} />{kept.map((k) => <InReserve key={k.id} kept={k} big={bp !== 'phone'} />)}{[...mine, ...theirs].map((l) => <Heard key={l.id} log={l} big={bp !== 'phone'} />)}</>;
   const title = (width: number, height: number, max: number, one: number) => (known ? <Title text={a.title} as="h1" w={width} h={height} max={max} one={one} min={20} lh={1.02} track={-0.038} /> : <h1 className="sr-only">Album</h1>);
 
   if (bp === 'desktop') {
@@ -140,13 +140,15 @@ function OnDay({ a }: { a: Album }) {
   );
 }
 
-/** What you thought of it, if it's waiting in the reserve. Opens the popup, to use it or change it. */
-function InReserve({ kept: k, a, big }: { kept: Kept; a: Album; big: boolean }) {
+/** What one of you thought of it, while it's waiting in the reserve. Yours opens the popup, to use it or change it. */
+function InReserve({ kept: k, big }: { kept: Kept; big: boolean }) {
+  const { state } = useData();
+  const v = viewOf(state, asLog(k));
   return (
     <div className="ver">
-      <button type="button" className="ver-open" aria-label={`In reserve, heard ${fmtTiny(k.createdAt.slice(0, 10))}`} onClick={() => openSheet({ kind: 'log', albumId: a.id })} />
-      <div className="ver-top"><b>You</b><Stars rating={k.rating} size={big ? 20 : 18} /><LogFace log={{ ...k, date: k.createdAt.slice(0, 10) }} a={a} h={38} /><span className="soft to-right">In reserve</span></div>
-      {k.review && <p className="said">{k.review}</p>}
+      {v.mine && <button type="button" className="ver-open" aria-label={`In reserve, heard ${fmtTiny(v.log.date)}`} onClick={() => openSheet({ kind: 'log', albumId: k.albumId })} />}
+      <div className="ver-top"><b>{v.who}</b><Rating v={v} size={big ? 20 : 18} text={16} />{!v.hidden && <LogFace log={v.log} a={v.a} h={38} />}<span className="soft to-right">In reserve</span></div>
+      {!v.hidden && k.review && <p className="said">{k.review}</p>}
     </div>
   );
 }

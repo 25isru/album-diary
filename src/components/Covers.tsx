@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import type { Breakpoint } from '../data/media';
+import { RESERVED } from '../data/store';
 import type { Album } from '../data/types';
 import { Cover } from './Cover';
 import { openAlbum } from './Log';
@@ -18,6 +19,14 @@ export interface CoverItem {
   under?: ReactNode;
   label?: string;
 }
+
+/** The reserve, all five of it in one row of `w` wide. */
+export function fiveGrid(bp: Breakpoint, w: number) {
+  const { pad, gap } = coverGrid(bp, w);
+  return { n: RESERVED, pad, gap, cell: (w - pad * 2 - gap * (RESERVED - 1)) / RESERVED };
+}
+/** How large the stars under a cover can be. */
+export const starsUnder = (cell: number, max: number) => Math.min(max, Math.floor(cell / 5 - 2));
 
 /** Many albums: only their covers, with a line under each. Tapping one opens the album. */
 export function Covers({ items, grid, slot, rowGap = 15, onOpen }: { items: CoverItem[]; grid: ReturnType<typeof coverGrid>; slot: string; rowGap?: number; onOpen?: (x: CoverItem) => void }) {
