@@ -21,6 +21,10 @@ const MOUSE_SLOP = 5;
 const TOUCH_SLOP = 10; // touch: moving further than this before the hold ends means scrolling
 const EASE = 'cubic-bezier(.2, .9, .25, 1)';
 
+/** What a drop changes already goes to its place from here. */
+let dropping = false;
+export const isDropping = () => dropping;
+
 /** Those you can see: the tabs behind a page stay loaded, with places of their own. */
 const places = (which = '') => [...document.querySelectorAll<HTMLElement>(`[data-drag-id${which}]`)].filter((el) => el.getClientRects().length);
 const placeOf = (id: string) => places(`="${CSS.escape(id)}"`)[0];
@@ -169,10 +173,12 @@ export function useDragSwap(opts: DragSwapOptions) {
       const before = new Map<string, DOMRect>();
       places().forEach((el) => before.set(el.dataset.dragId!, el.getBoundingClientRect()));
       let now: ReturnType<DragSwapOptions['onDrop']>;
+      dropping = true;
       flushSync(() => {
         setDrag(null);
         now = optsRef.current.onDrop(id, to);
       });
+      dropping = false;
       // Everything else that moves because of it slides into place.
       places().forEach((el) => {
         const key = el.dataset.dragId!;
@@ -230,8 +236,8 @@ export function copyOf(cover: HTMLElement, size: number): HTMLElement {
   return g;
 }
 
-/** Slide a copy to the real cover's place, then show the real one. With nowhere to go, it fades. */
-export function flyTo(g: HTMLElement, real: HTMLElement | null) {
+/** Slide a copy to the real cover's place, then show the real one. With nowhere to go, it fades. `rides`: what the real one is in, when that's still on its way up. */
+export function flyTo(g: HTMLElement, real: HTMLElement | null, rides?: HTMLElement) {
   const from = g.style.transform;
   g.classList.remove('held');
   const done = (a: Animation) => {
@@ -243,5 +249,7 @@ export function flyTo(g: HTMLElement, real: HTMLElement | null) {
   if (!real) return done(g.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, fill: 'forwards' }));
   real.style.visibility = 'hidden';
   const to = real.getBoundingClientRect();
+  // Where that's going to be, not where it is.
+  if (rides) to.y += (rides.offsetParent?.getBoundingClientRect().top ?? 0) + rides.offsetTop - rides.getBoundingClientRect().top;
   done(g.animate([{ transform: from }, { transform: `translate3d(${to.left}px, ${to.top}px, 0) scale(${to.width / g.offsetWidth})` }], { duration: 380, easing: EASE, fill: 'forwards' }));
 }

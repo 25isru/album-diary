@@ -16,6 +16,7 @@ import { LaterBones, PickBlock, Picks, WhoseLater } from '../components/LaterPar
 import { By, openAlbum, openLog, Opens } from '../components/Log';
 import { Page, TitleBar } from '../components/Page';
 import { Empty, IconButton, Stars } from '../components/ui';
+import { Settles } from '../components/moves';
 import { useDragSwap } from '../components/useDragSwap';
 import { useGrow } from '../components/useGrow';
 import { addAlbums } from '../sheets/Sheets';
@@ -240,6 +241,7 @@ function MyLater() {
     <Page bar={bar} className={wide ? 'later wide' : 'later'}>
       <Picks recs={picks} w={w} wide={wide}>{(r, width) => <Pick key={r.id} rec={r} w={width} big={bp !== 'phone'} />}</Picks>
       {wide ? <div className="later-cols">{coming}<div className="later-side">{reserve}{waiting}</div></div> : <>{coming}{reserve}{waiting}</>}
+      <Settles what=".sec, .day-row, .no-days, .later-cell, .add-tile, .pick-block" of={[...picks.map((r) => r.id), ...days.map((d) => `${d} ${ahead.get(d)?.id ?? planned.get(d)}`), ...kept.map((k) => k.id), ...undated.map((i) => i.id)].join()} />
       {drag && <div className={`any-day${over === ANY ? ' over' : ''}`} data-drag-id={ANY} data-drag-dock=""><Icon name="plus" size={26} stroke={2.4} />Pick a day</div>}
     </Page>
   );

@@ -17,6 +17,7 @@ import { LogFace } from '../components/Mood';
 import { openArtist, openLog, Rating, viewOf } from '../components/Log';
 import { BackBar, Page } from '../components/Page';
 import { PlayLink } from '../components/PlayLink';
+import { Settles } from '../components/moves';
 import { Title } from '../components/Title';
 import { AlbumTracks, HowLong } from '../components/Tracks';
 import { Bone } from '../components/ui';
@@ -36,6 +37,7 @@ export function AlbumScreen({ id }: { id: string }) {
   const kept = [me, friendOf(me)].map((u) => keptAs(state, u, id)).filter((k) => !!k);
 
   const goBack = () => back('/library');
+  const settles = <Settles what=":scope > :not(.split-half), .split-half.scrolls > *" of={[laterItem(state, me, id)?.scheduledFor, pendingRecs(state, me).some((r) => r.albumId === id), ...kept.map((k) => k.id), ...mine.map((l) => l.id), ...theirs.map((l) => l.id)].join()} />;
   const log = <button type="button" className="mainbar" disabled={!known} onClick={() => openSheet({ kind: 'log', albumId: id })}>{mine.length ? 'Log again' : 'Log it'}</button>;
   const by = known ? (
     <>
@@ -61,6 +63,7 @@ export function AlbumScreen({ id }: { id: string }) {
           <div className="talk-scroll">{known && <AlbumTracks album={a} />}</div>
           {log}
         </div>
+        {settles}
       </Page>
     );
   }
@@ -74,6 +77,7 @@ export function AlbumScreen({ id }: { id: string }) {
         </div>
         {about}
         {known && <AlbumTracks album={a} />}
+        {settles}
       </Page>
     );
   }
@@ -84,6 +88,7 @@ export function AlbumScreen({ id }: { id: string }) {
       <Actions a={a} known={known} size={20} />
       {about}
       {known && <AlbumTracks album={a} />}
+      {settles}
     </Page>
   );
 }

@@ -258,7 +258,7 @@ nav.side::-webkit-scrollbar { display: none; }
 
 .bar {
   position: fixed; left: var(--nav-w); right: var(--dock); top: 0; z-index: 10; height: var(--bar-h); padding: var(--top) 6px 0 16px;
-  display: flex; align-items: center; justify-content: space-between; gap: 8px; background: var(--c); color: var(--ink);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; background: var(--c); color: var(--ink); transition: background-color 0.26s ease-out;
 }
 .tablet .bar { padding: calc(var(--bar-h) - 72px) 14px 0 24px; }
 .desktop .bar { padding: 0 28px; }
@@ -578,6 +578,7 @@ section.half { position: static; width: auto; display: flex; flex-direction: col
 .phone .talk-said { padding: 16px 16px 14px; }
 .talk-said .track { margin-top: 8px; }
 .coms { padding-bottom: 18px; border-top: 1px solid var(--rule); }
+.com-list { position: relative; }
 .com { padding: 12px 16px 0; }
 .com > div { font-size: 16px; line-height: 21px; }
 .com > div .soft { font-size: 14px; margin-left: 3px; }
@@ -1504,15 +1505,36 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; touch-action: man
 /* ---------- Messages ---------- */
 /* On a computer it can be beside the page (media.ts): everything along the right side makes room. */
 :root { --dock: 0px; }
-html.docked { --dock: 360px; scrollbar-width: none; scrollbar-gutter: auto; }
+html.docked { scrollbar-width: none; scrollbar-gutter: auto; }
 html.docked::-webkit-scrollbar { display: none; }
-.dock { position: fixed; right: 0; top: 0; bottom: 0; z-index: 30; width: var(--dock); display: flex; flex-direction: column; background: #0b0b0c; border-left: 1px solid var(--rule); view-transition-name: dock; animation: dock 0.26s cubic-bezier(.2, .9, .25, 1); }
+.dock { position: fixed; right: 0; top: 0; bottom: 0; z-index: 30; width: var(--dock); display: flex; flex-direction: column; background: #0b0b0c; border-left: 1px solid var(--rule); view-transition-name: dock; }
 @keyframes dock { from { transform: translateX(100%); } }
+@keyframes dock-away { to { transform: translateX(100%); } }
+@supports not (view-transition-name: none) { .dock { animation: dock 0.26s cubic-bezier(.2, .9, .25, 1); } }
 ::view-transition-group(dock) { z-index: 5; }
 ::view-transition-old(dock) { display: none; }
 ::view-transition-new(dock) { animation: none; }
-.dock > .bar { position: absolute; left: 0; right: 0; height: 68px; padding: 0 8px 0 16px; background: #0b0b0c; }
-.dock .page.under-bar { padding-top: 68px; }
+/* It slides in from the side, and out again. The menu gets narrower or wider meanwhile, and the page goes along with its edge. */
+html[data-move]::view-transition-old(root) { animation: page-gone 0.36s cubic-bezier(.32, .72, 0, 1) both; mix-blend-mode: normal; }
+html[data-move]::view-transition-new(root) { animation: page-here 0.36s cubic-bezier(.32, .72, 0, 1) both, vt-in 0.07s linear both; mix-blend-mode: normal; }
+@keyframes page-gone { to { transform: translateX(calc(-1 * var(--nav-by))); } }
+@keyframes page-here { from { transform: translateX(var(--nav-by)); } }
+html[data-move='dock-in']::view-transition-new(dock) { animation: dock 0.36s cubic-bezier(.32, .72, 0, 1) both; }
+html[data-move='dock-out']::view-transition-old(dock) { display: block; animation: dock-away 0.36s cubic-bezier(.32, .72, 0, 1) both; }
+html[data-menu]::view-transition-group(side) { animation: menu-wide 0.36s cubic-bezier(.32, .72, 0, 1) both; background: #0b0b0c; }
+@keyframes menu-wide { from { width: calc(var(--nav-now) + var(--nav-by)); } }
+html[data-menu]::view-transition-image-pair(side) { overflow: clip; }
+html[data-menu]::view-transition-old(side), html[data-menu]::view-transition-new(side) { display: block; width: auto; height: 100%; mix-blend-mode: normal; }
+html[data-menu]::view-transition-old(side) { animation: vt-out 0.1s linear both; }
+html[data-menu]::view-transition-new(side) { animation: vt-in 0.16s 0.08s linear both; }
+/* Its edge, to drag it wider. */
+.dock-edge { position: absolute; left: -6px; top: 0; bottom: 0; z-index: 15; width: 12px; cursor: col-resize; touch-action: none; }
+.dock-edge::before { content: ''; position: absolute; left: 4px; top: 0; bottom: 0; width: 4px; background: #8d8c94; opacity: 0; transition: opacity 0.14s; }
+.dock-edge:hover::before { opacity: 1; transition-delay: 0.06s; }
+.dock-edge:is(:focus-visible, .on)::before { background: var(--amber); opacity: 1; }
+.dock-edge:focus-visible { outline: none; }
+html.is-sizing, html.is-sizing * { cursor: col-resize !important; -webkit-user-select: none; user-select: none; }
+.dock > .bar { position: relative; left: 0; right: 0; flex: none; height: 68px; padding: 0 8px 0 16px; background: #0b0b0c; }
 .page-thumb { position: fixed; right: var(--dock); top: 0; z-index: 29; width: 14px; touch-action: none; }
 .page-thumb::before { content: ''; position: absolute; inset: 4px; border-radius: 3px; background: rgba(150, 150, 156, 0.42); }
 .page-thumb:hover::before { background: rgba(150, 150, 156, 0.65); }
@@ -1521,13 +1543,15 @@ html.docked::-webkit-scrollbar { display: none; }
 .frame-scroll.up { flex-direction: column-reverse; overflow-anchor: none; }
 .page.dm { display: flex; flex-direction: column; justify-content: flex-end; }
 .frame:has(> .dm-foot) .page, .dock .page { padding-bottom: 0; }
-.dm-list { padding: 20px 16px 14px; }
+/* The bar lies over the top of it, and its scrollbar starts below that. */
+.frame-scroll:has(> .under-bar)::-webkit-scrollbar-track { margin-top: var(--bar-h); }
+.dm-list { position: relative; padding: 20px 16px 14px; }
 :is(.tablet, .desktop) .frame .dm-list { padding: 20px 24px 18px; }
 .dm-row { position: relative; display: flex; margin-top: 3px; touch-action: pan-y; }
 .dm-row.lead { margin-top: 13px; }
 .dm-row.stuck { margin-bottom: 12px; }
 .dm-row.mine { justify-content: flex-end; }
-.dm-in { position: relative; display: flex; min-width: 0; max-width: 86%; }
+.dm-in { position: relative; display: flex; min-width: 0; max-width: min(86%, 480px); }
 :is(.tablet, .desktop) .frame .dm-in { max-width: min(62%, 560px); }
 .dm-stack { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
 .mine .dm-stack { align-items: flex-end; }
@@ -1536,6 +1560,8 @@ html.docked::-webkit-scrollbar { display: none; }
 .dm-text { display: flow-root; padding: 9px 13px 10px; font-size: 17px; line-height: 23px; }
 .dm-text a { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1.5px; }
 .dm-end { float: right; margin: 5px 0 -5px 12px; color: var(--soft); font-size: 12.5px; line-height: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* Under what you said last. */
+.dm-seen { margin-top: 5px; color: var(--soft); font-size: 12.5px; line-height: 16px; font-weight: 600; text-align: right; }
 .dm-under { color: var(--soft); font-size: 12.5px; line-height: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .dm-under .dm-end { float: none; margin: 0; }
 .dm-big { font-size: 46px; line-height: 56px; }
@@ -1578,12 +1604,12 @@ html.docked::-webkit-scrollbar { display: none; }
 .dm-stickers { position: absolute; left: calc(100% - 15px); bottom: -14px; z-index: 1; display: flex; pointer-events: none; }
 .mine > .dm-in > .dm-stickers { left: auto; right: calc(100% - 15px); }
 .dm-stickers canvas + canvas { margin-left: -9px; }
-.dm-tools { position: absolute; left: 100%; top: 50%; display: flex; margin-top: -20px; padding-left: 4px; opacity: 0; }
-.mine > .dm-in > .dm-tools { left: auto; right: 100%; flex-direction: row-reverse; padding: 0 4px 0 0; }
-.dm-tools .ib { width: 34px; height: 40px; color: var(--soft); }
-.dm-tools .ib:hover { color: #f4f3f1; }
-.dm-row:hover .dm-tools, .dm-tools:focus-within { opacity: 1; }
-.dm-row.stuck .dm-tools { margin-top: -40px; }
+/* On its upper corner: that's inside the conversation however wide it is, and the way there goes over nothing else. */
+.dm-tools { position: absolute; right: -8px; bottom: calc(100% - 9px); z-index: 2; display: flex; border-radius: 4px; background: var(--up3); box-shadow: 0 0 0 2px #0b0b0c; opacity: 0; transform: translateY(5px); pointer-events: none; transition: opacity 0.12s, transform 0.18s cubic-bezier(.2, .9, .25, 1); }
+.mine > .dm-in > .dm-tools { right: auto; left: -8px; }
+.dm-tools .ib { width: 38px; height: 32px; color: #f4f3f1; border-radius: 4px; }
+.dm-tools .ib:hover { background: #55545b; }
+.dm-row:hover .dm-tools, .dm-tools:focus-within { opacity: 1; transform: none; pointer-events: auto; }
 .dm-arrow { position: absolute; left: 4px; top: 50%; width: 36px; height: 36px; margin-top: -18px; display: flex; align-items: center; justify-content: center; border-radius: 4px; background: var(--up); opacity: 0; }
 .dm-arrow.on { background: var(--amber); color: var(--on-amber); }
 .dm-dots { height: 42px; padding: 0 14px; display: flex; align-items: center; gap: 6px; background: var(--up); }
@@ -1591,13 +1617,17 @@ html.docked::-webkit-scrollbar { display: none; }
 .dm-dots i:nth-child(2) { animation-delay: 0.16s; }
 .dm-dots i:nth-child(3) { animation-delay: 0.32s; }
 @keyframes dots { 0%, 60%, 100% { opacity: 0.35; transform: none; } 25% { opacity: 1; transform: translateY(-4px); } }
-.dm-down { position: absolute; right: 16px; bottom: calc(100% + 16px); width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border-radius: 4px; background: var(--up2); color: #f4f3f1; animation: fade 0.15s; }
+.dm-down { position: absolute; right: 16px; z-index: 1; bottom: calc(100% + 16px); width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border-radius: 4px; background: var(--up2); color: #f4f3f1; animation: comes 0.2s cubic-bezier(.2, .9, .25, 1); }
+.dm-down.leaving { animation: goes 0.15s ease-in forwards; pointer-events: none; }
+@keyframes comes { from { opacity: 0; transform: translateY(12px); } }
+@keyframes goes { to { opacity: 0; transform: translateY(12px); } }
 
 /* What you're writing. */
-.dm-foot { position: relative; z-index: 2; flex: none; background: var(--up); padding-bottom: min(28px, var(--safe)); }
+/* Each piece has its own ground: what's added to a message comes up from behind the field, and goes back there (Say.tsx). */
+.dm-foot { position: relative; z-index: 2; flex: none; background: linear-gradient(var(--up) 0 0) 0 100% / 100% 30px no-repeat; padding-bottom: min(28px, var(--safe)); }
 .dm-foot.up, .frame.typing .dm-foot { padding-bottom: 0; }
 .frame:is(.typing, .gliding) .dm-foot::after { content: ''; position: absolute; left: 0; right: 0; top: calc(100% - 1px); height: 70vh; background: var(--up); pointer-events: none; }
-.dm-say { display: flex; align-items: flex-end; }
+.dm-say { position: relative; z-index: 2; display: flex; align-items: flex-end; background: var(--up); }
 .dm-say .grow { display: grid; max-height: 146px; overflow: hidden; }
 .dm-say .grow::before { content: attr(data-text); visibility: hidden; pointer-events: none; }
 .dm-say textarea, .dm-say .grow::before { grid-area: 1 / 1; box-sizing: border-box; min-width: 0; max-height: 146px; margin: 0; padding: 17px 8px 17px 0; border: 0; font: 500 17px/22px var(--sans, inherit); font-family: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -1610,24 +1640,25 @@ html.docked::-webkit-scrollbar { display: none; }
 .dm-plus .ic { transition: transform 0.22s cubic-bezier(.2, .9, .25, 1); }
 .dm-foot.up .dm-plus .ic { transform: rotate(45deg); }
 .dm-send { position: relative; width: 44px; height: 44px; margin: 6px 7px 6px 0; flex: none; animation: send 0.16s cubic-bezier(.2, .9, .25, 1); }
+.dm-send.leaving { margin-left: -51px; animation: fade-out 0.12s forwards; pointer-events: none; }
 .dm-send::before { content: ''; position: absolute; inset: -7px; }
 .dm-send span { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; border-radius: 4px; background: var(--amber); color: var(--on-amber); }
-.dm-to { min-height: 54px; padding: 8px 6px 6px 16px; display: flex; align-items: center; border-bottom: 1px solid var(--rule); font-size: 15px; line-height: 20px; }
+.dm-to { position: relative; background: var(--up); min-height: 54px; padding: 8px 6px 6px 16px; display: flex; align-items: center; border-bottom: 1px solid var(--rule); font-size: 15px; line-height: 20px; }
 .dm-to .grow { padding-left: 10px; border-left: 3px solid var(--amber); }
 .dm-to b { display: block; }
 .dm-to .ellipsis { display: block; color: var(--soft); font-weight: 500; }
-.dm-with { height: 56px; padding-right: 6px; display: flex; align-items: center; background: var(--up2); }
+.dm-with { position: relative; height: 56px; padding-right: 6px; display: flex; align-items: center; background: var(--up2); }
 .dm-with.tone { background: var(--c); color: var(--ink); }
-.dm-with > img { width: 56px; height: 56px; object-fit: cover; }
+.dm-with > img { width: 56px; height: 56px; object-fit: cover; animation: fade 0.2s; }
 .dm-with > .grow, .dm-with > b { padding-left: 12px; font-size: 16px; line-height: 20px; }
 .dm-with .grow b { display: block; font-family: var(--head); font-size: 17px; }
 .dm-with .grow > span { display: block; color: var(--soft); font-size: 14px; line-height: 18px; font-weight: 500; }
 .dm-with .text-btn { font-size: 15px; text-decoration: underline; text-underline-offset: 3px; }
 .dm-wait { width: 56px; height: 56px; display: flex; align-items: center; justify-content: center; }
-.dm-drop { position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center; background: var(--up2); color: #f4f3f1; font: 700 23px/1 var(--head); letter-spacing: -0.02em; }
+.dm-drop { position: absolute; inset: 0; z-index: 3; animation: fade 0.12s; transition: background-color 0.12s, color 0.12s; display: flex; align-items: center; justify-content: center; background: var(--up2); color: #f4f3f1; font: 700 23px/1 var(--head); letter-spacing: -0.02em; }
 .dm-drop.on { background: var(--amber); color: var(--on-amber); }
 
-.dm-tray { padding: 4px 16px calc(16px + var(--safe)); overflow: hidden auto; overscroll-behavior: contain; animation: fade 0.18s; }
+.dm-tray { padding: 4px 16px calc(16px + var(--safe)); overflow: hidden auto; overscroll-behavior: contain; background: var(--up); }
 .dm-tray .field { background: var(--up2); }
 .dm-tray .field > span { color: var(--soft); }
 .dm-tiles { margin-top: 12px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
@@ -1638,7 +1669,12 @@ html.docked::-webkit-scrollbar { display: none; }
 .dm-photo-tile:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 /* On top of the conversation: looking for something, or choosing what of an album. */
-.dm-over { position: absolute; inset: 0; z-index: 12; display: flex; flex-direction: column; background: #0b0b0c; animation: fade 0.14s; }
+.dm-over { position: absolute; inset: 0; z-index: 12; display: flex; flex-direction: column; background: #0b0b0c; animation: up 0.34s cubic-bezier(.2, .9, .25, 1); }
+.dm-over.leaving { animation: down 0.22s cubic-bezier(.4, 0, 1, 1) forwards; pointer-events: none; }
+.dm-over.find { animation: fade 0.16s; }
+.dm-over.find > * { animation: from-top 0.24s cubic-bezier(.2, .9, .25, 1); }
+.dm-over.find.leaving { animation: fade-out 0.16s ease-in forwards; }
+@keyframes from-top { from { transform: translateY(-14px); } }
 .dm-over.tone { background: var(--c); color: var(--ink); }
 .dm-over-top { flex: none; padding: calc(max(8px, env(safe-area-inset-top, 0px)) + 4px) 6px 8px 16px; display: flex; align-items: center; gap: 4px; }
 .dm-over-top .field { min-width: 0; }
@@ -1652,13 +1688,18 @@ html.docked::-webkit-scrollbar { display: none; }
 .dm-choose-top > div { flex: 1; min-width: 0; padding: 13px 0 0 14px; font-size: 16px; line-height: 22px; }
 .dm-choose-top .title { margin-bottom: 2px; }
 .dm-choose-top .ib { margin: 4px 6px 0 0; }
-.mainbar.dm-whole { height: 60px; padding: 0 16px; }
+.mainbar.dm-whole { height: 62px; padding: 0 16px; line-height: 62px; font-size: 23px; }
 .dm-mine { width: 100%; height: 58px; padding: 0 16px; display: flex; align-items: center; justify-content: space-between; font-size: 18px; font-weight: 700; }
-.dm-or { padding: 20px 16px 10px; font: 700 21px/26px var(--head); letter-spacing: -0.02em; }
-.dm-mine + .dm-or { padding-top: 18px; border-top: 1px solid var(--rule); }
+.dm-or { height: 58px; padding: 0 16px; font: 700 21px/58px var(--head); letter-spacing: -0.02em; }
+.dm-mine + .dm-or { border-top: 1px solid var(--rule); }
 
 /* A message you hold. */
-.dm-held { position: absolute; inset: 0; z-index: 14; background: rgba(8, 8, 9, 0.95); animation: fade 0.16s; }
+.dm-held { position: absolute; inset: 0; z-index: 14; }
+/* Only what's around it goes dark: the message itself never leaves. */
+.dm-held::before { content: ''; position: absolute; inset: 0; background: rgba(8, 8, 9, 0.95); animation: fade 0.16s; }
+.dm-held.leaving { pointer-events: none; }
+.dm-held.leaving::before, .dm-held.gone .dm-held-msg { animation: fade-out 0.2s ease-in forwards; }
+.dm-held.leaving :is(.dm-faces, .dm-acts, .dm-held-at) { opacity: 0; transition: opacity 0.1s; }
 .dm-row.held { visibility: hidden; }
 .dm-held-in { position: absolute; left: 12px; right: 12px; display: flex; flex-direction: column; align-items: flex-start; }
 .dm-held-in.mine { align-items: flex-end; }
@@ -1680,8 +1721,13 @@ html.docked::-webkit-scrollbar { display: none; }
 .mine .dm-acts button { animation-name: word-r; }
 @keyframes word-r { from { opacity: 0; transform: translateX(14px); } }
 @media (hover: hover) { .dm-acts:hover button:not(:hover) { opacity: 0.45; } }
-.dm-large { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.94); animation: fade 0.16s; }
-.dm-large img { max-width: 100%; max-height: 100%; object-fit: contain; }
+/* In front of everything, the cat too. */
+.dm-large { position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center; color: #f4f3f1; }
+.dm-large::before { content: ''; position: absolute; inset: 0; background: rgba(0, 0, 0, 0.94); animation: fade 0.2s; }
+.dm-large img { position: relative; height: auto; transform-origin: 0 0; }
+.dm-large .ib { animation: fade 0.2s 0.1s backwards; }
+.dm-large.leaving { pointer-events: none; }
+.dm-large.leaving :is(.ib, img + *), .dm-large.leaving::before { animation: fade-out 0.22s ease-in forwards; }
 .dm-large .ib { position: absolute; right: 10px; top: calc(env(safe-area-inset-top, 0px) + 8px); }
 @media (pointer: coarse) { .dm-list .msg-text { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; } }
 

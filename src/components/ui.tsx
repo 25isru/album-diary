@@ -92,7 +92,7 @@ export function BellButton() {
   const { state } = useData();
   const n = unreadCount(state, state.me);
   return (
-    <button type="button" className="ib" aria-label={inboxLabel(n)} onClick={openInbox}>
+    <button type="button" className="ib" data-bell="" aria-label={inboxLabel(n)} onClick={openInbox}>
       <Icon name="bell" />
       {n > 0 && <i className="dot" aria-hidden="true" />}
     </button>

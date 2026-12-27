@@ -1,4 +1,5 @@
 import { Fragment, memo, startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { album, knownAlbum } from '../data/albums';
 import { fmtDay, fmtLong, fmtShort, relDay } from '../data/dates';
 import { focusSay, getDraft, setDraft } from '../data/draft';
@@ -14,8 +15,9 @@ import { Cover } from './Cover';
 import { Icon } from './Icon';
 import { openLog } from './Log';
 import { Reaction } from './Reaction';
-import { Said } from './Said';
+import { Said, type Opened } from './Said';
 import { useCloses } from './Sheet';
+import { calm, EASE, Moves, useLeaving } from './moves';
 import { BoneRow, Empty, IconButton } from './ui';
 
 // The conversation itself: what's been said, day by day, and what you can do with it. What you write is in Say.tsx.
@@ -50,13 +52,13 @@ function Day({ day, logs }: { day: string; logs: Log[] }) {
 
 const Stickers = ({ line }: { line: Line }) => {
   const all = Object.entries(line.reacts ?? {});
-  return all.length ? <span className="dm-stickers">{all.map(([u, r]) => <Reaction key={u} kind={r} h={r === 'heart' ? 34 : 42} label={`${userName(u)}: ${REACTIONS[r]}`} />)}</span> : null;
+  return <Moves className="dm-stickers" pops of={all.join()}>{all.map(([u, r]) => <Reaction key={u + r} kind={r} h={r === 'heart' ? 34 : 42} label={`${userName(u)}: ${REACTIONS[r]}`} />)}</Moves>;
 };
 
 /** One message. There can be hundreds of them, so each is only drawn again when something about it changes. `a`: its album, for when that comes in later. */
 const Row = memo(function Row({ line, log, quoted, mine, strip, lead, end, away, on }: {
   line: Line; log?: Log; a?: Album; quoted?: Line; mine: boolean; strip: boolean; lead: boolean; end?: string; away: boolean;
-  on: { hold: (id: string) => void; reply: (id: string) => void; jump: (id: string) => void; photo: (url: string) => void };
+  on: { hold: (id: string) => void; reply: (id: string) => void; jump: (id: string) => void; photo: (photo: Opened) => void };
 }) {
   const stuck = !!line.reacts && Object.keys(line.reacts).length > 0;
   return (
@@ -75,20 +77,22 @@ const Row = memo(function Row({ line, log, quoted, mine, strip, lead, end, away,
 });
 
 /** What you can do with a message. The rest of the conversation goes dark, and the message stays where it is, if there's room around it. */
-function Held({ line, at, log, quoted, onClose, onReply, onEdit }: {
-  line: Line; at: DOMRect; log?: Log; quoted?: Line; onClose: () => void; onReply: () => void; onEdit: () => void;
+function Held({ line, at, log, quoted, leaving, gone, onClose, onReply, onEdit }: {
+  line: Line; at: DOMRect; log?: Log; quoted?: Line; leaving: boolean; gone: boolean; onClose: () => void; onReply: () => void; onEdit: () => void;
 }) {
   const { state } = useData();
   const ref = useRef<HTMLDivElement>(null);
   const col = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState<{ w: number; most: number } | null>(null);
-  useCloses(onClose);
+  useCloses(onClose, !leaving);
   const mine = line.by === state.me;
   const chosen = line.reacts?.[state.me];
   useLayoutEffect(() => {
     const box = ref.current!.getBoundingClientRect();
     setFit({ w: box.width, most: box.height });
   }, []);
+  /** How far from its own place it had to go. */
+  const off = useRef(0);
   const w = fit ? Math.min(62, Math.floor((fit.w - 24) / ALL_REACTIONS.length)) : 48;
   useLayoutEffect(() => {
     if (!fit) return;
@@ -100,8 +104,13 @@ function Held({ line, at, log, quoted, onClose, onReply, onEdit }: {
     const want = at.top - box.top - msg.offsetTop;
     const y = Math.max(8, Math.min(want, 8 + spare));
     el.style.top = `${y}px`;
-    if (Math.abs(want - y) > 1) msg.animate([{ transform: `translateY(${want - y}px)` }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2, .9, .25, 1)' });
+    off.current = want - y;
+    if (Math.abs(want - y) > 1) msg.animate([{ transform: `translateY(${want - y}px)` }, { transform: 'none' }], { duration: 260, easing: EASE });
   }, [fit, at]);
+  // And back into it.
+  useLayoutEffect(() => {
+    if (leaving && Math.abs(off.current) > 1) col.current!.querySelector('.dm-held-msg')!.animate([{ transform: 'none' }, { transform: `translateY(${off.current}px)` }], { duration: 200, easing: EASE, fill: 'forwards' });
+  }, [leaving]);
   useEffect(() => col.current!.querySelector<HTMLElement>('button')?.focus({ preventScroll: true }), []);
 
   const act = (run: () => void) => (e: React.MouseEvent) => {
@@ -119,7 +128,7 @@ function Held({ line, at, log, quoted, onClose, onReply, onEdit }: {
   if (line.text) words.push(['Copy', copy]);
   if (mine) words.push([line.text ? 'Edit' : 'Add words', onEdit], ['Delete', remove, 'danger']);
   return (
-    <div ref={ref} className="dm-held" role="dialog" aria-label="Message" onClick={onClose} onContextMenu={(e) => { e.preventDefault(); if (hovers) onClose(); /* a finger that's still down says this too */ }}>
+    <div ref={ref} className={`dm-held${leaving ? ' leaving' : ''}${gone ? ' gone' : ''}`} role="dialog" aria-label="Message" onClick={onClose} onContextMenu={(e) => { e.preventDefault(); if (hovers) onClose(); /* a finger that's still down says this too */ }}>
       <div ref={col} className={`dm-held-in${mine ? ' mine' : ''}`} style={{ visibility: fit ? undefined : 'hidden' }}>
         <div className="dm-faces" role="group" aria-label="React">
           {ALL_REACTIONS.map((r, i) => (
@@ -139,9 +148,9 @@ function Held({ line, at, log, quoted, onClose, onReply, onEdit }: {
 }
 
 /** Finding something that was said. */
-function Find({ lines, state, onPick, onClose }: { lines: Line[]; state: State; onPick: (id: string) => void; onClose: () => void }) {
+function Find({ lines, state, leaving, onPick, onClose }: { lines: Line[]; state: State; leaving: boolean; onPick: (id: string) => void; onClose: () => void }) {
   const [q, setQ] = useState('');
-  useCloses(onClose);
+  useCloses(onClose, !leaving);
   useEffect(() => olderMessages(true), []);
   const term = norm(q);
   const found: Line[] = [];
@@ -155,7 +164,7 @@ function Find({ lines, state, onPick, onClose }: { lines: Line[]; state: State; 
   }
   const today = todayKey();
   return (
-    <div className="dm-over" role="dialog" aria-label="Search messages">
+    <div className={`dm-over find${leaving ? ' leaving' : ''}`} role="dialog" aria-label="Search messages">
       <div className="dm-over-top"><Field value={q} onChange={setQ} placeholder="Search messages" autoFocus /><IconButton icon="x" label="Close search" onClick={onClose} /></div>
       <div className="dm-over-scroll scrolls">
         {found.map((l) => {
@@ -180,10 +189,29 @@ function Around({ text, q }: { text: string; q: string }) {
   return <span className="ellipsis">{from > 0 && '…'}{text.slice(from, i)}<mark>{text.slice(i, i + q.length)}</mark>{text.slice(i + q.length)}</span>;
 }
 
-/** A photo as large as it goes. */
-function Large({ url, onClose }: { url: string; onClose: () => void }) {
-  useCloses(onClose);
-  return <div className="dm-large" role="dialog" aria-label="Photo" onClick={onClose}><img src={url} alt="" /><IconButton icon="x" label="Close" onClick={onClose} /></div>;
+/** A photo as large as it goes. It comes out of the conversation, and goes back into it. */
+function Large({ photo: { url, w, h, from }, leaving, onClose }: { photo: Opened; leaving: boolean; onClose: () => void }) {
+  const img = useRef<HTMLImageElement>(null);
+  useCloses(onClose, !leaving);
+  useLayoutEffect(() => {
+    const el = img.current!;
+    if (calm()) return;
+    const a = from.getBoundingClientRect();
+    const b = el.getBoundingClientRect();
+    const there = from.isConnected && a.width > 0 && a.bottom > 0 && a.top < window.innerHeight;
+    const small = there ? { transform: `translate(${a.left - b.left}px, ${a.top - b.top}px) scale(${a.width / b.width})` } : { transform: 'scale(.94)', opacity: 0 };
+    el.animate(leaving ? [{ transform: 'none' }, small] : [small, { transform: 'none' }], { duration: leaving ? 240 : 320, easing: EASE, fill: leaving ? 'forwards' : 'none' });
+  }, [leaving]);
+  // There's only one of it.
+  useLayoutEffect(() => {
+    from.style.visibility = 'hidden';
+    return () => { from.style.visibility = ''; };
+  }, [from]);
+  return createPortal(
+    <div className={`dm-large${leaving ? ' leaving' : ''}`} role="dialog" aria-label="Photo" onClick={(e) => { e.stopPropagation(); onClose(); }}>
+      <img ref={img} src={url} alt="" style={{ aspectRatio: `${w} / ${h}`, width: `min(100%, ${w}px, 100dvh * ${(w / h).toFixed(4)})` }} />
+      <IconButton icon="x" label="Close" onClick={onClose} />
+    </div>, document.querySelector('.app')!);
 }
 
 /** Everything there is to put on the screen, for a page of its own (Messages.tsx) or beside another one (Dock.tsx). */
@@ -201,7 +229,7 @@ export function useTalk(): { list: ReactNode; over: ReactNode; find: ReactNode; 
   /** Where what was new to you began, until you say something yourself. */
   const [mark, setMark] = useState<string | null>(null);
   const [held, setHeld] = useState<{ id: string; at: DOMRect } | null>(null);
-  const [photo, setPhoto] = useState<string | null>(null);
+  const [photo, setPhoto] = useState<Opened | null>(null);
   const [finding, setFinding] = useState(false);
   const [far, setFar] = useState(false);
   /** The message to go to, as soon as it's there. */
@@ -240,18 +268,12 @@ export function useTalk(): { list: ReactNode; over: ReactNode; find: ReactNode; 
   useEffect(() => onFront(look), []);
 
   // Something new at the end moves up what's there. While you're reading back, what you're reading stays put.
-  const last = useRef<{ id?: string; gap: number }>({ gap: 0 });
-  useLayoutEffect(() => {
+  const stays = (was: Map<HTMLElement, DOMRect>) => {
     const s = scroller();
-    const floor = box.current!.getBoundingClientRect().bottom;
-    const gap = (id?: string) => { const r = rowOf(id); return r ? floor - r.getBoundingClientRect().bottom : 0; };
-    const was = last.current;
-    const by = was.id && rowOf(was.id) ? gap(was.id) - was.gap : 0;
-    last.current = { id: end?.id, gap: gap(end?.id) };
-    if (!s || !opened.current || Math.abs(by) < 1) return;
-    if (s.scrollTop < -FAR && end?.by !== me) s.scrollTop -= by;
-    else if (by > 0 && by < s.clientHeight && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) box.current!.animate([{ transform: `translateY(${by}px)` }, { transform: 'none' }], { duration: 240, easing: 'cubic-bezier(.2, .9, .25, 1)' });
-  }, [end?.id, typing]);
+    if (!s || !opened.current || s.scrollTop >= -FAR || end?.by === me) return;
+    const there = [...was].filter(([e, r]) => e.isConnected && r.top < window.innerHeight)[0];
+    if (there) s.scrollTop -= there[1].top - there[0].getBoundingClientRect().top;
+  };
 
   const toEnd = () => {
     setMark(null);
@@ -326,6 +348,11 @@ export function useTalk(): { list: ReactNode; over: ReactNode; find: ReactNode; 
 
   const logs = new Map(state.logs.map((l) => [l.id, l]));
   const byId = new Map(lines.map((l) => [l.id, l]));
+  const chosen = held && byId.get(held.id);
+  const holding = useLeaving(chosen && { line: chosen, at: held.at, log: chosen.about ? logs.get(chosen.about) : undefined, quoted: chosen.re ? byId.get(chosen.re) : undefined }, 200);
+  const searching = useLeaving(finding, 180);
+  const below = useLeaving(far, 150);
+  const large = useLeaving(photo, 240);
   const seen = end?.by === me && ((state.talkSeen[friend] ?? '') >= end.at || !!state.read[friend]?.includes(`n-${end.id}`));
   const daily = (day: string) => state.logs.filter((l) => l.date === day).sort((a, b) => Number(b.userId === me) - Number(a.userId === me)).slice(0, 2);
 
@@ -342,26 +369,27 @@ export function useTalk(): { list: ReactNode; over: ReactNode; find: ReactNode; 
       <Fragment key={l.id}>
         {day && <Day day={dayOf(l)} logs={daily(dayOf(l))} />}
         {l.id === mark && <div className="dm-new"><span>New</span></div>}
-        <Row line={l} log={log} a={albumId ? knownAlbum(albumId) : undefined} quoted={l.re ? byId.get(l.re) : undefined} mine={l.by === me} strip={strip} lead={lead} away={held?.id === l.id} on={on}
-          end={ends || l.edited ? `${l.edited ? 'Edited ' : ''}${l === end && seen ? 'Seen' : time(l.at)}` : undefined} />
+        <Row line={l} log={log} a={albumId ? knownAlbum(albumId) : undefined} quoted={l.re ? byId.get(l.re) : undefined} mine={l.by === me} strip={strip} lead={lead} away={holding.it?.line.id === l.id} on={on}
+          end={ends || l.edited ? `${l.edited ? 'Edited ' : ''}${time(l.at)}` : undefined} />
       </Fragment>
     );
   });
 
   const list = (
-    <div ref={box} className="dm-list" aria-busy={!ready || undefined}>
+    <Moves box={box} className="dm-list" busy={!ready} rises first={stays} of={opened.current && [lines.length, end?.id, typing, seen, mark].join()}>
       {!ready || (from === 0 && older) ? <div aria-hidden="true"><BoneRow w={150} /><BoneRow w={110} /></div> : !lines.length && <Empty title="No messages yet" />}
       {ready && rows}
-      {typing && <div className="dm-row lead" role="status" aria-label={`${userName(friend)} is writing`}><span className="dm-dots"><i /><i /><i /></span></div>}
-    </div>
+      {seen && <div key="seen" className="dm-seen">Seen</div>}
+      {typing && <div key="typing" className="dm-row lead" role="status" aria-label={`${userName(friend)} is writing`}><span className="dm-dots"><i /><i /><i /></span></div>}
+    </Moves>
   );
-  const chosen = held && byId.get(held.id);
-  const down = far && <button type="button" className="dm-down" aria-label={news.size ? `To the end, ${news.size} new` : 'To the end'} onClick={() => scroller()?.scrollTo({ top: 0, behavior: 'smooth' })}><Icon name="down" size={24} stroke={2.4} />{news.size > 0 && <i className="dot" aria-hidden="true" />}</button>;
+  const down = below.it && <button type="button" className={`dm-down${below.leaving ? ' leaving' : ''}`} aria-label={news.size ? `To the end, ${news.size} new` : 'To the end'} onClick={() => scroller()?.scrollTo({ top: 0, behavior: 'smooth' })}><Icon name="down" size={24} stroke={2.4} />{news.size > 0 && <i className="dot" aria-hidden="true" />}</button>;
+  const h = holding.it;
   const over = (
     <>
-      {held && chosen && <Held line={chosen} at={held.at} log={chosen.about ? logs.get(chosen.about) : undefined} quoted={chosen.re ? byId.get(chosen.re) : undefined} onClose={() => setHeld(null)} onReply={() => reply(chosen.id)} onEdit={() => edit(chosen)} />}
-      {finding && <Find lines={lines} state={state} onClose={() => setFinding(false)} onPick={(id) => { setFinding(false); jump(id); }} />}
-      {photo && <Large url={photo} onClose={() => setPhoto(null)} />}
+      {h && <Held key={h.line.id} {...h} leaving={holding.leaving} gone={!byId.has(h.line.id)} onClose={() => setHeld(null)} onReply={() => reply(h.line.id)} onEdit={() => edit(h.line)} />}
+      {searching.it && <Find lines={lines} state={state} leaving={searching.leaving} onClose={() => setFinding(false)} onPick={(id) => { setFinding(false); jump(id); }} />}
+      {large.it && <Large key={large.it.url} photo={large.it} leaving={large.leaving} onClose={() => setPhoto(null)} />}
     </>
   );
   const find = <IconButton icon="search" label="Search messages" disabled={!friendJoined() && !lines.length} onClick={() => setFinding(true)} />;

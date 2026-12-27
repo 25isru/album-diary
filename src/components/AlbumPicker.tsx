@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { album, searchAlbums } from '../data/albums';
 import { artistsIn, nameKey, type Artist } from '../data/artists';
 import { fmtDay, fmtLong } from '../data/dates';
@@ -99,7 +99,7 @@ export function Field({ value, onChange, placeholder, label = placeholder, icon 
 }
 
 /** An album in a list, on black: its cover, its name, and one line about it. */
-export function AlbumRow({ a, sub, onClick, children, on, big }: { a: Album; sub: ReactNode; onClick: () => void; children?: ReactNode; on?: boolean; big?: boolean }) {
+export function AlbumRow({ a, sub, onClick, children, on, big }: { a: Album; sub: ReactNode; onClick: (e: MouseEvent<HTMLElement>) => void; children?: ReactNode; on?: boolean; big?: boolean }) {
   return (
     <div className={`row${on ? ' on' : ''}${big ? ' big' : ''}`}>
       <Opens className="row-main" label={a.title} onClick={onClick}>

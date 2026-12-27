@@ -137,13 +137,40 @@ function animate(dir: Dir, apply: () => void) {
   });
 }
 
+/** Something else that changes how the page is laid out, all at once. `how` is what the styles go by (data-move). Resolves once it's there. */
+export function slide(how: string, apply: () => void): Promise<void> {
+  const doc = document as VTDocument;
+  const root = document.documentElement;
+  const change = () => flushSync(apply);
+  if (!doc.startViewTransition || root.dataset.nav || document.hidden || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    change();
+    return Promise.resolve();
+  }
+  root.dataset.move = how;
+  sliding++;
+  return new Promise((there) => {
+    const t = doc.startViewTransition!(() => {
+      change();
+      there();
+    });
+    t.ready.catch(() => {});
+    settleNow = () => t.skipTransition();
+    t.finished.catch(() => {}).finally(() => {
+      if (--sliding) return;
+      delete root.dataset.move;
+      delete root.dataset.menu;
+    });
+  });
+}
+let sliding = 0;
+
 let moving = false;
 let moves = 0;
 let settleNow = () => {};
 // While a page moves, the browser lets nothing on it be pressed. That's fine for the page itself (a double click shouldn't
 // press something on the next one), but Undo and the menu shouldn't have to wait, so clicks on those are passed on.
 window.addEventListener('click', (e) => {
-  if (!moving || e.target !== document.documentElement) return;
+  if (!(moving || sliding) || e.target !== document.documentElement) return;
   const on = [...document.querySelectorAll<HTMLElement>('.toast button, nav a, nav button')].find((el) => {
     const r = el.getBoundingClientRect();
     return r.width > 0 && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;

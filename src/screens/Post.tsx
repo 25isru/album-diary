@@ -12,6 +12,7 @@ import { Ask, Verdict } from '../components/Guess';
 import { By, Heart, LogBlock, openAlbum, Opens, Said, viewOf, Who } from '../components/Log';
 import { BackBar, Page } from '../components/Page';
 import { Title } from '../components/Title';
+import { Moves } from '../components/moves';
 import { Empty, IconButton } from '../components/ui';
 
 /** One log and its comments, in the album's colour. Theirs says what they gave it when you ask, or asks you first (see Guess.tsx). */
@@ -75,7 +76,7 @@ export function Post({ logId }: { logId: string }) {
   const talk = (
     <section className={v.pick || comments.length ? 'coms' : undefined} aria-label="Comments">
       {v.pick && <Picked rec={v.pick} />}
-      <Comments list={comments} here={here.current} />
+      <Comments list={comments} />
       <div ref={end} />
     </section>
   );
@@ -185,7 +186,7 @@ const LAST = 5;
 /** One after the other from the same person within a few minutes go under one name, as in a chat. */
 const GROUP_MS = 7 * 60 * 1000;
 
-function Comments({ list, here }: { list: Comment[]; here: Set<string> | null }) {
+function Comments({ list }: { list: Comment[] }) {
   const { state } = useData();
   const today = todayKey();
   // It's mostly said in Messages by now. Here are the last ones.
@@ -202,7 +203,7 @@ function Comments({ list, here }: { list: Comment[]; here: Set<string> | null })
     const day = c.createdAt.slice(0, 10);
     const more = !!prev && prev.userId === c.userId && prev.createdAt.slice(0, 10) === day && parseStamp(c.createdAt).getTime() - parseStamp(prev.createdAt).getTime() < GROUP_MS;
     return (
-      <div key={c.id} className={`com${more ? ' more' : ''}${mine ? ' mine' : ''}${!here || here.has(c.id) ? '' : ' rv'}`}>
+      <div key={c.id} className={`com${more ? ' more' : ''}${mine ? ' mine' : ''}`}>
         {!more && <div><b>{mine ? 'You' : userName(c.userId)}</b> <span className="soft">{day === today ? '' : `${relDay(day, today)}, `}{c.createdAt.slice(11, 16)}</span></div>}
         <p className="msg-text">{oneLine(c.text)}</p>
         {/* Like the send button, it leaves the keyboard as it is. */}
@@ -210,5 +211,5 @@ function Comments({ list, here }: { list: Comment[]; here: Set<string> | null })
       </div>
     );
   });
-  return <>{from > 0 && <button type="button" className="all-coms" onClick={() => setEvery(true)}>All {list.length} comments<Icon name="down" size={17} stroke={2.4} /></button>}{rows}</>;
+  return <>{from > 0 && <button type="button" className="all-coms" onClick={() => setEvery(true)}>All {list.length} comments<Icon name="down" size={17} stroke={2.4} /></button>}<Moves className="com-list" rises of={list.map((c) => c.id).join()}>{rows}</Moves></>;
 }

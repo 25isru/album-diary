@@ -9,7 +9,7 @@ import { comes, meal, out, snubs, wakes } from './meals';
 import { brings, errand, walks, type Errand, type Mail } from './sign';
 import { jokeOf, unwraps } from './toys';
 import { GARMENTS, worn } from './wear';
-import { TRICKS, aboard, arrive, booped, caught, chase, climb, feeling, feels, hears, huh, hurt, judge, onToast, oops, petted, reborn, spill, swat, tumble, warm, type Trick } from './acts';
+import { TRICKS, aboard, arrive, booped, caught, chase, climb, feeling, feels, hears, huh, hurt, judge, off, onToast, oops, petted, reborn, spill, swat, tumble, warm, type Trick } from './acts';
 
 /** What she could always do, until the year begins and she has to be given it. */
 export const EVERYTHING = ['carton', 'balloon', 'umbrella', 'fishing', 'board', 'shades', 'phones'];
@@ -613,7 +613,10 @@ export class Cat extends Body {
     // Not with half of it off the screen.
     const p = this.screen();
     const side = 36 * this.size;
-    const inside = clamp(p.x, side, east() - side);
+    // Nor off the end of what's hers of the floor.
+    const o = this.ledge?.kind === 'floor' ? this.on(this.ledge) : null;
+    const [l, r] = o ? [Math.max(side, o.x + this.ledge!.l), Math.min(east() - side, o.x + this.ledge!.r)] : [side, east() - side];
+    const inside = l < r ? clamp(p.x, l, r) : p.x;
     if (Math.abs(inside - p.x) > 4 && this.ledge && this.mode === 'ground') yield* this.walk(this.x + inside - p.x);
     if (this.blind) {
       if (this.stance !== 'loaf' && this.stance !== 'curl') this.hold(pick(['loaf', 'curl'] as const));
@@ -653,7 +656,9 @@ export class Cat extends Body {
   here() {
     if (this.root.style.visibility === 'hidden' || !this.root.isConnected || !this.host.getClientRects().length) return false;
     const p = this.screen();
-    return p.x > -20 && p.x < east() + 20 && p.y > this.room.top() + 14 && p.y - 40 < this.on(this.room.floor()).y + 4;
+    // What she stands on can be further down than the floor is somewhere else.
+    const low = this.ledge?.kind === 'spot' ? window.innerHeight : this.on(this.room.floor()).y;
+    return p.x > -20 && p.x < east() + 20 && p.y > this.room.top() + 14 && p.y - 40 < low + 4;
   }
   /** Is any of it on the screen, whatever there is to stand on now? */
   private get shown() {
@@ -832,7 +837,17 @@ export class Cat extends Body {
     }
     if (!hit && low && o.top + y1 > this.on(low.L).y) hit = { L: low.L, y: 0 };
     if (!hit) return null;
-    if (hit.L === low?.L) this.x = clamp(sx, low.L.l + 34 * this.size, low.L.r - 34 * this.size) - o.left;
+    if (hit.L === low?.L) {
+      // Past its end there's nothing under her. A button is as wide as it looks, also where its words are: she walks on from there.
+      const at = this.on(low.L).x;
+      const e = low.L.el?.getBoundingClientRect();
+      if (Math.max(at + low.L.l - sx, sx - at - low.L.r) > 40 * this.size && !(e && sx > e.left && sx < e.right)) {
+        // Or there's something further down.
+        const under = this.spots.some(({ L }) => L !== low.L && L.host.isConnected && this.on(L).y > o.top + y0 && sx >= this.on(L).x + L.l && sx <= this.on(L).x + L.r);
+        if (!under || this.moving()) this.start(off(this), 'off');
+        return null;
+      }
+    }
     return hit.L;
   }
   private was = { left: 0, top: 0 };
@@ -848,6 +863,9 @@ export class Cat extends Body {
     }
     this.dinnerTime(dt);
     if (this.absent) return;
+    const end = east();
+    if (end < this.end) this.squeezed();
+    this.end = end;
     if (this.mode === 'held' && this.grip) this.dangle(dt);
     super.tick(dt);
     this.each?.(dt);
@@ -892,6 +910,15 @@ export class Cat extends Body {
     return super.paint();
   }
 
+  /** Where the page ended a moment ago. */
+  private end = 0;
+  /** Messages opened over her, or you pull its edge her way: that pushes her along. */
+  private squeezed() {
+    const far = this.screen().x - (east() - 30 * this.size);
+    if (!this.free || far <= 0 || this.doing === 'off' || this.root.style.visibility === 'hidden') return;
+    if (this.mode === 'ground' && this.ledge?.kind === 'floor' && far < 60) this.x -= far;
+    else this.start(off(this), 'off');
+  }
   /** How far it still has to go sideways, to stand on a message or next to it. */
   private beside = 0;
   /** On a cover with a message in front of it: then it can't be seen. */
@@ -1063,9 +1090,13 @@ export class Cat extends Body {
         return;
       }
       const still = performance.now() - g.at > 90;
-      this.moveTo(this.sky);
       // By the scruff, it hangs under your finger: its feet are further down.
       this.y += 34 * this.size;
+      if (this.screen().x > east() - 14 * this.size) {
+        this.start(off(this), 'off');
+        return;
+      }
+      this.moveTo(this.sky);
       this.mode = 'air';
       this.start(tumble(this, still ? 0 : clamp(g.vx * 0.8, -1500, 1500), still ? 0 : clamp(g.vy * 0.8, -1500, 900)), 'thrown');
     };
@@ -1222,7 +1253,7 @@ export class Cat extends Body {
   /** The window is another size. */
   sized(size: number) {
     if (size !== this.base) this.grow(size);
-    if (this.free && !this.here()) this.start(arrive(this), 'arrive');
+    if (this.free && !this.here() && this.screen().x < east()) this.start(arrive(this), 'arrive');
   }
   /** How the last album you heard felt to you: yours of today, or until there is one, of yesterday. */
   album: Mood[] = [];

@@ -117,6 +117,7 @@ export const useStore = (): Snapshot => useSyncExternalStore(subscribe, () => sn
 /** The logs, lists and people, and whether they've loaded. */
 export const useData = () => useSyncExternalStore(subscribe, () => data);
 export const sheetOpen = (): boolean => !!ui.sheet;
+export const inboxOpen = (): boolean => ui.sheet?.kind === 'notifications';
 export const isFresh = (): boolean => ui.fresh;
 /** Are there messages from before the ones that are here? */
 export const useOlder = () => useSyncExternalStore(subscribe, () => ui.older);

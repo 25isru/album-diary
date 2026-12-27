@@ -44,7 +44,10 @@ function useNear(ref: { current: HTMLElement | null }) {
   return near;
 }
 
-function Photo({ id, w, h, onOpen }: { id: string; w: number; h: number; onOpen: (url: string) => void }) {
+/** A photo someone opened: `from` is where it hangs. */
+export interface Opened { url: string; w: number; h: number; from: HTMLElement }
+
+function Photo({ id, w, h, onOpen }: { id: string; w: number; h: number; onOpen: (photo: Opened) => void }) {
   const ref = useRef<HTMLButtonElement>(null);
   const near = useNear(ref);
   const [url, setUrl] = useState<string | null | undefined>(() => photoUrl(id));
@@ -56,7 +59,7 @@ function Photo({ id, w, h, onOpen }: { id: string; w: number; h: number; onOpen:
   }, [near, id, url]);
   // As wide as there's room for, unless that makes it too tall.
   return (
-    <button ref={ref} type="button" className="dm-photo" aria-label="Photo" disabled={!url} style={{ aspectRatio: `${w} / ${h}`, width: `min(100%, ${Math.round((Math.min(340, h) * w) / h)}px)` }} onClick={() => url && onOpen(url)}>
+    <button ref={ref} type="button" className="dm-photo" aria-label="Photo" disabled={!url} style={{ aspectRatio: `${w} / ${h}`, width: `min(100%, ${Math.round((Math.min(340, h) * w) / h)}px)` }} onClick={(e) => url && onOpen({ url, w, h, from: e.currentTarget })}>
       {url ? <img src={url} alt="" draggable={false} /> : url === null && <span className="soft">Not here any more</span>}
     </button>
   );
@@ -80,7 +83,7 @@ function Song({ albumId, track }: { albumId: string; track: string }) {
   );
 }
 
-function Sent({ line, log, onPhoto }: { line: Line; log?: Log; onPhoto: (url: string) => void }) {
+function Sent({ line, log, onPhoto }: { line: Line; log?: Log; onPhoto: (photo: Opened) => void }) {
   const { state } = useData();
   const x = line.send!;
   if (x.kind === 'photo') return <Photo id={x.id} w={x.w} h={x.h} onOpen={onPhoto} />;
@@ -106,9 +109,9 @@ function Sent({ line, log, onPhoto }: { line: Line; log?: Log; onPhoto: (url: st
   );
 }
 
-/** `strip`: which album it's about goes on top. `end`: when it was, or that it's been seen. */
+/** `strip`: which album it's about goes on top. `end`: when it was. */
 export function Said({ line, log, mine, strip, end, quoted, onJump, onPhoto = () => {} }: {
-  line: Line; log?: Log; mine: boolean; strip?: boolean; end?: ReactNode; quoted?: Line; onJump?: (id: string) => void; onPhoto?: (url: string) => void;
+  line: Line; log?: Log; mine: boolean; strip?: boolean; end?: ReactNode; quoted?: Line; onJump?: (id: string) => void; onPhoto?: (photo: Opened) => void;
 }) {
   const a = log && album(log.albumId);
   const big = useMemo(() => !line.re && !a && onlyEmoji(line.text), [line, a]);

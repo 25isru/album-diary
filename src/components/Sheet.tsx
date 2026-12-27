@@ -21,15 +21,16 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && stack.length) stack[stack.length - 1].close();
 });
 
-/** For something that covers part of a page: Escape and Back close it, like a popup. */
-export function useCloses(close: () => unknown) {
+/** For something that covers part of a page: Escape and Back close it, like a popup. `on`: not when it's on its way out. */
+export function useCloses(close: () => unknown, on = true) {
   const latest = useRef(close);
   latest.current = close;
   useEffect(() => {
+    if (!on) return;
     const me = { close: () => latest.current(), own: true };
     stack.push(me);
     return () => { stack.splice(stack.indexOf(me), 1); };
-  }, []);
+  }, [on]);
 }
 /** Is there anything open that Escape would close? */
 export const anyOpen = () => stack.length > 0;

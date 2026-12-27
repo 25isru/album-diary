@@ -1,11 +1,20 @@
+import type { MouseEvent } from 'react';
 import { toggleTalk } from '../data/draft';
 import { useDocked } from '../data/media';
-import { newTalk, openInbox, openSheet, unreadCount, useData, userName } from '../data/store';
+import { closeSheet, inboxOpen, newTalk, openInbox, openSheet, unreadCount, useData, userName } from '../data/store';
 import { forYou } from '../data/signs';
 import { useCat } from '../data/cat';
 import { useRoute } from '../router';
 import { Icon } from './Icon';
 import { Avatar, BellButton, FionaButton, fills, onTabClick, TABS, TalkButton, useTab } from './ui';
+
+/** Whatever you go for in the menu, the notifications beside it close. Their own button only does that. */
+const elsewhere = (e: MouseEvent) => {
+  const on = (e.target as Element).closest('a, button');
+  if (!on || !inboxOpen()) return;
+  closeSheet();
+  if (on.matches('[data-bell]')) e.stopPropagation();
+};
 
 /** Beside the page on computers (with words) and tablets (narrow). Phones use the tab bar instead. */
 export function SideNav({ compact }: { compact: boolean }) {
@@ -29,7 +38,7 @@ export function SideNav({ compact }: { compact: boolean }) {
 
   if (compact) {
     return (
-      <nav className="rail" aria-label="Main">
+      <nav className="rail" aria-label="Main" onClickCapture={elsewhere}>
         <button type="button" className="rail-log" aria-label="Log an album" title="Log an album (L)" onClick={openLog}><Icon name="plus" size={27} stroke={2.5} /></button>
         {tabs}
         <span className="grow" />
@@ -42,7 +51,7 @@ export function SideNav({ compact }: { compact: boolean }) {
   }
 
   return (
-    <nav className="side" aria-label="Main">
+    <nav className="side" aria-label="Main" onClickCapture={elsewhere}>
       <a href="#/today" className="brand">Rotation</a>
       {tabs}
       <button type="button" className="btn side-log" title="Log an album (L)" onClick={openLog}><Icon name="plus" size={20} stroke={2.6} />Log an album</button>
@@ -51,7 +60,7 @@ export function SideNav({ compact }: { compact: boolean }) {
       <button type="button" className="side-item" aria-label={said ? `Messages, ${said} new` : 'Messages'} aria-expanded={docked} title="Messages (M)" onClick={toggleTalk}>
         <Icon name="chat" size={23} />Messages{said > 0 && <i className="new" aria-hidden="true" />}
       </button>
-      <button type="button" className="side-item" aria-label={n ? `Notifications, ${n} new` : 'Notifications'} onClick={openInbox}>
+      <button type="button" className="side-item" data-bell="" aria-label={n ? `Notifications, ${n} new` : 'Notifications'} onClick={openInbox}>
         <Icon name="bell" size={23} />Notifications{n > 0 && <i className="new" aria-hidden="true" />}
       </button>
       <a href="#/settings" className="side-item" aria-current={path === '/settings' ? 'page' : undefined}>

@@ -17,6 +17,7 @@ import { Icon, PlayIcon } from '../components/Icon';
 import { By, colour, LogBlock, openAlbum, openLog, Opens, Quiet, Rating, viewOf, whenOf, type LogView } from '../components/Log';
 import { MoodLine } from '../components/Mood';
 import { MonthArrows, monthName, monthOf, useMonthDays } from '../components/Month';
+import { Settles } from '../components/moves';
 import { Page } from '../components/Page';
 import { PlayLink } from '../components/PlayLink';
 import { YearPicture } from '../components/Tiny';
@@ -64,12 +65,16 @@ export function Today() {
   }
   if (today > YEAR_END && ready) return <Page bar={bar} barColor={AMBER}><TheEnd w={w} phone={phone} /></Page>;
 
+  // One album makes way for another, or for the question.
+  const theirs = logOn(state, friendOf(state.me), today)?.id;
+  const settles = <Settles swap what=":scope > section, :scope > article, :scope > .quiet, .halves > *" of={[ready, day.kind, day.kind === 'done' ? day.log.id : day.kind === 'planned' ? day.a.id : '', theirs].join()} />;
   if (phone) {
     return (
       <Page bar={bar} barColor={color} busy={!ready}>
         {day.kind === 'done' ? <Done log={day.log} w={w} /> : day.kind === 'planned' ? <Planned a={day.a} w={w} /> : <Ask w={w} h={0} short={h < 720} before={day.kind === 'before'} wait={!ready} />}
         <Friend w={w} />
         <Calendar cols={7} />
+        {settles}
       </Page>
     );
   }
@@ -83,6 +88,7 @@ export function Today() {
     <Page busy={!ready} barColor={two ? undefined : color} className={two ? undefined : 'status-pad'}>
       <div className={two ? 'halves' : 'halves one'}>{mine}<Friend w={W} h={two ? H : 156} two={two} /></div>
       <Calendar cols={two ? 14 : 7} />
+      {settles}
     </Page>
   );
 }
@@ -295,11 +301,11 @@ function Friend({ w, h = 0, two = false }: { w: number; h?: number; two?: boolea
       : <div className="block bones" aria-hidden="true"><Bone on w={h || 132} h={h || 132} /><div className="bone-lines"><Bone on w={40} h={12} /><Bone on w={180} h={22} /><Bone on w={90} h={14} /></div></div>;
   }
   if (log) {
-    if (two) return <Half v={viewOf(state, log)} w={w} h={h} />;
-    return <LogBlock log={log} slot="friend" when={timeOf(log)} w={w} cover={h || undefined} title={h ? 32 : 24} acts={false} />;
+    if (two) return <Half key={log.id} v={viewOf(state, log)} w={w} h={h} />;
+    return <LogBlock key={log.id} log={log} slot="friend" when={timeOf(log)} w={w} cover={h || undefined} title={h ? 32 : 24} acts={false} />;
   }
   const last = two && logsOf(state, f).filter((l) => l.date < today).sort((x, y) => (x.date < y.date ? 1 : -1))[0];
-  if (last) return <Half v={viewOf(state, last)} w={w} h={h} last />;
+  if (last) return <Half key={last.id} v={viewOf(state, last)} w={w} h={h} last />;
   const name = userName(f);
   const joined = friendJoined();
   const text = !joined ? 'hasn’t joined yet' : today < YEAR_START ? 'has joined' : 'hasn’t logged yet';

@@ -1,4 +1,4 @@
-import { DOCK_W, isDocked } from '../data/media';
+import { dockWidth } from '../data/media';
 import type { Ledge } from './body';
 
 // The app as the cat sees it: edges to stand on, and things to play with. It only ever looks at the page and plays with
@@ -21,7 +21,7 @@ export function glass(e: Element): DOMRect {
 }
 
 /** The right edge of the page. On a computer Messages can be open beside it, and that's not hers. */
-export const east = () => window.innerWidth - (isDocked() ? DOCK_W : 0);
+export const east = () => window.innerWidth - dockWidth();
 
 export const visible = (e: Element) => {
   const r = e.getBoundingClientRect();
@@ -220,6 +220,13 @@ export class Room {
         next.r = Math.max(next.r, l.r);
         next.els.push(...l.els);
       }
+    }
+    // While picking on a computer, the lower edge of the big cover: the small ones under it slide along.
+    const [deck, strip] = page ? ['.deck-main > .deck', '.deck-strip'].map((q) => page.parentElement!.querySelector<HTMLElement>(q)) : [];
+    if (page && deck && strip) {
+      const o = page.getBoundingClientRect();
+      const r = deck.getBoundingClientRect();
+      rows.push({ el: strip, els: [], host: page, kind: 'spot', l: r.left - o.left, r: r.right - o.left, y: strip.getBoundingClientRect().top - o.top });
     }
     // Under the menu on the left, the floor is the edge of the window.
     if (floor.l > 30) rows.push({ el: null, els: [], host: this.air, kind: 'corner', l: 0, r: Math.min(floor.l, this.left()), y: this.bottom() });

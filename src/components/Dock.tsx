@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { attachPhoto, focusSay, getDraft, photoIn, setDraft } from '../data/draft';
-import { DOCK_W, setDock } from '../data/media';
+import { DOCK_W, dockRange, setDock, setDockWidth, useDockWidth } from '../data/media';
 import { friendOf, useData, userName } from '../data/store';
 import { Choosing, Say } from './Say';
 import { anyOpen } from './Sheet';
+import { carries } from './moves';
 import { useTalk } from './Talk';
 import { IconButton } from './ui';
 import { copyOf, flyTo } from './useDragSwap';
@@ -12,6 +13,7 @@ import { copyOf, flyTo } from './useDragSwap';
 export function Dock() {
   const { state } = useData();
   const { list, over, find, down, toEnd } = useTalk();
+  const w = useDockWidth();
   const ref = useRef<HTMLElement>(null);
   const [dropping, setDropping] = useState<'far' | 'near' | undefined>();
   useCarry(ref, setDropping);
@@ -45,14 +47,55 @@ export function Dock() {
           const file = photoIn(e.dataTransfer);
           if (file) void attachPhoto(file).then(focusSay);
         }}>
-        <div className="frame-scroll up"><div className="page dm under-bar">{list}</div></div>
         <header className="bar"><h2 className="back-title ellipsis">{userName(friendOf(state.me))}</h2><div className="bar-end">{find}<IconButton icon="x" label="Close messages" onClick={() => setDock(false)} /></div></header>
+        <div className="frame-scroll up"><div className="page dm">{list}</div></div>
         <Say dropping={dropping} onSaid={toEnd}>{down}</Say>
-        <Choosing w={DOCK_W} />
+        <Choosing w={w} />
         {over}
+        <Edge w={w} />
       </aside>
     </>
   );
+}
+
+/** Its left edge: drag that to make it wider or narrower. Twice on it, and it's as it was. */
+function Edge({ w }: { w: number }) {
+  const [least, most] = dockRange();
+  const [on, setOn] = useState(false);
+  const grab = (e: React.PointerEvent<HTMLElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const el = e.currentTarget;
+    const root = document.documentElement;
+    const from = e.clientX + w;
+    let x = e.clientX;
+    let raf = 0;
+    el.setPointerCapture(e.pointerId);
+    root.classList.add('is-sizing');
+    setOn(true);
+    const move = (m: PointerEvent) => {
+      x = m.clientX;
+      raf ||= requestAnimationFrame(() => {
+        raf = 0;
+        setDockWidth(from - x);
+      });
+    };
+    el.addEventListener('pointermove', move);
+    el.addEventListener('lostpointercapture', () => {
+      cancelAnimationFrame(raf);
+      el.removeEventListener('pointermove', move);
+      root.classList.remove('is-sizing');
+      setOn(false);
+      setDockWidth(from - x, true);
+    }, { once: true });
+  };
+  return <div className={`dock-edge${on ? ' on' : ''}`} role="separator" aria-orientation="vertical" aria-label="How wide" aria-valuenow={w} aria-valuemin={least} aria-valuemax={most} tabIndex={0}
+    onPointerDown={grab} onDoubleClick={() => setDockWidth(DOCK_W, true)} onKeyDown={(e) => {
+      const to = { ArrowLeft: w + 24, ArrowRight: w - 24, Home: least, End: most }[e.key];
+      if (to === undefined) return;
+      e.preventDefault();
+      setDockWidth(to, true);
+    }} />;
 }
 
 /** Pick up any cover on the page with the mouse. On Listen later they can be dragged already: then this only looks where it's let go. */
@@ -96,7 +139,10 @@ function useCarry(dock: { current: HTMLElement | null }, tell: (at: 'far' | 'nea
         window.addEventListener('click', swallow, { capture: true, once: true });
         window.setTimeout(() => window.removeEventListener('click', swallow, true), 0);
         const send = drop && near;
-        if (ghost) flyTo(ghost, send ? null : cover);
+        if (ghost && send) {
+          ghost.classList.remove('held');
+          carries(ghost); // the bar takes it from here
+        } else if (ghost) flyTo(ghost, cover);
         if (!send) return;
         setDraft({ attach: { kind: 'album', albumId: id }, pick: undefined, of: undefined, ...(getDraft().edit && { edit: undefined, text: '' }) });
         focusSay();

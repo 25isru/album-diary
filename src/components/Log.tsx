@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react';
+import { useState, type CSSProperties, type HTMLAttributes, type MouseEvent, type ReactNode } from 'react';
 import { album } from '../data/albums';
 import { fmtDay, logWhen } from '../data/dates';
 import { fitsLine } from '../data/fit';
@@ -54,7 +54,7 @@ export const openAlbum = (albumId: string) => go(`/album/${encodeURIComponent(al
 export const openArtist = (name: string) => go(`/artist/${encodeURIComponent(name)}`);
 
 /** Words that open something together. Only the artist's name among them goes its own way. */
-export function Opens({ label, onClick, children, className = '', ...rest }: { label: string; onClick: () => void; children: ReactNode } & Omit<HTMLAttributes<HTMLDivElement>, 'onClick'>) {
+export function Opens({ label, onClick, children, className = '', ...rest }: { label: string; onClick: (e: MouseEvent<HTMLElement>) => void; children: ReactNode } & Omit<HTMLAttributes<HTMLDivElement>, 'onClick'>) {
   return <div className={`opens ${className}`} {...rest}><button type="button" className="opens-it" aria-label={label} onClick={onClick} />{children}</div>;
 }
 

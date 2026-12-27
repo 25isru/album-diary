@@ -45,8 +45,7 @@ export const focusSay = () => {
 export function openTalk(attach?: Attach) {
   if (attach) setDraft({ attach, edit: undefined, pick: undefined, ...(draft.edit && { text: '' }) });
   if (canDock()) {
-    setDock(true);
-    window.setTimeout(focusSay, 30);
+    void setDock(true).then(focusSay);
   } else if (currentPath() !== '/messages') go('/messages');
 }
 export const toggleTalk = () => (isDocked() ? setDock(false) : openTalk());

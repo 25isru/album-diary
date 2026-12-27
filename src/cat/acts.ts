@@ -306,6 +306,26 @@ export function* arrive(c: Cat): Act {
   yield* c.popUp(L, x);
 }
 
+/** Over something she can't stand on: next to a popup, or in front of Messages. Off it with one leap, and back where she can. */
+export function* off(c: Cat): Act {
+  c.root.style.removeProperty('visibility');
+  c.moveTo(c.room.over);
+  const L = c.ledges().at(-1)!;
+  const [l, r] = seen(c, L);
+  const at = along(L, c.screen().x);
+  const x = clamp(at > r ? r - rnd(30, 100) * c.size : at < l ? l + rnd(30, 100) * c.size : at, l, r);
+  const to = c.on(L, x);
+  const over = box(c.room.over);
+  c.halt();
+  c.vy = 0;
+  c.ledge = null;
+  c.mode = 'ground';
+  yield* c.leap({ x: to.x - over.left, y: to.y - over.top, host: c.room.over, ledge: L }, rnd(26, 40) + Math.abs(x - at) * 0.14, true);
+  c.moveTo(L.host);
+  yield 0.12;
+  c.hold('sit');
+  yield rnd(0.3, 0.7);
+}
 /** Bounces off the sides until it lands. `false` if it never did. */
 function* lands(c: Cat, vx: number, vy: number): Generator<number | (() => boolean) | undefined, boolean, unknown> {
   c.drop(vx, vy);

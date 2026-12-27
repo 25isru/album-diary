@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { album } from '../data/albums';
 import { attachPhoto, focusSay, photoIn, setDraft, useDraft } from '../data/draft';
 import { keyboardHeight, swapKeyboard, typesOnScreen } from '../data/keyboard';
@@ -12,10 +12,12 @@ import { sayTyping } from '../data/typing';
 import { AlbumRow, byLine, Field, useAlbumSearch } from './AlbumPicker';
 import { Cover } from './Cover';
 import { Icon } from './Icon';
+import { Around, calm, EASE, lands, leave, move, takesOff, useLeaving } from './moves';
 import { Title } from './Title';
 import { useCloses } from './Sheet';
 import { PlayButton } from './Tracks';
 import { Bone, BoneRow, Empty, IconButton, Stars } from './ui';
+import { flyTo } from './useDragSwap';
 
 // Writing a message, and choosing what goes with it: a whole album, one of its songs, your log of it, or a photo.
 
@@ -28,9 +30,19 @@ function lately(s: State): string[] {
   return [...new Set(at.map((x) => x[1]))].slice(0, 49);
 }
 
-const choose = (albumId: string) => setDraft({ pick: 'album', of: albumId });
+/** How large the cover is on top of what you choose from. */
+const TOP = 124;
+const coverIn = (e: { currentTarget: Element }) => {
+  const at = e.currentTarget;
+  return at.matches('.cover') ? at : at.querySelector('.cover') ?? at.closest('.row, .dm-over')?.querySelector('.cover');
+};
+const choose = (albumId: string, e?: { currentTarget: Element }) => {
+  if (e) takesOff(coverIn(e), TOP);
+  setDraft({ pick: 'album', of: albumId });
+};
 /** It goes with what you're writing. You're back in the field for the words. */
-function take(attach: Attach) {
+function take(attach: Attach, e?: { currentTarget: Element }) {
+  if (e) takesOff(coverIn(e), TOP);
   setDraft({ attach, pick: undefined, of: undefined });
   focusSay();
 }
@@ -48,17 +60,17 @@ function Tray({ h }: { h: number }) {
           e.target.value = '';
           if (file) void attachPhoto(file);
         }} /></label>
-        {albums.map((id) => <button key={id} type="button" className="flat" aria-label={album(id).title} onClick={() => choose(id)}><Cover album={album(id)} px={90} /></button>)}
+        {albums.map((id) => <button key={id} type="button" className="flat" aria-label={album(id).title} onClick={(e) => choose(id, e)}><Cover album={album(id)} px={90} /></button>)}
       </div>
     </div>
   );
 }
 
 /** Any album or song there is. */
-function Find() {
+function Find({ leaving }: { leaving: boolean }) {
   const s = useAlbumSearch();
   const back = () => setDraft({ pick: 'any' });
-  useCloses(back);
+  useCloses(back, !leaving);
   const [songs, setSongs] = useState<Song[]>([]);
   const term = s.q.trim();
   useEffect(() => {
@@ -71,46 +83,53 @@ function Find() {
     };
   }, [term]);
   return (
-    <div className="dm-over" role="dialog" aria-label="Any album or song">
+    <div className={`dm-over${leaving ? ' leaving' : ''}`} role="dialog" aria-label="Any album or song">
       <div className="dm-over-top"><Field value={s.q} onChange={s.setQ} placeholder="Any album or song" autoFocus /><IconButton icon="x" label="Close" onClick={back} /></div>
       <div className="dm-over-scroll scrolls" aria-busy={s.busy || undefined}>
         {term && s.busy && !s.results.length && [170, 130, 190, 240].map((w) => <BoneRow key={w} w={w} />)}
         {term && !s.busy && !s.asking && !s.results.length && !songs.length && <Empty title={s.failed ? 'Couldn’t search' : `Nothing called “${term}”`} top={80}>{s.failed && <button type="button" className="btn" onClick={s.retry}>Try again</button>}</Empty>}
-        {term && s.results.slice(0, 5).map((a) => <AlbumRow key={a.id} a={a} sub={byLine(a)} onClick={() => choose(a.id)} />)}
+        {term && s.results.slice(0, 5).map((a) => <AlbumRow key={a.id} a={a} sub={byLine(a)} onClick={(e) => choose(a.id, e)} />)}
         {term && songs.length > 0 && (
           <>
             <h2 className="list-head">Songs</h2>
-            {songs.map((x) => <AlbumRow key={x.albumId + x.track} a={{ ...album(x.albumId), title: x.track }} sub={album(x.albumId).artist} onClick={() => take({ kind: 'song', ...x })}><PlayButton albumId={x.albumId} name={x.track} /></AlbumRow>)}
+            {songs.map((x) => <AlbumRow key={x.albumId + x.track} a={{ ...album(x.albumId), title: x.track }} sub={album(x.albumId).artist} onClick={(e) => take({ kind: 'song', ...x }, e)}><PlayButton albumId={x.albumId} name={x.track} /></AlbumRow>)}
           </>
         )}
-        {term && s.results.slice(5).map((a) => <AlbumRow key={a.id} a={a} sub={byLine(a)} onClick={() => choose(a.id)} />)}
+        {term && s.results.slice(5).map((a) => <AlbumRow key={a.id} a={a} sub={byLine(a)} onClick={(e) => choose(a.id, e)} />)}
       </div>
     </div>
   );
 }
 
 /** What of this album: all of it, your log, or one song. */
-function Choose({ a, w }: { a: Album; w: number }) {
+function Choose({ a, w, leaving }: { a: Album; w: number; leaving: boolean }) {
   const { state } = useData();
   const back = () => setDraft({ pick: undefined, of: undefined });
-  useCloses(back);
+  useCloses(back, !leaving);
+  // The cover you tapped goes ahead, and the rest comes up under it.
+  const top = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const g = lands();
+    const box = top.current!.closest<HTMLElement>('.dm-over')!;
+    if (g) flyTo(g, top.current!.querySelector<HTMLElement>('.cover')!, box);
+  }, []);
   const t = useTracks(a);
   const mine = state.logs.filter((l) => l.userId === state.me && l.albumId === a.id).sort((x, y) => (x.date < y.date ? 1 : -1))[0];
   return (
-    <div className="dm-over tone" role="dialog" aria-label={a.title} style={toneVars(a.cover.bg)}>
+    <div className={`dm-over tone${leaving ? ' leaving' : ''}`} role="dialog" aria-label={a.title} style={toneVars(a.cover.bg)}>
       <div className="dm-over-scroll scrolls">
-        <div className="dm-choose-top">
-          <Cover album={a} size={124} />
-          <div><Title text={a.title} as="h2" w={w - 124 - 14 - 52} h={78} max={26} min={17} track={-0.03} /><span className="soft">{byLine(a)}</span></div>
+        <div ref={top} className="dm-choose-top">
+          <Cover album={a} size={TOP} />
+          <div><Title text={a.title} as="h2" w={w - TOP - 14 - 52} h={78} max={26} min={17} track={-0.03} /><span className="soft">{byLine(a)}</span></div>
           <IconButton icon="x" label="Close" onClick={back} />
         </div>
-        <button type="button" className="mainbar dm-whole" onClick={() => take({ kind: 'album', albumId: a.id })}>Whole album</button>
-        {mine && <button type="button" className="dm-mine" onClick={() => take({ kind: 'log', logId: mine.id })}><span>Your log</span><Stars rating={mine.rating} size={19} /></button>}
+        <button type="button" className="mainbar dm-whole" onClick={(e) => take({ kind: 'album', albumId: a.id }, e)}>Whole album</button>
+        {mine && <button type="button" className="dm-mine" onClick={(e) => take({ kind: 'log', logId: mine.id }, e)}><span>Your log</span><Stars rating={mine.rating} size={19} /></button>}
         {t?.status !== 'none' && <h3 className="dm-or">One song</h3>}
         {!t || t.status === 'loading' ? [24, 46, 34, 58, 40, 52].map((x, i) => <div key={i} className="track-row waiting-row"><Bone on w={`${x}%`} h={13} /></div>)
           : t.status === 'ok' && t.tracks.map((x, i) => (
             <div key={`${x.disc}-${x.n}-${x.name}`} className="track-row">
-              <button type="button" className="track-play" onClick={() => take({ kind: 'song', albumId: a.id, track: x.name })}><span className="n">{i + 1}</span><span className="ellipsis grow">{x.name}</span></button>
+              <button type="button" className="track-play" onClick={(e) => take({ kind: 'song', albumId: a.id, track: x.name }, e)}><span className="n">{i + 1}</span><span className="ellipsis grow">{x.name}</span></button>
               <PlayButton albumId={a.id} name={x.name} />
             </div>
           ))}
@@ -122,21 +141,64 @@ function Choose({ a, w }: { a: Album; w: number }) {
 /** What goes with it, above the field. */
 function Goes({ attach }: { attach: Attach }) {
   const { state } = useData();
+  const ref = useRef<HTMLDivElement>(null);
+  // Straight from where you chose it, or from your hand.
+  useLayoutEffect(() => {
+    const g = lands();
+    const cover = ref.current?.querySelector<HTMLElement>('.cover');
+    if (g) flyTo(g, cover ?? null);
+  }, [attach]);
   const off = <IconButton icon="x" size={21} label="Take it off" onClick={() => setDraft({ attach: undefined })} />;
   if (attach.kind === 'photo') return <div className="dm-with"><img src={photoUrl(attach.id)} alt="" /><span className="grow"><b>Photo</b></span>{off}</div>;
   const log = attach.kind === 'log' ? state.logs.find((l) => l.id === attach.logId) : undefined;
   const a = album(attach.kind === 'log' ? log?.albumId ?? '' : attach.albumId);
   return (
-    <div className="dm-with tone" style={toneVars(a.cover.bg)}>
+    <div ref={ref} className="dm-with tone" style={toneVars(a.cover.bg)}>
       <Cover album={a} size={56} />
       <span className="grow">
         <b className="ellipsis">{attach.kind === 'song' ? attach.track : a.title}</b>
         <span className="ellipsis">{attach.kind === 'song' ? a.title : attach.kind === 'log' ? 'Your log' : 'Whole album'}</span>
       </span>
-      <button type="button" className="text-btn" onClick={() => { (document.activeElement as HTMLElement | null)?.blur(); choose(a.id); }}>{attach.kind === 'album' ? 'One song' : 'Change'}</button>
+      <button type="button" className="text-btn" onClick={(e) => { (document.activeElement as HTMLElement | null)?.blur(); takesOff(e.currentTarget.parentElement!.querySelector('.cover'), TOP); choose(a.id); }}>{attach.kind === 'album' ? 'One song' : 'Change'}</button>
       {off}
     </div>
   );
+}
+
+interface Pieces { at: Map<HTMLElement, DOMRect>; field: DOMRect; top: number }
+/** Everything in the bar along the bottom, and where that is. */
+const pieces = (foot: HTMLElement): Pieces => ({
+  at: new Map([...foot.children].filter((e) => (e as HTMLElement).dataset.gone === undefined).map((e) => [e as HTMLElement, e.getBoundingClientRect()])),
+  field: foot.querySelector('.dm-say')!.getBoundingClientRect(), top: foot.getBoundingClientRect().top
+});
+/** Something came or went. It slides up from behind the field, or under it, and the conversation goes along with the bar's edge. */
+function glide(foot: HTMLElement, was: Pieces) {
+  if (calm()) return;
+  const now = pieces(foot);
+  const how = { duration: 280, easing: EASE };
+  for (const [e, r] of now.at) {
+    if (e.matches('.dm-drop')) continue;
+    const from = was.at.get(e);
+    // The strips are above the field, the covers below it.
+    const start = from ? from.top : e.matches('.dm-down') ? r.top : r.top < now.field.top ? was.field.top : was.field.bottom;
+    if (Math.abs(start - r.top) > 0.5) move(e, { transform: `translateY(${start - r.top}px)` }, how);
+  }
+  for (const [e, r] of was.at) {
+    if (e.parentNode === foot) continue;
+    if (e.matches('.dm-drop')) leave(e, r, foot, { opacity: 0 }, { duration: 140 });
+    else if (!e.matches('.dm-down')) leave(e, r, foot, { transform: `translateY(${(r.top < was.field.top ? now.field.top : now.field.bottom) - r.top}px)` }, how);
+  }
+  const by = was.top - now.top;
+  const list = foot.parentElement!.querySelector<HTMLElement>('.dm-list');
+  if (!list || Math.abs(by) < 1) return;
+  const scroll = list.closest<HTMLElement>('.frame-scroll')!;
+  const sinks = by > 0 && !foot.closest('.gliding');
+  // It was still further down, where the bar's edge was: without this it would be cut off where that's going to be.
+  if (sinks) Object.assign(scroll.style, { marginBottom: `${-by}px`, paddingBottom: `${by}px` });
+  const a = list.animate([{ transform: `translateY(${by}px)` }, { transform: 'none' }], how);
+  a.onfinish = a.oncancel = () => {
+    if (sinks && !foot.closest('.gliding')) scroll.style.marginBottom = scroll.style.paddingBottom = '';
+  };
 }
 
 /** The bar along the bottom, with everything that comes up from it. `dropping`: a cover is on its way here. */
@@ -150,6 +212,9 @@ export function Say({ dropping, onSaid, children }: { dropping?: 'far' | 'near';
   const line = to ? timeline(state, false).find((l) => l.id === to) : undefined;
   const ready = !d.busy && (!!d.text.trim() || !!d.attach || (!!d.edit && !!line?.send));
   const up = d.pick === 'any' || d.pick === 'find';
+  const sends = useLeaving(ready, 120);
+  /** The keyboard is taking the place of what's going, or the other way around: then nothing moves. */
+  const still = useRef(false);
 
   // It was deleted while you were answering it.
   useEffect(() => {
@@ -170,6 +235,7 @@ export function Say({ dropping, onSaid, children }: { dropping?: 'far' | 'near';
     e.preventDefault();
     const frame = foot.current!.closest<HTMLElement>('.frame');
     if (frame) swapKeyboard(frame);
+    still.current = typesOnScreen && (up || !!frame?.classList.contains('typing'));
     if (up) {
       setDraft({ pick: undefined });
       if (typesOnScreen) field.current?.focus({ preventScroll: true });
@@ -190,6 +256,10 @@ export function Say({ dropping, onSaid, children }: { dropping?: 'far' | 'near';
       e.preventDefault();
       void attachPhoto(file);
     }}>
+      <Around of={`${to} ${!!d.attach || !!d.busy} ${up} ${dropping}`} before={() => pieces(foot.current!)} after={(was) => {
+        if (!still.current) glide(foot.current!, was);
+        still.current = false;
+      }} />
       {children}
       {line && (
         <div className="dm-to">
@@ -207,6 +277,7 @@ export function Say({ dropping, onSaid, children }: { dropping?: 'far' | 'near';
               if (d.pick !== 'any') return;
               const frame = foot.current!.closest<HTMLElement>('.frame');
               if (frame) swapKeyboard(frame);
+              still.current = typesOnScreen;
               setDraft({ pick: undefined });
             }}
             onChange={(e) => {
@@ -227,7 +298,7 @@ export function Say({ dropping, onSaid, children }: { dropping?: 'far' | 'near';
             }} />
         </span>
         {/* Tapping it keeps the field in use, so the keyboard stays for the next one. */}
-        {ready && <button type="submit" className="dm-send" aria-label={d.edit ? 'Save' : 'Send'} onMouseDown={(e) => e.preventDefault()}><span><Icon name={d.edit ? 'check' : 'up'} size={22} stroke={2.7} /></span></button>}
+        {sends.it && <button type="submit" className={`dm-send${sends.leaving ? ' leaving' : ''}`} disabled={sends.leaving} aria-label={d.edit ? 'Save' : 'Send'} onMouseDown={(e) => e.preventDefault()}><span><Icon name={d.edit ? 'check' : 'up'} size={22} stroke={2.7} /></span></button>}
       </form>
       {up && <Tray h={tray} />}
       {dropping && <div className={`dm-drop${dropping === 'near' ? ' on' : ''}`} style={toneVars(AMBER)}>Drop to send</div>}
@@ -238,7 +309,7 @@ export function Say({ dropping, onSaid, children }: { dropping?: 'far' | 'near';
 /** What covers the conversation while you choose. `w`: how wide that is. */
 export function Choosing({ w }: { w: number }) {
   const d = useDraft();
-  if (d.pick === 'find') return <Find />;
-  if (d.pick === 'album' && d.of) return <Choose a={album(d.of)} w={w} />;
-  return null;
+  const find = useLeaving(d.pick === 'find', 220);
+  const of = useLeaving(d.pick === 'album' && d.of, 220);
+  return <>{find.it && <Find leaving={find.leaving} />}{of.it && <Choose key={of.it} a={album(of.it)} w={w} leaving={of.leaving} />}</>;
 }
