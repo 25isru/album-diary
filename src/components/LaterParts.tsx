@@ -5,7 +5,7 @@ import { setPrefs, usePref } from '../data/prefs';
 import { friendJoined, friendOf, todayKey, useData, userName } from '../data/store';
 import type { Rec } from '../data/types';
 import { Cover } from './Cover';
-import type { coverGrid } from './Covers';
+import type { Grid } from './Covers';
 import { By, colour, openAlbum, Opens } from './Log';
 import { Title } from './Title';
 import { Bone, Words } from './ui';
@@ -40,15 +40,15 @@ export function PickBlock({ rec, who, label, w, big, end }: { rec: Rec; who: str
   );
 }
 
-/** Blocks for all of them: side by side on a computer. */
-export const Picks = ({ recs, w, wide, children }: { recs: Rec[]; w: number; wide: boolean; children: (r: Rec, w: number) => ReactNode }) => {
+/** Blocks for all of them. On a computer they're side by side, divided where the page under them is: `left`. */
+export const Picks = ({ recs, w, left, children }: { recs: Rec[]; w: number; left: number; children: (r: Rec, w: number) => ReactNode }) => {
   if (!recs.length) return null;
-  const two = wide && recs.length > 1;
-  return <div className={two ? 'picks two' : 'picks'}>{recs.map((r) => children(r, two ? Math.floor(w / 2) : w))}</div>;
+  const two = !!left && recs.length > 1;
+  return <div className={two ? 'picks two' : 'picks'}>{recs.map((r, i) => children(r, !two || (i === recs.length - 1 && i % 2 === 0) ? w : i % 2 ? w - left : left))}</div>;
 };
 
 /** The list before it's there. */
-export function LaterBones({ pad, grid }: { pad: number; grid: ReturnType<typeof coverGrid> }) {
+export function LaterBones({ pad, grid }: { pad: number; grid: Grid }) {
   return (
     <>
       <h2 className="h-24 sec" style={{ paddingInline: pad }}>Coming up</h2>

@@ -4,7 +4,7 @@ import { Body, chance, clamp, pick, rnd, type Act, type Ledge, type Pace } from 
 import { Bowl, REST, type Supper } from './bowl';
 import { GROWN, INKS, type Build, type Pose } from './draw';
 import { BORN, buildAt, FITS, JUMPS, SEES, WALKS } from './ages';
-import { Copy, east, glass, Room, type Thing } from './room';
+import { Copy, east, glass, Room, west, type Thing } from './room';
 import { comes, meal, out, snubs, wakes } from './meals';
 import { brings, errand, walks, type Errand, type Mail } from './sign';
 import { jokeOf, unwraps } from './toys';
@@ -657,7 +657,7 @@ export class Cat extends Body {
     if (this.root.style.visibility === 'hidden' || !this.root.isConnected || !this.host.getClientRects().length) return false;
     const p = this.screen();
     // What she stands on can be further down than the floor is somewhere else.
-    const low = this.ledge?.kind === 'spot' ? window.innerHeight : this.on(this.room.floor()).y;
+    const low = this.ledge?.kind === 'spot' || this.ledge?.kind === 'corner' ? window.innerHeight : this.on(this.room.floor()).y;
     return p.x > -20 && p.x < east() + 20 && p.y > this.room.top() + 14 && p.y - 40 < low + 4;
   }
   /** Is any of it on the screen, whatever there is to stand on now? */
@@ -863,9 +863,9 @@ export class Cat extends Body {
     }
     this.dinnerTime(dt);
     if (this.absent) return;
-    const end = east();
-    if (end < this.end) this.squeezed();
-    this.end = end;
+    const [begin, end] = [west(), east()];
+    if (end < this.end || begin > this.begin) this.squeezed();
+    [this.begin, this.end] = [begin, end];
     if (this.mode === 'held' && this.grip) this.dangle(dt);
     super.tick(dt);
     this.each?.(dt);
@@ -910,13 +910,17 @@ export class Cat extends Body {
     return super.paint();
   }
 
-  /** Where the page ended a moment ago. */
+  /** Where the page began and ended a moment ago. */
+  private begin = 0;
   private end = 0;
-  /** Messages opened over her, or you pull its edge her way: that pushes her along. */
+  /** Messages opened over her, or you pull its edge or the menu's her way: that pushes her along. */
   private squeezed() {
-    const far = this.screen().x - (east() - 30 * this.size);
-    if (!this.free || far <= 0 || this.doing === 'off' || this.root.style.visibility === 'hidden') return;
-    if (this.mode === 'ground' && this.ledge?.kind === 'floor' && far < 60) this.x -= far;
+    const floor = this.mode === 'ground' && this.ledge?.kind === 'floor';
+    const [x, room] = [this.screen().x, 30 * this.size];
+    // A cover that moves over takes her along. On the floor the menu can come toward her.
+    const far = Math.max(0, x - (east() - room)) || (floor ? Math.min(0, x - (west() + room)) : 0);
+    if (!this.free || !far || this.doing === 'off' || this.root.style.visibility === 'hidden') return;
+    if (floor && Math.abs(far) < 60) this.x -= far;
     else this.start(off(this), 'off');
   }
   /** How far it still has to go sideways, to stand on a message or next to it. */

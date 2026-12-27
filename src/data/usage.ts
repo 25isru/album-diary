@@ -150,7 +150,7 @@ export function onPopup(kind: string | null) {
 // ---------------------------------------------------------------------------
 // What you press
 
-const CAN = 'button, a, input, textarea, select, label, [role=button], [role=switch], [role=slider], .cat-hit, .opens';
+const CAN = 'button, a, input, textarea, select, label, [role=button], [role=switch], [role=slider], [role=separator], .cat-hit, .opens';
 /** Buttons that say what they do in a few words. On the others it may be an album, or something one of you wrote. */
 const SAYS = '.btn, .text-btn, .words button, .chip:not(.on), .side-item, .rail-item, .tab, .ask-more, .today-act, .album-act, .mainbar, .show, .toast button, .set-row';
 const LABELLED = '.ib, .sw, input, textarea, .half, .act';

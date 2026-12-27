@@ -10,6 +10,7 @@ import { usePush } from '../data/push';
 import { defaultSettings, friendName, openSheet, setName, setSetting, todayKey, useData, userName } from '../data/store';
 import { AMBER, toneVars } from '../data/tone';
 import { back, go } from '../router';
+import { useSplit } from '../components/Edge';
 import { Icon } from '../components/Icon';
 import { BackBar, Page } from '../components/Page';
 import { Switch } from '../components/ui';
@@ -18,6 +19,7 @@ export function SettingsScreen() {
   const { state } = useData();
   const { email } = useAuth();
   const { bp, w } = useSize();
+  const [left, line] = useSplit('settings', w, 'How wide your name is', [340, 420], 440);
   const me = state.me;
   const s = state.settings[me] ?? defaultSettings();
   const push = usePush(me);
@@ -81,9 +83,10 @@ export function SettingsScreen() {
 
   if (bp === 'desktop') {
     return (
-      <Page noTabs className="set-wide">
-        <section className="set-me tone" style={toneVars(AMBER)}>{big(384, 92)}<p>{email}</p><div className="set-acts">{change}<button type="button" className="text-btn" onClick={signOut}>Sign out</button></div></section>
+      <Page noTabs className="set-wide" left={left}>
+        <section className="set-me tone" style={toneVars(AMBER)}>{big(left - 56, 92)}<p>{email}</p><div className="set-acts">{change}<button type="button" className="text-btn" onClick={signOut}>Sign out</button></div></section>
         {rows}
+        {line}
       </Page>
     );
   }

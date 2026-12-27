@@ -32,6 +32,7 @@ These are agreed on and drawn. They're also the measure for anything new:
 - `src/data/store.ts` holds one state. Every action in it goes through `commit`, which shows the change at once and sends what changed to Firestore. Screens read it with `useData()`, not `useStore()`, or they draw again for every message.
 - `src/screens` are pages, `src/sheets` popups, `src/components` everything they're made of, `src/data` everything that isn't drawn. `src/cat` is Fiona: she runs outside React and only knows what `components/Cat.tsx` tells her.
 - Nothing just disappears. What comes, goes or makes room does it through `components/moves.tsx`: `Moves` for a list, `Settles` for a page. Fiona walks or leaps to where she's going, she's never suddenly somewhere else.
+- On a computer every line between two parts can be pulled: `components/Edge.tsx`, and `useSplit` for a page in two. Sizes are kept per device in `data/sizes.ts`. So nothing may count on the menu's width or on half a page: ask `useSize()` or `useSplit`.
 - The four tabs stay loaded behind each other. Entrance animations therefore have to be in `ONCE` in `App.tsx`.
 - `functions/` sends pushes and reminders and looks up genres. It imports a few files from `src/data`.
 - Comments say why, in plain words. Match how the files are written.

@@ -5,7 +5,7 @@ import { useSize } from '../data/media';
 import { friendJoined, friendOf, openSheet, reserveOf, useData, userName } from '../data/store';
 import type { Album, Log } from '../data/types';
 import { back } from '../router';
-import { coverGrid, Covers } from '../components/Covers';
+import { Covers, useCoverGrid } from '../components/Covers';
 import { BackBar, Page } from '../components/Page';
 import { Title } from '../components/Title';
 import { Bone, Stars } from '../components/ui';
@@ -39,7 +39,7 @@ export function Artist({ name }: { name: string }) {
   }, [state.later, state.logs, state.reserve, found, same, me]);
 
   const phone = bp === 'phone';
-  const grid = coverGrid(bp, w, 150);
+  const grid = useCoverGrid(bp, w, 150);
   const avg = mine.length ? (mine.reduce((n, l) => n + l.rating, 0) / mine.length).toFixed(1) : '';
   const figures = ([[mine.length, 'you logged', true], [avg, 'your average', true], [friendJoined() && theirs.length, `${userName(friendOf(me))} logged`, false]] as const).filter(([n]) => n);
   const star = Math.min(phone ? 14 : 20, Math.floor((grid.cell - 8) / 5));

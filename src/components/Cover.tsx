@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { artFile, artUrl, ensureTone } from '../data/albums';
 import { had, largest, sizeOf } from '../data/pictures';
 import type { Album } from '../data/types';
@@ -22,15 +22,30 @@ export function Cover({ album, size = 0, px = size || 60, faint = false, slot = 
   // Its colour is worked out the first time an album is shown.
   useEffect(() => ensureTone(album), [album]);
   const page = slot === 'post';
+  // One that was big keeps its picture when there's less room for it.
+  const big = useRef(false);
+  big.current ||= px >= 200 || page;
   let src = album.art ? artUrl(album, px) : '';
   // A page's own cover opens with the file that was fetched when you pointed at it (vt.ts), even if a smaller one would do.
   if (src && page && sizeOf(src) < 600) src = artFile(album, 600);
   return (
     <span className={`cover${size ? '' : ' fill'}${faint ? ' faint' : ''} ${className}`} style={{ width: size || undefined, height: size || undefined }} aria-hidden="true" data-album={album.id} data-slot={slot}>
       {/* Decoded together with the page, so a cover that's already here never shows up a moment late. */}
-      {src && (px >= 200 || page ? <Big key={album.art} album={album} src={src} /> : <img key={src} src={src} alt="" crossOrigin="anonymous" decoding="sync" draggable={false} onLoad={() => had(album, src)} onError={gone} />)}
+      {src && (big.current ? <Big key={album.art} album={album} src={src} /> : <Small key={album.art} album={album} src={src} />)}
     </span>
   );
+}
+
+/** Pulled larger, it needs a sharper picture. The one it had stays until that's here. Smaller again, it keeps what it has. */
+function Small({ album, src }: { album: Album; src: string }) {
+  const [here, setHere] = useState(src);
+  return (sizeOf(src) > sizeOf(here) ? [here, src] : [here]).map((s, i) => (
+    <img key={s} src={s} alt="" crossOrigin="anonymous" decoding={i ? 'async' : 'sync'} draggable={false} onError={gone}
+      onLoad={() => {
+        had(album, s);
+        if (i) setHere(s);
+      }} />
+  ));
 }
 
 /**

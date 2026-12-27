@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import { useCat } from '../data/cat';
 import { usePref } from '../data/prefs';
 import { album } from '../data/albums';
@@ -13,6 +13,7 @@ import { AMBER, toneVars } from '../data/tone';
 import type { Album, Log } from '../data/types';
 import { go } from '../router';
 import { Cover } from '../components/Cover';
+import { useSplit } from '../components/Edge';
 import { Icon, PlayIcon } from '../components/Icon';
 import { By, colour, LogBlock, openAlbum, openLog, Opens, Quiet, Rating, viewOf, whenOf, type LogView } from '../components/Log';
 import { MoodLine } from '../components/Mood';
@@ -48,6 +49,7 @@ export function Today() {
   const phone = bp === 'phone';
   // Side by side when there's room for two; otherwise one under the other.
   const two = w >= 900;
+  const [my, line] = useSplit('today', w, 'How wide your album is', [420, 420]);
   const cat = useCat();
   const color = day.kind === 'done' ? album(day.log.albumId).cover.bg : day.kind === 'planned' ? day.a.cover.bg : AMBER;
 
@@ -67,7 +69,7 @@ export function Today() {
 
   // One album makes way for another, or for the question.
   const theirs = logOn(state, friendOf(state.me), today)?.id;
-  const settles = <Settles swap what=":scope > section, :scope > article, :scope > .quiet, .halves > *" of={[ready, day.kind, day.kind === 'done' ? day.log.id : day.kind === 'planned' ? day.a.id : '', theirs].join()} />;
+  const settles = <Settles swap what=":scope > section, :scope > article, :scope > .quiet, .halves > :not(.edge)" of={[ready, day.kind, day.kind === 'done' ? day.log.id : day.kind === 'planned' ? day.a.id : '', theirs].join()} />;
   if (phone) {
     return (
       <Page bar={bar} barColor={color} busy={!ready}>
@@ -79,14 +81,15 @@ export function Today() {
     );
   }
 
-  const W = two ? w / 2 : w;
-  const H = Math.round(two ? Math.min(720, Math.max(440, Math.min(W * 0.894, h * 0.6))) : 430);
+  const W = two ? my : w;
+  // As high as when they're the same width: pulling the line only moves the line.
+  const H = Math.round(two ? Math.min(720, Math.max(440, Math.min(w * 0.447, h * 0.6))) : 430);
   const mine = day.kind === 'done' ? <Half v={viewOf(state, day.log)} w={W} h={H} stacked={!two} />
     : day.kind === 'planned' ? <HalfPlanned a={day.a} w={W} h={H} stacked={!two} />
     : <Ask w={W} h={H} before={day.kind === 'before'} wait={!ready} stacked={!two} />;
   return (
     <Page busy={!ready} barColor={two ? undefined : color} className={two ? undefined : 'status-pad'}>
-      <div className={two ? 'halves' : 'halves one'}>{mine}<Friend w={W} h={two ? H : 156} two={two} /></div>
+      <div className={two ? 'halves' : 'halves one'} style={two ? { '--left': `${my}px` } as CSSProperties : undefined}>{mine}<Friend w={two ? w - my : w} h={two ? H : 156} two={two} />{two && line}</div>
       <Calendar cols={two ? 14 : 7} />
       {settles}
     </Page>

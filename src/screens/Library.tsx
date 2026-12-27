@@ -8,7 +8,7 @@ import { friendJoined, friendOf, isHidden, openSheet, useData, userName, type Op
 import type { Album, Log } from '../data/types';
 import { go } from '../router';
 import { Field } from '../components/AlbumPicker';
-import { coverGrid, Covers } from '../components/Covers';
+import { Covers, CoverSize, useCoverGrid } from '../components/Covers';
 import { Icon } from '../components/Icon';
 import { Page, TitleBar } from '../components/Page';
 import { Bone, Chip, Empty, say, Stars, under, Words } from '../components/ui';
@@ -50,7 +50,7 @@ export function Library() {
   const phone = bp === 'phone';
   const both = p.libraryWho === 'both' && friendJoined();
   const who = p.libraryWho === 'friend' ? friend : me;
-  const grid = coverGrid(bp, w);
+  const grid = useCoverGrid(bp, w);
 
   const all = useMemo<Shelf[]>(() => {
     const mine = shelvesOf(state.logs, who);
@@ -118,6 +118,7 @@ export function Library() {
 
   const bar = (
     <TitleBar title={<LibraryTabs on="albums" />}>
+      {!phone && <CoverSize />}
       <Words label="Whose albums" value={both ? 'both' : p.libraryWho === 'friend' ? 'friend' : 'me'} onChange={(v) => { setPrefs({ libraryWho: v, statsFriend: v === 'friend', librarySort: '', libraryRating: null, libraryMood: null }); window.scrollTo(0, 0); }}
         options={[{ id: 'me', text: 'You' }, { id: 'friend', text: name }]} />
     </TitleBar>
@@ -133,7 +134,7 @@ export function Library() {
   const cell = Math.floor((grid.cell - 8) / 5);
   const under_ = (x: Shelf) => (both
     ? <span className="two-numbers"><span className="amber-text">{say(x.log.rating)}</span><span>{isHidden(state, x.other!, me) ? <Icon name="eye" size={16} /> : say(x.other!.rating)}</span></span>
-    : hidden(x) ? <span className="hid"><Icon name="eye" size={18} /></span> : <Stars rating={x.log.rating} size={Math.min(phone ? 14 : 16, cell)} />);
+    : hidden(x) ? <span className="hid"><Icon name="eye" size={18} /></span> : <Stars rating={x.log.rating} size={Math.min(phone && grid.n > 3 ? 14 : Math.max(16, Math.min(24, Math.round(grid.cell / 8))), cell)} />);
 
   return (
     <Page bar={bar} busy={!ready} label={ready ? undefined : 'Loading your albums'}>

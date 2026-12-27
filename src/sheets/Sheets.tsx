@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { album, SERVICES, serviceUrl } from '../data/albums';
 import { fmtDay, sinceWhen } from '../data/dates';
-import { useBreakpoint, useSize } from '../data/media';
+import { useBreakpoint, useNavWidth, useSize } from '../data/media';
+import { setSizeOf, useSizeOf } from '../data/sizes';
 import { isNew } from '../data/inbox';
 import { startTyping } from '../data/keyboard';
 import { usePush } from '../data/push';
@@ -12,6 +13,7 @@ import type { Notification } from '../data/types';
 import { pickOf } from '../data/picks';
 import { go } from '../router';
 import { Cover } from '../components/Cover';
+import { Edge } from '../components/Edge';
 import { Icon } from '../components/Icon';
 import { DayPicker } from '../components/Month';
 import { MoodPick } from '../components/MoodPick';
@@ -93,8 +95,13 @@ function Notifications({ since, read }: { since: string; read: string[] }) {
     </button>
   );
 
+  // Beside the menu it's a panel, as wide as you pull it.
+  const phone = useBreakpoint() === 'phone';
+  const nav = useNavWidth();
+  const range: [number, number] = [340, Math.max(460, Math.min(760, window.innerWidth - nav - 120))];
+  const width = Math.min(range[1], useSizeOf('bell') ?? 460);
   return (
-    <Sheet label="Notifications" size="side">
+    <Sheet label="Notifications" size="side" style={phone ? undefined : { width }}>
       <div className="side-top"><h1>Notifications</h1><IconButton icon="x" size={26} label="Close" onClick={closeSheet} /></div>
       <div className="sheet-scroll">
         {!ready ? [180, 150, 200, 140].map((w, i) => <BoneRow key={i} w={w} />) : all.length === 0 ? <Empty title="Nothing new" top={180} /> : (
@@ -105,6 +112,7 @@ function Notifications({ since, read }: { since: string; read: string[] }) {
           </>
         )}
       </div>
+      {!phone && <Edge className="bell-edge" at={width} size={width} range={range} label="How wide the notifications are" onPull={(px, done) => setSizeOf('bell', px, done)} onReset={() => setSizeOf('bell', undefined)} />}
     </Sheet>
   );
 }

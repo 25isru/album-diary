@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { holdFrame } from '../data/keyboard';
 import { useBreakpoint, useMedia } from '../data/media';
 import { toneVars } from '../data/tone';
@@ -61,8 +61,9 @@ const watch = (el: HTMLElement, past: number, y: () => number) => {
  * `color` fills the whole page with an album's colour, `barColor` only the bar. The bar is marked once `past` px have
  * scrolled by (that's when it takes over the title). `over` lets the page start underneath it.
  */
-export function Page({ bar, foot, children, noTabs, up, color, barColor, over, past, busy, label, className = '' }: {
-  bar?: ReactNode; foot?: ReactNode; children: ReactNode; noTabs?: boolean; up?: boolean; color?: string; barColor?: string; over?: boolean; past?: number; busy?: boolean; label?: string; className?: string;
+/** `left`: for a page in two parts, how wide the left one is (useSplit). */
+export function Page({ bar, foot, children, noTabs, up, color, barColor, over, past, busy, label, left, className = '' }: {
+  bar?: ReactNode; foot?: ReactNode; children: ReactNode; noTabs?: boolean; up?: boolean; color?: string; barColor?: string; over?: boolean; past?: number; busy?: boolean; label?: string; left?: number; className?: string;
 }) {
   const header = useRef<HTMLElement>(null);
   const frame = useRef<HTMLDivElement>(null);
@@ -82,7 +83,8 @@ export function Page({ bar, foot, children, noTabs, up, color, barColor, over, p
   const cls = `${bar && !over ? ' under-bar' : ''}${noTabs ? ' no-tabs' : ''}${color ? ' tone' : ''} ${className}`;
   // The strip kept free under the bar has its colour too: a pull down brings it into view.
   const strip = bar && !over && barColor ? { background: `linear-gradient(${barColor}, ${barColor}) 0 0 / 100% calc(var(--bar-h) + 2px) no-repeat var(--c)` } : undefined;
-  const main = <main className={`page${cls}`} style={strip} aria-busy={busy || undefined} aria-label={label}>{children}</main>;
+  const divided = left === undefined ? strip : { ...strip, '--left': `${left}px` } as CSSProperties;
+  const main = <main className={`page${cls}`} style={divided} aria-busy={busy || undefined} aria-label={label}>{children}</main>;
   const top = bar && <header ref={header} className={`bar${over ? ' over' : ''}${barColor || color ? ' tone' : ''}`} style={barColor ? toneVars(barColor) : undefined}>{bar}</header>;
   if (framed) {
     return (

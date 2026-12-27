@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { slide } from '../router';
+import { setSizeOf, sizeOf } from './sizes';
 
 // Layout sizes: phone below 768px (tab bar), tablet up to 1099px (icon rail),
 // desktop from 1100px (sidebar, popups become dialogs).
@@ -45,28 +46,32 @@ export function setDock(on: boolean, may = allowed): Promise<void> {
     return Promise.resolve();
   }
   const apply = () => {
-    const nav = NAV_W[get()];
+    const was = nav;
     set();
-    made();
+    made(true);
     // How far the page goes to the left, or back: its menu changes along.
-    const now = NAV_W[get()];
-    root.style.setProperty('--nav-by', `${nav - now}px`);
-    root.style.setProperty('--nav-now', `${now}px`);
-    root.toggleAttribute('data-menu', nav !== now);
-    docks.forEach((f) => f());
-    // The cat goes by the window as well.
-    window.dispatchEvent(new Event('resize'));
+    root.style.setProperty('--nav-by', `${was - nav}px`);
+    root.style.setProperty('--nav-now', `${nav}px`);
+    root.toggleAttribute('data-menu', was !== nav);
+    changed();
   };
   if (may === allowed) return slide(on ? 'dock-in' : 'dock-out', apply);
   apply();
   return Promise.resolve();
 }
-/** For the styles: everything along the right side makes room. */
-const made = () => {
+/** For the styles: everything beside the page makes room. `now`: the menu is at once as wide as it should be, and doesn't go there. */
+const made = (now = false) => {
   root.classList.toggle('docked', isDocked());
   root.style.setProperty('--dock', `${dockWidth()}px`);
+  settleNav(now);
+  root.style.setProperty('--nav', `${nav}px`);
 };
-dockable.addEventListener('change', made);
+/** Tells everyone. The cat goes by the window as well. */
+const changed = () => {
+  docks.forEach((f) => f());
+  window.dispatchEvent(new Event('resize'));
+};
+dockable.addEventListener('change', () => made());
 export const allowDock = (may: boolean) => void setDock(dock, may);
 
 // It's as wide as you drag it, and stays that way. In a smaller window it gives way to the page, until there's room again.
@@ -89,8 +94,7 @@ export function setDockWidth(px: number, done = false) {
   wide = Math.round(Math.min(most, Math.max(least, px)));
   dragging = !done;
   made();
-  docks.forEach((f) => f());
-  window.dispatchEvent(new Event('resize'));
+  changed();
   if (!done) return;
   try {
     localStorage.setItem(DOCK_AS, String(wide));
@@ -126,8 +130,66 @@ export function useBreakpoint(): Breakpoint {
 
 export const isDesktop = () => get() === 'desktop';
 
-/** The sidebar or rail beside the page. Also in styles.css (--nav-w). */
-export const NAV_W: Record<Breakpoint, number> = { phone: 0, tablet: 88, desktop: 232 };
+// The menu beside the page. You can pull it from only icons to as wide as you like, for each of the two layouts by itself:
+// with Messages open there's less room than without. The page always keeps what it needs.
+const DRAWN: Record<Breakpoint, number> = { phone: 0, tablet: 88, desktop: 232 };
+/** Only icons, and from where there's room for the words beside them. Between those it doesn't stay. */
+export const [NAV_ICONS, NAV_WORDS] = [88, 200];
+const PAGE: Record<Breakpoint, number> = { phone: 0, tablet: 680, desktop: 868 };
+/** How wide it can be here. Twice the same if there's no room for words. */
+export const navRange = (): [number, number] => {
+  const bp = get();
+  const room = window.innerWidth - dockWidth() - PAGE[bp];
+  return [NAV_ICONS, room < NAV_WORDS ? NAV_ICONS : Math.min(360, room)];
+};
+const navWish = (): number => {
+  const bp = get();
+  if (bp === 'phone') return 0;
+  const wish = sizeOf(`nav-${bp}`) ?? DRAWN[bp];
+  return wish < NAV_WORDS ? NAV_ICONS : Math.min(navRange()[1], wish);
+};
+/** How wide it is now, also on its way there. */
+let nav = 0;
+let aim = 0;
+let going = 0;
+let pulling = false;
+function settleNav(now: boolean) {
+  const to = navWish();
+  if (pulling && !now) nav = Math.min(nav, navRange()[1]);
+  else if (now || !nav || !to || (!going && Math.abs(to - nav) < 24) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    cancelAnimationFrame(going);
+    going = 0;
+    pulling = false;
+    nav = aim = to;
+  } else if (to !== aim || !going) goNav(to);
+}
+/** From where it is to where it should be, with the page beside it going along. */
+function goNav(to: number) {
+  cancelAnimationFrame(going);
+  aim = to;
+  const [from, start] = [nav, performance.now()];
+  const step = (t: number) => {
+    const k = Math.min(1, Math.max(0, t - start) / 220);
+    nav = k < 1 ? Math.round(from + (to - from) * (1 - (1 - k) ** 3)) : to;
+    going = k < 1 ? requestAnimationFrame(step) : 0;
+    made();
+    changed();
+  };
+  going = requestAnimationFrame(step);
+}
+/** Under your hand it can be anything. Let go between only icons and words, it goes to the nearest. */
+export function setNavWidth(px: number | undefined, done = true) {
+  pulling = !done;
+  if (!done) {
+    cancelAnimationFrame(going);
+    going = 0;
+    nav = px!;
+  } else setSizeOf(`nav-${get()}`, px === undefined ? undefined : px < (NAV_ICONS + NAV_WORDS) / 2 ? NAV_ICONS : Math.max(NAV_WORDS, px));
+  made();
+  changed();
+}
+export const navWidth = () => nav;
+export const useNavWidth = (): number => useSyncExternalStore(subscribe, navWidth);
 
 export interface Size {
   bp: Breakpoint;
@@ -140,12 +202,13 @@ export interface Size {
 const measure = (): Size => {
   const bp = get();
   // Not clientWidth: that counts the scrollbar's room in until there's something to scroll, and then nothing says it changed.
-  return { bp, w: document.documentElement.offsetWidth - NAV_W[bp] - dockWidth(), h: window.innerHeight };
+  return { bp, w: document.documentElement.offsetWidth - nav - dockWidth(), h: window.innerHeight };
 };
+made(true);
 let size = measure();
 const sized = new Set<() => void>();
 function resized() {
-  if (isDocked()) made();
+  made();
   const next = measure();
   // An iPhone's keyboard makes the window shorter: nothing should move for that.
   if (next.w === size.w && next.bp === size.bp && (next.h === size.h || (next.bp !== 'desktop' && next.h < size.h))) return;

@@ -1,4 +1,4 @@
-import { dockWidth } from '../data/media';
+import { dockWidth, navWidth } from '../data/media';
 import type { Ledge } from './body';
 
 // The app as the cat sees it: edges to stand on, and things to play with. It only ever looks at the page and plays with
@@ -22,6 +22,7 @@ export function glass(e: Element): DOMRect {
 
 /** The right edge of the page. On a computer Messages can be open beside it, and that's not hers. */
 export const east = () => window.innerWidth - dockWidth();
+export const west = navWidth;
 
 export const visible = (e: Element) => {
   const r = e.getBoundingClientRect();

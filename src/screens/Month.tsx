@@ -5,6 +5,7 @@ import { usePref } from '../data/prefs';
 import { friendJoined, friendOf, isHidden, logsOf, missedDays, startDay, todayKey, useData, userName } from '../data/store';
 import { back, go, replace } from '../router';
 import { coverGrid, Covers } from '../components/Covers';
+import { useSplit } from '../components/Edge';
 import { openLog } from '../components/Log';
 import { MonthArrows, monthName, monthOf, useMonthDays } from '../components/Month';
 import { BackBar, Page } from '../components/Page';
@@ -30,7 +31,8 @@ export function MonthScreen({ id }: { id: string }) {
 
   // Beside each other when there's room: the figures, then days as large as fit.
   const wide = w >= 860;
-  const cell = wide ? Math.floor(Math.min((w - 300) / 7, (h - 96) / 6)) : w / 7;
+  const [left, line] = useSplit('month', w, 'How wide the days are', [300, 420], w - 7 * Math.floor(Math.min((w - 300) / 7, (h - 96) / 6)));
+  const cell = wide ? Math.floor((w - left) / 7) : w / 7;
   const side = wide ? w - cell * 7 : w;
   const { days, dragging } = useMonthDays({ month, who, px: Math.ceil(cell), slot: 'month' });
 
@@ -49,7 +51,7 @@ export function MonthScreen({ id }: { id: string }) {
   ].filter(Boolean);
 
   // The best of it, in whole rows.
-  const grid = wide ? { ...coverGrid(bp, side), n: side > 420 ? 4 : 3 } : coverGrid(bp, w);
+  const grid = wide ? { ...coverGrid(bp, side), n: Math.max(3, Math.round((side - 56) / 100)) } : coverGrid(bp, w);
   if (wide) grid.cell = (side - pad * 2 - grid.gap * (grid.n - 1)) / grid.n;
   const best = [...seen].sort((a, b) => b.rating - a.rating || (a.date < b.date ? 1 : -1));
   const rows = Math.max(1, Math.min(wide ? 3 : 2, Math.floor(best.length / grid.n)));
@@ -78,7 +80,7 @@ export function MonthScreen({ id }: { id: string }) {
 
   return (
     <Page noTabs bar={bar}>
-      {wide ? <div className="month-cols"><div className="grow">{figures}{top}</div>{calendar}</div> : <>{figures}{calendar}{top}</>}
+      {wide ? <div className="month-cols"><div className="grow">{figures}{top}</div>{calendar}{line}</div> : <>{figures}{calendar}{top}</>}
     </Page>
   );
 }

@@ -9,8 +9,9 @@ import {
 } from '../data/store';
 import type { Album, Log, Rec } from '../data/types';
 import { AlbumResults, Field, useAlbumSearch } from '../components/AlbumPicker';
-import { coverGrid, fiveGrid, starsUnder } from '../components/Covers';
+import { CoverGrid, CoverSize, fiveGrid, starsUnder, useCoverGrid } from '../components/Covers';
 import { Cover } from '../components/Cover';
+import { useSplit } from '../components/Edge';
 import { Icon } from '../components/Icon';
 import { LaterBones, PickBlock, Picks, WhoseLater } from '../components/LaterParts';
 import { By, openAlbum, openLog, Opens } from '../components/Log';
@@ -85,8 +86,9 @@ function MyLater() {
   const picks = pendingRecs(state, me).filter((r) => !mine.some((i) => i.albumId === r.albumId)).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
   const days = daysAhead(new Set([...planned.keys(), ...ahead.keys()]), today, wide).filter((d) => planned.has(d) || ahead.has(d) || !skipped(state).includes(d));
 
-  const half = wide ? Math.floor(w / 2) : w;
-  const grid = coverGrid(bp, half, 103);
+  const [left, line] = useSplit('later', w, 'How wide the days are');
+  const half = wide ? w - left : w;
+  const grid = useCoverGrid(bp, half, 103);
   const { count, end } = useGrow(undated.length, grid.n * 8, grid.n * 6);
 
   // Hold an album and drop it on a day, or a planned one on another day or back among the ones without. Whatever was on
@@ -197,7 +199,8 @@ function MyLater() {
     </section>
   );
 
-  const five = starsUnder(fiveGrid(bp, half).cell, wide ? 15 : 14);
+  const spot = fiveGrid(bp, half).cell;
+  const five = starsUnder(spot, wide ? 15 : 14);
   const reserve = (reserving(today) || kept.length > 0) && (
     <section aria-label="Reserve">
       <div className="sec" style={{ paddingInline: pad }}><h2 className="h-24">Reserve</h2></div>
@@ -207,7 +210,7 @@ function MyLater() {
           const place = `r:${a.id}`;
           return (
             <div key={k.id} data-drag-id={place} className={`later-cell${drag?.id === place ? ' src' : ''}`}>
-              <button type="button" className="flat" aria-label={`${a.title}, ${a.artist}`} title={`${a.title}\n${a.artist}`} onPointerDown={press(place)} onClick={() => !editing && openSheet({ kind: 'log', albumId: a.id })}><Cover album={a} px={90} slot="kept" /><Stars rating={k.rating} size={five} /></button>
+              <button type="button" className="flat" aria-label={`${a.title}, ${a.artist}`} title={`${a.title}\n${a.artist}`} onPointerDown={press(place)} onClick={() => !editing && openSheet({ kind: 'log', albumId: a.id })}><Cover album={a} px={Math.max(90, spot)} slot="kept" /><Stars rating={k.rating} size={five} /></button>
               {(editing || (mouse && !drag)) && <button type="button" className={`x-box${editing ? '' : ' on-hover'}`} aria-label={`Remove ${a.title}`} title="Remove" onClick={() => removeKept(k)}><span><Icon name="x" size={18} stroke={2.6} /></span></button>}
             </div>
           );
@@ -219,8 +222,8 @@ function MyLater() {
 
   const waiting = (
     <section aria-label="No day yet" data-drag-id={NONE} className={`waiting${over === NONE ? ' over' : ''}`}>
-      <div className="sec" style={{ paddingInline: pad }}><h2 className="h-24">No day yet</h2>{undated.length + picks.length > 1 && !editing && !drag && <button type="button" className="text-btn amber-text" onClick={openPick}>Pick one</button>}</div>
-      <div className="covers" style={{ '--n': grid.n, gap: grid.gap, padding: `0 ${pad}px` } as CSSProperties}>
+      <div className="sec" style={{ paddingInline: pad }}><h2 className="h-24">No day yet</h2>{bp !== 'phone' && undated.length > 1 && <CoverSize />}{undated.length + picks.length > 1 && !editing && !drag && <button type="button" className="text-btn amber-text" onClick={openPick}>Pick one</button>}</div>
+      <CoverGrid grid={grid}>
         {undated.slice(0, count).map((i) => {
           const a = album(i.albumId);
           const place = `a:${a.id}`;
@@ -232,15 +235,15 @@ function MyLater() {
           );
         })}
         {!undated.length && <button type="button" className="flat add-tile" aria-label="Add an album" onClick={() => (wide ? document.querySelector<HTMLInputElement>('.in-bar input')?.focus() : addAlbums())}><Icon name="plus" size={24} stroke={2.2} /></button>}
-      </div>
+      </CoverGrid>
       {end && <div ref={end} />}
     </section>
   );
 
   return (
-    <Page bar={bar} className={wide ? 'later wide' : 'later'}>
-      <Picks recs={picks} w={w} wide={wide}>{(r, width) => <Pick key={r.id} rec={r} w={width} big={bp !== 'phone'} />}</Picks>
-      {wide ? <div className="later-cols">{coming}<div className="later-side">{reserve}{waiting}</div></div> : <>{coming}{reserve}{waiting}</>}
+    <Page bar={bar} className={wide ? 'later wide' : 'later'} left={left}>
+      <Picks recs={picks} w={w} left={wide ? left : 0}>{(r, width) => <Pick key={r.id} rec={r} w={width} big={bp !== 'phone'} />}</Picks>
+      {wide ? <div className="later-cols">{coming}<div className="later-side">{reserve}{waiting}</div>{line}</div> : <>{coming}{reserve}{waiting}</>}
       <Settles what=".sec, .day-row, .no-days, .later-cell, .add-tile, .pick-block" of={[...picks.map((r) => r.id), ...days.map((d) => `${d} ${ahead.get(d)?.id ?? planned.get(d)}`), ...kept.map((k) => k.id), ...undated.map((i) => i.id)].join()} />
       {drag && <div className={`any-day${over === ANY ? ' over' : ''}`} data-drag-id={ANY} data-drag-dock=""><Icon name="plus" size={26} stroke={2.4} />Pick a day</div>}
     </Page>

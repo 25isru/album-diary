@@ -5,7 +5,8 @@ import { asLog, friendOf, hasNoDay, isHidden, reserveOf, todayKey, useData } fro
 import type { Log } from '../data/types';
 import { MarkButton } from '../components/AlbumPicker';
 import { Cover } from '../components/Cover';
-import { coverGrid, Covers, fiveGrid, starsUnder } from '../components/Covers';
+import { Covers, CoverSize, fiveGrid, starsUnder, useCoverGrid } from '../components/Covers';
+import { useSplit } from '../components/Edge';
 import { Icon } from '../components/Icon';
 import { LaterBones, PickBlock, Picks, WhoseLater } from '../components/LaterParts';
 import { By, openAlbum, openLog, Opens } from '../components/Log';
@@ -29,8 +30,9 @@ export function TheirLater() {
   const kept = reserveOf(state, friend);
   const undated = theirs.filter((i) => hasNoDay(i, today)).sort((a, b) => (a.addedAt < b.addedAt ? 1 : -1));
   const picks = state.recs.filter((r) => r.from === state.me && r.status === 'pending' && !theirs.some((i) => i.albumId === r.albumId)).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
-  const half = wide ? Math.floor(w / 2) : w;
-  const grid = coverGrid(bp, half, 103);
+  const [left, line] = useSplit('later', w, 'How wide the days are');
+  const half = wide ? w - left : w;
+  const grid = useCoverGrid(bp, half, 103);
   const { pad } = grid;
   const { count, end } = useGrow(undated.length, grid.n * 8, grid.n * 6);
 
@@ -71,16 +73,16 @@ export function TheirLater() {
   );
   const waiting = (
     <section aria-label="No day yet" className="waiting">
-      <h2 className="h-24 sec" style={{ paddingInline: pad }}>No day yet</h2>
+      <div className="sec" style={{ paddingInline: pad }}><h2 className="h-24">No day yet</h2>{bp !== 'phone' && undated.length > 1 && <CoverSize />}</div>
       {undated.length ? <Covers grid={grid} slot="later" rowGap={grid.gap} items={undated.slice(0, count).map((i) => ({ key: i.id, a: album(i.albumId), label: `${album(i.albumId).title}, ${album(i.albumId).artist}` }))} />
         : <p className="no-days" style={{ paddingInline: pad }}>Nothing saved</p>}
       {end && <div ref={end} />}
     </section>
   );
   return (
-    <Page bar={bar} className={wide ? 'later wide' : 'later'}>
-      <Picks recs={picks} w={w} wide={wide}>{(r, width) => <PickBlock key={r.id} rec={r} who="Your pick" label={`Your pick, ${album(r.albumId).title}`} w={width} big={bp !== 'phone'} />}</Picks>
-      {wide ? <div className="later-cols">{days}<div className="later-side">{reserve}{waiting}</div></div> : <>{days}{reserve}{waiting}</>}
+    <Page bar={bar} className={wide ? 'later wide' : 'later'} left={left}>
+      <Picks recs={picks} w={w} left={wide ? left : 0}>{(r, width) => <PickBlock key={r.id} rec={r} who="Your pick" label={`Your pick, ${album(r.albumId).title}`} w={width} big={bp !== 'phone'} />}</Picks>
+      {wide ? <div className="later-cols">{days}<div className="later-side">{reserve}{waiting}</div>{line}</div> : <>{days}{reserve}{waiting}</>}
     </Page>
   );
 }

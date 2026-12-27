@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { attachPhoto, focusSay, getDraft, photoIn, setDraft } from '../data/draft';
 import { DOCK_W, dockRange, setDock, setDockWidth, useDockWidth } from '../data/media';
 import { friendOf, useData, userName } from '../data/store';
+import { Edge } from './Edge';
 import { Choosing, Say } from './Say';
 import { anyOpen } from './Sheet';
 import { carries } from './moves';
@@ -52,50 +53,10 @@ export function Dock() {
         <Say dropping={dropping} onSaid={toEnd}>{down}</Say>
         <Choosing w={w} />
         {over}
-        <Edge w={w} />
+        <Edge className="dock-edge" right size={w} range={dockRange()} label="How wide the messages are" onPull={setDockWidth} onReset={() => setDockWidth(DOCK_W, true)} />
       </aside>
     </>
   );
-}
-
-/** Its left edge: drag that to make it wider or narrower. Twice on it, and it's as it was. */
-function Edge({ w }: { w: number }) {
-  const [least, most] = dockRange();
-  const [on, setOn] = useState(false);
-  const grab = (e: React.PointerEvent<HTMLElement>) => {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    const el = e.currentTarget;
-    const root = document.documentElement;
-    const from = e.clientX + w;
-    let x = e.clientX;
-    let raf = 0;
-    el.setPointerCapture(e.pointerId);
-    root.classList.add('is-sizing');
-    setOn(true);
-    const move = (m: PointerEvent) => {
-      x = m.clientX;
-      raf ||= requestAnimationFrame(() => {
-        raf = 0;
-        setDockWidth(from - x);
-      });
-    };
-    el.addEventListener('pointermove', move);
-    el.addEventListener('lostpointercapture', () => {
-      cancelAnimationFrame(raf);
-      el.removeEventListener('pointermove', move);
-      root.classList.remove('is-sizing');
-      setOn(false);
-      setDockWidth(from - x, true);
-    }, { once: true });
-  };
-  return <div className={`dock-edge${on ? ' on' : ''}`} role="separator" aria-orientation="vertical" aria-label="How wide" aria-valuenow={w} aria-valuemin={least} aria-valuemax={most} tabIndex={0}
-    onPointerDown={grab} onDoubleClick={() => setDockWidth(DOCK_W, true)} onKeyDown={(e) => {
-      const to = { ArrowLeft: w + 24, ArrowRight: w - 24, Home: least, End: most }[e.key];
-      if (to === undefined) return;
-      e.preventDefault();
-      setDockWidth(to, true);
-    }} />;
 }
 
 /** Pick up any cover on the page with the mouse. On Listen later they can be dragged already: then this only looks where it's let go. */

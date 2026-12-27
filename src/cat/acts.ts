@@ -1727,12 +1727,13 @@ with_('peek at a rating', 6, (c) => { const v = all('.screen .show').filter((e) 
   yield 1;
 }, { idle: 1 });
 
-const BELL = '.screen .bar .ib[aria-label^="Notifications"], nav.rail .ib[aria-label^="Notifications"], nav.side .side-item[aria-label^="Notifications"]';
+const BELL = '.screen .bar [data-bell], nav [data-bell]';
 with_('bell', 5, () => all(BELL)[0], function* (c, bell) {
   const r = box(bell);
   const icon = bell.querySelector('svg') ?? bell;
   const L = under(c, r, 5000) ?? floorOf(c);
-  const x = Math.min(r.left + 20, r.left + r.width / 2);
+  const at = box(icon);
+  const x = at.left + at.width / 2;
   yield* c.go(L, clamp(along(L, x) + rnd(-60, 30), ...seen(c, L)), 'trot');
   c.look = { x, y: r.top };
   c.hold('sit');

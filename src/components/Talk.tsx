@@ -1,4 +1,4 @@
-import { Fragment, memo, startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, memo, startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { album, knownAlbum } from '../data/albums';
 import { fmtDay, fmtLong, fmtShort, relDay } from '../data/dates';
@@ -60,7 +60,7 @@ const Row = memo(function Row({ line, log, quoted, mine, strip, lead, end, away,
   line: Line; log?: Log; a?: Album; quoted?: Line; mine: boolean; strip: boolean; lead: boolean; end?: string; away: boolean;
   on: { hold: (id: string) => void; reply: (id: string) => void; jump: (id: string) => void; photo: (photo: Opened) => void };
 }) {
-  const stuck = !!line.reacts && Object.keys(line.reacts).length > 0;
+  const stuck = Object.keys(line.reacts ?? {}).length;
   return (
     <div className={`dm-row${mine ? ' mine' : ''}${lead ? ' lead' : ''}${stuck ? ' stuck' : ''}${away ? ' held' : ''}`} data-line={line.id}>
       <div className="dm-in" onContextMenu={hovers ? (e) => {
@@ -70,8 +70,8 @@ const Row = memo(function Row({ line, log, quoted, mine, strip, lead, end, away,
       } : undefined}>
         <Said line={line} log={log} mine={mine} strip={strip} quoted={quoted} onJump={on.jump} onPhoto={on.photo} end={end && <span className="dm-end">{end}</span>} />
         <Stickers line={line} />
-        {hovers && <span className="dm-tools"><IconButton icon="reply" size={19} label="Reply" onClick={() => on.reply(line.id)} /><IconButton icon="heart" size={19} label="React" onClick={() => on.hold(line.id)} /></span>}
       </div>
+      {hovers && <span className="dm-tools" style={stuck ? { '--stuck': stuck } as CSSProperties : undefined}><IconButton icon="cat" size={21} label="React" onClick={() => on.hold(line.id)} /><IconButton icon="reply" size={21} label="Reply" onClick={() => on.reply(line.id)} /></span>}
     </div>
   );
 });

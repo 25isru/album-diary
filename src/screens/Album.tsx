@@ -12,6 +12,7 @@ import { asLog, friendJoined, friendName, friendOf, keptAs, laterItem, openSheet
 import type { Album, Kept, Log } from '../data/types';
 import { back } from '../router';
 import { Cover } from '../components/Cover';
+import { useSplit } from '../components/Edge';
 import { Icon, PlayIcon } from '../components/Icon';
 import { LogFace } from '../components/Mood';
 import { openArtist, openLog, Rating, viewOf } from '../components/Log';
@@ -27,6 +28,7 @@ import { BackBox } from './Post';
 export function AlbumScreen({ id }: { id: string }) {
   const { state } = useData();
   const { bp, w, h } = useSize();
+  const [left, line] = useSplit('album', w, 'How wide the cover is');
   useSaw(id);
   const a = album(id);
   const known = !!knownAlbum(id);
@@ -37,7 +39,7 @@ export function AlbumScreen({ id }: { id: string }) {
   const kept = [me, friendOf(me)].map((u) => keptAs(state, u, id)).filter((k) => !!k);
 
   const goBack = () => back('/library');
-  const settles = <Settles what=":scope > :not(.split-half), .split-half.scrolls > *" of={[laterItem(state, me, id)?.scheduledFor, pendingRecs(state, me).some((r) => r.albumId === id), ...kept.map((k) => k.id), ...mine.map((l) => l.id), ...theirs.map((l) => l.id)].join()} />;
+  const settles = <Settles what=":scope > :not(.split-half, .edge), .split-half.scrolls > *" of={[laterItem(state, me, id)?.scheduledFor, pendingRecs(state, me).some((r) => r.albumId === id), ...kept.map((k) => k.id), ...mine.map((l) => l.id), ...theirs.map((l) => l.id)].join()} />;
   const log = <button type="button" className="mainbar" disabled={!known} onClick={() => openSheet({ kind: 'log', albumId: id })}>{mine.length ? 'Log again' : 'Log it'}</button>;
   const by = known ? (
     <>
@@ -50,19 +52,19 @@ export function AlbumScreen({ id }: { id: string }) {
   const title = (width: number, height: number, max: number, one: number) => (known ? <Title text={a.title} as="h1" w={width} h={height} max={max} one={one} min={20} lh={1.02} track={-0.038} /> : <h1 className="sr-only">Album</h1>);
 
   if (bp === 'desktop') {
-    const half = Math.floor(w / 2);
     return (
-      <Page noTabs color={a.cover.bg} className="split">
+      <Page noTabs color={a.cover.bg} className="split" left={left}>
         <div className="split-half scrolls">
-          <div style={{ height: Math.min(half, h - 120) }}><Cover album={a} px={half} slot="post" /></div>
+          <div style={{ height: Math.min(left, h - 120) }}><Cover album={a} px={left} slot="post" /></div>
           <BackBox onBack={goBack} />
           {about}
         </div>
         <div className="split-half talk">
-          <div className="album-head">{title(half - 56, 150, 72, 48)}<div className="album-by">{by}</div><Actions a={a} known={known} size={22} /></div>
+          <div className="album-head">{title(w - left - 56, 150, 72, 48)}<div className="album-by">{by}</div><Actions a={a} known={known} size={22} room={w - left} /></div>
           <div className="talk-scroll">{known && <AlbumTracks album={a} />}</div>
           {log}
         </div>
+        {line}
         {settles}
       </Page>
     );
@@ -95,14 +97,14 @@ export function AlbumScreen({ id }: { id: string }) {
 
 const newest = (x: Log, y: Log) => (x.date < y.date ? 1 : -1);
 
-function Actions({ a, known, size }: { a: Album; known: boolean; size: number }) {
+function Actions({ a, known, size, room = 0 }: { a: Album; known: boolean; size: number; room?: number }) {
   const { state } = useData();
   const me = state.me;
   const saved = !!laterItem(state, me, a.id);
-  const { bp, w } = useSize();
+  const { bp } = useSize();
   const to = `Send to ${friendJoined() ? friendName() : 'a friend'}`;
-  // On a computer they're in a row half a window wide: the name goes along if there's room. The other three take 272.
-  const send = bp === 'tablet' || (bp === 'desktop' && lineWidth(to, 18, 700) <= w / 2 - 56 - 272 - 3 * 14) ? to : 'Send';
+  // On a computer they're in a row beside the cover: the name goes along if there's room. The other three take 272.
+  const send = bp === 'tablet' || (bp === 'desktop' && lineWidth(to, 18, 700) <= room - 56 - 272 - 3 * 14) ? to : 'Send';
   return (
     <div className="album-acts" inert={!known || undefined} style={bp === 'desktop' ? { '--w': `${Math.ceil(272 + lineWidth(send, 18, 700))}px` } as CSSProperties : undefined}>
       <PlayLink a={a} className="album-act"><span><PlayIcon size={15} /></span>Play</PlayLink>

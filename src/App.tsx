@@ -186,7 +186,7 @@ export function App() {
 
   return (
     <div className={`app ${bp}${strip ? ' has-strip' : ''}${phone && tab ? ' has-tabs' : ''}`} key={state.me}>
-      {!phone && <SideNav compact={bp === 'tablet'} />}
+      {!phone && <SideNav />}
       <Tabs show={tab} />
       {page && <div className="screen">{page}</div>}
       {docked && <Dock />}

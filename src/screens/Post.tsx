@@ -7,6 +7,7 @@ import type { Comment, Log, Rec } from '../data/types';
 import { back } from '../router';
 import { Composer } from '../components/Composer';
 import { Cover } from '../components/Cover';
+import { useSplit } from '../components/Edge';
 import { Icon } from '../components/Icon';
 import { Ask, Verdict } from '../components/Guess';
 import { By, Heart, LogBlock, openAlbum, Opens, Said, viewOf, Who } from '../components/Log';
@@ -19,6 +20,7 @@ import { Empty, IconButton } from '../components/ui';
 export function Post({ logId }: { logId: string }) {
   const { state, ready } = useData();
   const { bp, w, h } = useSize();
+  const [left, line] = useSplit('album', w, 'How wide the cover is');
   useSaw(logId);
   const log = state.logs.find((l) => l.id === logId);
   // Within the same second, their ids still say which came first.
@@ -127,23 +129,24 @@ export function Post({ logId }: { logId: string }) {
   );
 
   if (bp === 'desktop') {
-    const half = Math.floor(w / 2);
-    const room = Math.min(620, half - 56);
+    const side = w - left;
+    const room = Math.min(620, side - 56);
     return (
-      <Page noTabs color={a.cover.bg} className="split">
+      <Page noTabs color={a.cover.bg} className="split" left={left}>
         <div className="split-half">
-          <button type="button" className="flat" aria-label={`${a.title}, the album`} style={{ height: Math.min(half, h - 176) }} onClick={() => openAlbum(a.id)}><Cover album={a} px={half} slot="post" /></button>
+          <button type="button" className="flat" aria-label={`${a.title}, the album`} style={{ height: Math.min(left, h - 176) }} onClick={() => openAlbum(a.id)}><Cover album={a} px={left} slot="post" /></button>
           <BackBox onBack={goBack} />
           <div className="talk-head">
             <div className="talk-who"><Who v={v} when={when} size={17} page /><Heart v={v} size={26} /></div>
-            {name(half - 56, 56, 52)}
+            {name(left - 56, 56, 52)}
           </div>
         </div>
         <div className="split-half talk">
           <div className="talk-top">{edit}</div>
-          <div className="talk-scroll">{rating(room, [124, 58], Math.min(104, Math.floor((room - 48) / 5)), Math.round(Math.min(300, half * 0.42, h * 0.32)), reading(log))}{talk}</div>
+          <div className="talk-scroll">{rating(room, [124, 58], Math.min(104, Math.floor((room - 48) / 5)), Math.round(Math.min(300, side * 0.42, h * 0.32)), reading(log))}{talk}</div>
           {write}
         </div>
+        {line}
       </Page>
     );
   }
