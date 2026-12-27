@@ -57,15 +57,16 @@ const watch = (el: HTMLElement, past: number, y: () => number) => {
  * A page: its bar stays put while the page scrolls under it, one row high on every page.
  * `noTabs` is for pages opened from a tab, which have a back arrow instead of the tab bar. On phones and tablets those
  * scroll inside a frame, so the keyboard can't push their bars around (see keyboard.ts). `foot` stays at the bottom.
+ * `up`: it starts at its end, like a conversation, and scrolls in a frame everywhere.
  * `color` fills the whole page with an album's colour, `barColor` only the bar. The bar is marked once `past` px have
  * scrolled by (that's when it takes over the title). `over` lets the page start underneath it.
  */
-export function Page({ bar, foot, children, noTabs, color, barColor, over, past, busy, label, className = '' }: {
-  bar?: ReactNode; foot?: ReactNode; children: ReactNode; noTabs?: boolean; color?: string; barColor?: string; over?: boolean; past?: number; busy?: boolean; label?: string; className?: string;
+export function Page({ bar, foot, children, noTabs, up, color, barColor, over, past, busy, label, className = '' }: {
+  bar?: ReactNode; foot?: ReactNode; children: ReactNode; noTabs?: boolean; up?: boolean; color?: string; barColor?: string; over?: boolean; past?: number; busy?: boolean; label?: string; className?: string;
 }) {
   const header = useRef<HTMLElement>(null);
   const frame = useRef<HTMLDivElement>(null);
-  const framed = useMedia('(max-width: 767px), (pointer: coarse)') && noTabs;
+  const framed = (useMedia('(max-width: 767px), (pointer: coarse)') && noTabs) || up;
   useGround(color);
   usePull(barColor, () => (framed ? frame.current!.querySelector<HTMLElement>('.frame-scroll') : null));
   useLayoutEffect(() => {
@@ -86,7 +87,7 @@ export function Page({ bar, foot, children, noTabs, color, barColor, over, past,
   if (framed) {
     return (
       <div ref={frame} className={`frame${color ? ' tone' : ''}`} style={paint}>
-        <div className="frame-scroll">{main}</div>
+        <div className={`frame-scroll${up ? ' up' : ''}`}>{main}</div>
         {top}
         {foot}
       </div>

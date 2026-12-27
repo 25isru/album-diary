@@ -1,14 +1,14 @@
 // Rotation's push notifications.
-// When your friend logs, picks an album for you, likes your log, comments (on your log, or on theirs) or gives Fiona a sign, you get a push
+// When your friend logs, says something (in Messages or under a log), sends you an album, likes your log or gives Fiona a sign, you get a push
 // (each kind has its own switch in Settings), and the morning and evening reminders go out at your times.
-// Tapping one opens what's under the bell. It also looks up saved albums' genres and links.
+// Tapping one opens Messages or what's under the bell. It also looks up saved albums' genres and links.
 import { initializeApp } from 'firebase-admin/app';
 import { logger } from 'firebase-functions';
 import { onDocumentCreated, onDocumentUpdated, onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { fmtShort } from '../../src/data/dates';
 import { pickOf } from '../../src/data/picks';
-import type { Log, Rec } from '../../src/data/types';
+import type { Log, Message, Rec } from '../../src/data/types';
 import { findDetails } from './genres';
 import { db, once, people, pushTo, titleOf, VAPID_PRIVATE_KEY } from './push';
 import { sendReminders } from './reminders';
@@ -20,6 +20,8 @@ const DB_REGION = 'europe-north1';
 const CLOCK_REGION = 'europe-west1';
 /** Where tapping a push about your friend leads: the notifications in the app. */
 const BELL = '#/notifications';
+/** And where one about what they said does. */
+const TALK = '#/messages';
 const opts = { region: DB_REGION, secrets: [VAPID_PRIVATE_KEY], maxInstances: 2, memory: '256MiB' as const };
 
 /** Your friend logged: "Alex logged Abbey Road", or "logged your pick Abbey Road", and under it "For Thu 24 Dec" when it's for another day. */
@@ -55,31 +57,46 @@ export const onLike = onDocumentUpdated({ ...opts, document: 'logs/{id}' }, asyn
   }
 });
 
-/** Your friend commented: on your log, or on their own, which is an answer to you. */
-export const onComment = onDocumentCreated({ ...opts, document: 'comments/{id}' }, async (event) => {
-  const c = event.data?.data();
-  if (!c) return;
-  const log = (await db().collection('logs').doc(c.logId).get()).data();
-  if (!log || !(await once(`comment-${event.params.id}`))) return;
+/** Your friend said something. Every one is a push of its own, so none takes the one before it away. */
+async function said(id: string, from: string, to: string | null, title: (name: string) => string, text: unknown) {
+  if (!(await once(id))) return;
   const everyone = await people();
-  const by = everyone.find((p) => p.id === c.userId);
-  const title = `${by?.name ?? 'Your friend'} commented on ${await titleOf(log.albumId)}`;
+  const name = everyone.find((p) => p.id === from)?.name ?? 'Your friend';
+  const body = String(text ?? '').trim();
   await Promise.all(everyone
-    .filter((p) => p.id !== c.userId && p.settings.notifySocial)
-    .map((p) => pushTo(p.id, { title, body: String(c.text ?? ''), url: BELL, tag: `comment-${c.logId}` })));
+    .filter((p) => p.id !== from && (!to || p.id === to) && p.settings.notifyTalk)
+    .map((p) => pushTo(p.id, { title: title(name), body: body.length > 300 ? `${body.slice(0, 299)}…` : body, url: TALK, tag: id })));
+}
+
+/** In Messages: "Alex" and what it says, or "Alex sent Come Together". */
+export const onMessage = onDocumentCreated({ ...opts, document: 'messages/{id}' }, async (event) => {
+  const m = event.data?.data() as Message | undefined;
+  if (!m) return;
+  const s = m.send;
+  const what = !s ? '' : s.kind === 'photo' ? 'a photo' : s.track;
+  await said(`message-${event.params.id}`, m.userId, null, (name) => (what ? `${name} sent ${what}` : name), m.text);
 });
 
-/** Your friend picked an album for you. */
+/** Under a log, yours or their own: "Alex on Abbey Road". A log can be brought up again from Messages too. */
+export const onComment = onDocumentCreated({ ...opts, document: 'comments/{id}' }, async (event) => {
+  const c = event.data?.data();
+  const what = c && (await logged(c.logId));
+  if (what) await said(`comment-${event.params.id}`, c.userId, null, (name) => `${name} ${c.card ? 'sent' : 'on'} ${what}`, c.text);
+});
+
+/** An album, for you. */
 export const onPick = onDocumentCreated({ ...opts, document: 'recs/{id}' }, async (event) => {
   const rec = event.data?.data();
-  if (!rec || !(await once(`pick-${event.params.id}`))) return;
-  const everyone = await people();
-  const by = everyone.find((p) => p.id === rec.from);
-  const title = `${by?.name ?? 'Your friend'} picked ${await titleOf(rec.albumId)}`;
-  await Promise.all(everyone
-    .filter((p) => p.id !== rec.from && (!rec.to || rec.to === p.id) && p.settings.notifyPicks)
-    .map((p) => pushTo(p.id, { title, body: rec.note ? String(rec.note) : '', url: BELL, tag: `pick-${event.params.id}` })));
+  if (!rec) return;
+  const what = await titleOf(rec.albumId);
+  await said(`pick-${event.params.id}`, rec.from, rec.to || null, (name) => `${name} sent ${what}`, rec.note);
 });
+
+/** What the log is of. Nothing if it's gone. */
+async function logged(id: string): Promise<string> {
+  const log = (await db().collection('logs').doc(id).get()).data();
+  return log ? titleOf(log.albumId) : '';
+}
 
 /** Your friend gave Fiona a sign. What's on it is hers to show: she brings it once the app is open. */
 export const onSign = onDocumentCreated({ ...opts, document: 'signs/{id}' }, async (event) => {

@@ -1,14 +1,17 @@
 import { useSyncExternalStore } from 'react';
-import { collection, doc, onSnapshot, setDoc, writeBatch, type Unsubscribe, type WriteBatch } from 'firebase/firestore';
+import {
+  Bytes, collection, deleteField, doc, getDoc, limitToLast, onSnapshot, orderBy, query, setDoc, writeBatch, type Unsubscribe, type WriteBatch
+} from 'firebase/firestore';
 import { db } from '../firebase';
 import { cleanTitle, freshTone, knownAlbum, NEUTRAL, onAlbumsChange, rememberAlbums } from './albums';
 import { addDays, daysBetween, toKey, toStamp, YEAR_END, YEAR_START } from './dates';
 import { clock, demo, demoDay, setDemo, setDemoDay } from './demo';
-import { inbox, isNew, newer } from './inbox';
+import { inbox, isNew, newer, unheard } from './inbox';
+import type { Reaction } from './reactions';
 import { cleanTrack } from './titles';
 import { writeSaved, type Saved } from './saved';
 import { used } from './usage';
-import type { Album, Comment, Kept, LaterItem, LaterSource, Log, Mood, Notification, Profile, Rec, Settings, Sign, State, UserId } from './types';
+import type { Album, Comment, Kept, LaterItem, LaterSource, Log, Message, Mood, Notification, Profile, Rec, Settings, Sign, State, UserId } from './types';
 
 // ---------------------------------------------------------------------------
 // The app's data, kept in sync with Firestore.
@@ -33,7 +36,6 @@ export interface Option extends Action {
 export type Sheet =
   | { kind: 'notifications'; since: string; read: string[] }
   | { kind: 'date'; title: string; mode: 'any' | 'future'; albumId?: string; selected?: string; onPick: (key: string) => void }
-  | { kind: 'recommend'; albumId: string }
   // Where to play albums: asked the first time you tap Play (then it plays `albumId`), and changed in Settings.
   | { kind: 'play'; albumId?: string }
   // One of the moods, with how many albums felt like it.
@@ -58,6 +60,8 @@ interface UI {
   failed: boolean;
   /** The logs are the latest there are, not just what this device had last time. */
   fresh: boolean;
+  /** There are messages from before the ones that are here. */
+  older: boolean;
 }
 
 export interface Snapshot {
@@ -65,11 +69,11 @@ export interface Snapshot {
   ui: UI;
 }
 
-const emptyState = (me: UserId = ''): State => ({ me, users: {}, logs: [], comments: [], recs: [], later: [], signs: [], reserve: [], revealed: [], guesses: {}, words: {}, lastSeen: {}, read: {}, settings: {} });
+const emptyState = (me: UserId = ''): State => ({ me, users: {}, logs: [], comments: [], messages: [], recs: [], later: [], signs: [], reserve: [], revealed: [], guesses: {}, words: {}, lastSeen: {}, read: {}, talkSeen: {}, settings: {} });
 
 let state: State = emptyState();
 export const getState = (): State => state;
-let ui: UI = { ready: false, sheet: null, toast: null, offline: !navigator.onLine && !demo, failed: false, fresh: false };
+let ui: UI = { ready: false, sheet: null, toast: null, offline: !navigator.onLine && !demo, failed: false, fresh: false, older: false };
 let snapshot: Snapshot = { state, ui };
 let data: { state: State; ready: boolean; failed: boolean } = { state, ready: ui.ready, failed: false };
 const listeners = new Set<() => void>();
@@ -114,6 +118,8 @@ export const useStore = (): Snapshot => useSyncExternalStore(subscribe, () => sn
 export const useData = () => useSyncExternalStore(subscribe, () => data);
 export const sheetOpen = (): boolean => !!ui.sheet;
 export const isFresh = (): boolean => ui.fresh;
+/** Are there messages from before the ones that are here? */
+export const useOlder = () => useSyncExternalStore(subscribe, () => ui.older);
 
 // Keep a copy on this device for the next launch: a moment after things settle, and when you leave the app.
 let email: string | undefined;
@@ -125,7 +131,8 @@ function saveNow() {
   // Only while live, so a half-loaded state never replaces a good copy.
   if (!live || !ui.ready || state === savedState) return;
   savedState = state;
-  writeSaved({ email, state, albums: [...stored.values()] });
+  // The latest messages will do: enough for a full screen while the rest comes in.
+  writeSaved({ email, state: { ...state, messages: state.messages.slice(-60) }, albums: [...stored.values()] });
 }
 function saveSoon() {
   if (!saveTimer && live && ui.ready && state !== savedState) saveTimer = window.setTimeout(saveNow, 2000);
@@ -154,23 +161,26 @@ document.addEventListener('visibilitychange', () => {
 // Firestore
 // ---------------------------------------------------------------------------
 
-type Coll = 'logs' | 'comments' | 'recs' | 'later' | 'signs' | 'reserve';
-const COLLS: Coll[] = ['logs', 'comments', 'recs', 'later', 'signs', 'reserve'];
-type Item = Log | Comment | Rec | LaterItem | Sign | Kept;
+type Coll = 'logs' | 'comments' | 'messages' | 'recs' | 'later' | 'signs' | 'reserve';
+const COLLS: Coll[] = ['logs', 'comments', 'messages', 'recs', 'later', 'signs', 'reserve'];
+type Item = Log | Comment | Message | Rec | LaterItem | Sign | Kept;
+/** What you say to each other. The other can put a reaction on it. */
+const SAID: Coll[] = ['comments', 'messages', 'recs'];
 
 export const defaultSettings = (): Settings => ({
-  morning: '09:00', morningOn: true, evening: '21:00', eveningOn: true, notifyLogs: true, notifyPicks: true, notifySocial: true, notifySigns: true, playIn: ''
+  morning: '09:00', morningOn: true, evening: '21:00', eveningOn: true, notifyLogs: true, notifyTalk: true, notifySocial: true, notifySigns: true, playIn: ''
 });
 
-/** Settings as saved, without fields that are no longer used (the single daily reminder became morning and evening). */
+/** Settings as saved, without fields that are no longer used (the single daily reminder became morning and evening, picks go with messages). */
 function readSettings(x: unknown): Settings {
-  const { reminder: _old, ...rest } = (x ?? {}) as Record<string, unknown>;
+  const { reminder: _old, notifyPicks: _too, ...rest } = (x ?? {}) as Record<string, unknown>;
   return { ...defaultSettings(), ...rest } as Settings;
 }
 
 const DEFAULTS: Record<Coll, Record<string, unknown>> = {
   logs: { review: '', favTrack: '', relisten: false, mood: [], likes: [] },
   comments: { text: '' },
+  messages: { text: '' },
   recs: { note: '', status: 'pending' },
   later: { source: 'self', scheduledFor: null },
   signs: { text: '', seen: false, down: false },
@@ -186,7 +196,7 @@ const ALBUM_DEFAULTS: Omit<Album, 'id'> = {
 
 /** Who may write a document: its author. */
 function owns(c: Coll, x: Item, me: UserId): boolean {
-  return c === 'recs' ? (x as Rec).from === me : (x as Log | Comment | LaterItem | Sign | Kept).userId === me;
+  return c === 'recs' ? (x as Rec).from === me : (x as Log | Comment | Message | LaterItem | Sign | Kept).userId === me;
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -221,6 +231,7 @@ function failed(e: unknown) {
 function albumWrites(batch: WriteBatch, s: State): string[] {
   const keys: string[] = [];
   const ids = new Set<string>([...s.logs, ...s.later, ...s.recs, ...s.reserve].map((x) => x.albumId));
+  for (const { send } of s.messages) if (send?.kind === 'song') ids.add(send.albumId);
   for (const id of ids) {
     const a = knownAlbum(id);
     const have = stored.get(id);
@@ -254,12 +265,40 @@ const mineOf = (s: State, me: UserId) => ({
   settings: s.settings[me],
   lastSeen: s.lastSeen[me],
   read: s.read[me],
+  talkSeen: s.talkSeen[me],
   revealed: s.revealed.filter((k) => k.startsWith(`${me}:`)).map((k) => k.slice(me.length + 1)),
   guesses: Object.fromEntries(Object.entries(s.guesses).filter(([k]) => k.startsWith(`${me}:`)).map(([k, r]) => [k.slice(me.length + 1), r])),
   words: s.words[me]
 });
 
-/** Write what an action changed: your own documents, plus likes, pick statuses and which signs you've seen. */
+/** What you changed about something that was said. Only that is written: a reaction may be coming in at the same moment. */
+function touched(c: Coll, old: Item, x: Item, me: UserId): Record<string, unknown> | null {
+  const out: Record<string, unknown> = {};
+  const [a, b] = [old, x] as unknown as Record<string, unknown>[];
+  const keys = owns(c, x, me) ? new Set([...Object.keys(a), ...Object.keys(b)]) : c === 'recs' ? ['status'] : [];
+  for (const k of keys) if (k !== 'reacts' && !same(a[k], b[k])) out[k] = b[k] ?? deleteField();
+  const [was, is] = [old, x].map((y) => (y as Message).reacts?.[me]);
+  if (was !== is) out[`reacts.${me}`] = is ?? deleteField();
+  return Object.keys(out).length ? out : null;
+}
+
+/** Photos sent or seen since the app opened, ready to show. They're a document each, apart from their message. */
+const photos = new Map<string, { bytes: Uint8Array; url: string }>();
+export function keepPhoto(id: string, bytes: Uint8Array<ArrayBuffer>): string {
+  const url = photos.get(id)?.url ?? URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
+  photos.set(id, { bytes, url });
+  return url;
+}
+export const photoUrl = (id: string): string | undefined => photos.get(id)?.url;
+/** Gets a photo. Null if it's gone. */
+export async function loadPhoto(id: string): Promise<string | null> {
+  const have = photoUrl(id);
+  if (have || demo) return have ?? null;
+  const data = (await getDoc(doc(db, 'photos', id))).data()?.data as Bytes | undefined;
+  return data ? keepPhoto(id, new Uint8Array(data.toUint8Array())) : null;
+}
+
+/** Write what an action changed: your own documents, plus likes, reactions, pick statuses and which signs you've seen. */
 function push(prev: State, next: State) {
   const me = next.me;
   if (!me || demo) return; // nothing done in the demo is ever saved
@@ -276,14 +315,18 @@ function push(prev: State, next: State) {
       const old = before.get(id);
       if (old && same(old, x)) continue;
       const ref = doc(db, c, id);
-      if (owns(c, x, me)) {
+      if (old && SAID.includes(c)) {
+        const now = touched(c, old, x, me);
+        if (now) batch.update(ref, now);
+        if (now) n++;
+      } else if (owns(c, x, me)) {
+        // A photo goes along with its message, also when Undo brings it back.
+        const photo = c === 'messages' && (x as Message).send?.kind === 'photo' ? photos.get(((x as Message).send as { id: string }).id) : undefined;
+        if (photo) batch.set(doc(db, 'photos', ((x as Message).send as { id: string }).id), { userId: me, data: Bytes.fromUint8Array(photo.bytes) });
         batch.set(ref, strip(x));
         n++;
       } else if (old && c === 'logs' && same({ ...old, likes: (x as Log).likes }, x)) {
         batch.update(ref, { likes: (x as Log).likes });
-        n++;
-      } else if (old && c === 'recs' && (x as Rec).from !== me && same({ ...old, status: (x as Rec).status }, x)) {
-        batch.update(ref, { status: (x as Rec).status });
         n++;
       } else if (old && c === 'signs' && same({ ...old, seen: (x as Sign).seen }, x)) {
         batch.update(ref, { seen: (x as Sign).seen });
@@ -293,6 +336,8 @@ function push(prev: State, next: State) {
     for (const [id, old] of before) {
       if (after.has(id) || !owns(c, old, me)) continue;
       batch.delete(doc(db, c, id));
+      const sent = c === 'messages' ? (old as Message).send : undefined;
+      if (sent?.kind === 'photo') batch.delete(doc(db, 'photos', sent.id));
       n++;
     }
   }
@@ -354,7 +399,7 @@ export function demoAs(id: UserId) {
 
 type Own = Pick<State, Coll>;
 /** What you did in the demo yourself, on whatever day. */
-let own: Own = { logs: [], comments: [], recs: [], later: [], signs: [], reserve: [] };
+let own: Own = { logs: [], comments: [], messages: [], recs: [], later: [], signs: [], reserve: [] };
 const madeAt = (x: Item): string => ('addedAt' in x ? x.addedAt : x.createdAt);
 /** Another day in the demo. What you did in it stays where you did it. */
 export function moveDemo(day: string) {
@@ -364,7 +409,7 @@ export function moveDemo(day: string) {
     // Still to come from where you were, and what's there now: anything else you took away yourself.
     ...(own[c] as T[]).filter((x) => madeAt(x) > was), ...list.filter((x) => !x.id.startsWith('demo-'))
   ];
-  own = { logs: yours('logs', state.logs), comments: yours('comments', state.comments), recs: yours('recs', state.recs), later: yours('later', state.later), signs: yours('signs', state.signs), reserve: yours('reserve', state.reserve) };
+  own = { logs: yours('logs', state.logs), comments: yours('comments', state.comments), messages: yours('messages', state.messages), recs: yours('recs', state.recs), later: yours('later', state.later), signs: yours('signs', state.signs), reserve: yours('reserve', state.reserve) };
   setDemoDay(day);
   shownDay = day;
   const now = nowStamp();
@@ -377,6 +422,7 @@ export function moveDemo(day: string) {
     ...next,
     logs: [...next.logs.filter((l) => !mine.has(`${l.userId} ${l.date}`)), ...logs],
     comments: [...next.comments, ...then(own.comments)],
+    messages: [...next.messages, ...then(own.messages)],
     recs: [...next.recs, ...then(own.recs)],
     signs: [...next.signs, ...then(own.signs)],
     reserve: [...next.reserve.filter((k) => !logs.some((l) => l.userId === k.userId && l.albumId === k.albumId)), ...then(own.reserve)],
@@ -398,6 +444,17 @@ export function showSaved(s: Saved) {
   ui = { ...ui, ready: true };
   rememberAlbums(albums);
   emit();
+}
+
+/** How many messages there are at first. A year of them is a lot to get for the last few. */
+const LATEST = 150;
+let latest = LATEST;
+let more = () => {};
+/** Gets messages from further back: some, or all there are. */
+export function olderMessages(all = false) {
+  if (!ui.older || latest === Infinity || (!all && state.messages.length < latest)) return;
+  latest = all ? Infinity : latest + 300;
+  more();
 }
 
 /** Signed in: load everything and keep it in sync. */
@@ -442,11 +499,17 @@ export function startSession(user: SessionUser) {
     if (!ui.ready) setUI({ failed: true });
   };
 
-  for (const c of COLLS) {
+  latest = LATEST;
+  const listen = (c: Coll, first?: () => void): Unsubscribe => {
+    const all = collection(db, c);
+    const some = c === 'messages' && latest < Infinity;
     // The logs also say when the server has confirmed that this is all of them.
-    unsubs.push(onSnapshot(collection(db, c), { includeMetadataChanges: c === 'logs' }, (snap) => {
+    return onSnapshot(some ? query(all, orderBy('createdAt'), limitToLast(latest)) : all, { includeMetadataChanges: c === 'logs' }, (snap) => {
+      first?.();
+      first = undefined;
+      if (c === 'messages' && !snap.metadata.fromCache && ui.older !== (some && snap.size >= latest)) setUI({ older: !ui.older });
       // An empty reserve is nothing out of the ordinary, so there's no waiting for the server to say so.
-      const enough = !snap.metadata.fromCache || snap.size > 0 || c === 'reserve';
+      const enough = !snap.metadata.fromCache || snap.size > 0 || c === 'reserve' || c === 'messages';
       if (keep && !live && snap.metadata.fromCache && !snap.size) return void (enough && done(c)); // nothing kept by Firestore yet: the saved copy is better
       const items = snap.docs.map((d) => tidied(c, { ...DEFAULTS[c], ...d.data(), id: d.id } as unknown as Item));
       // The same as the saved copy: nothing to redraw.
@@ -456,8 +519,17 @@ export function startSession(user: SessionUser) {
       }
       if (enough) done(c);
       if (c === 'logs' && ui.fresh === snap.metadata.fromCache) setUI({ fresh: !snap.metadata.fromCache });
-    }, loadFailed));
-  }
+    }, loadFailed);
+  };
+  for (const c of COLLS) if (c !== 'messages') unsubs.push(listen(c));
+  let messages = listen('messages');
+  unsubs.push(() => messages());
+  // The ones that are here stay until there are more.
+  more = () => {
+    const before = messages;
+    unsubs.push(before);
+    messages = listen('messages', () => before());
+  };
 
   let caughtUp = false;
   unsubs.push(onSnapshot(collection(db, 'albums'), (snap) => {
@@ -487,6 +559,7 @@ export function startSession(user: SessionUser) {
     const settings: Record<UserId, Settings> = {};
     const lastSeen: Record<UserId, string> = {};
     const read: Record<UserId, string[]> = {};
+    const talkSeen: Record<UserId, string> = {};
     const revealed: string[] = [];
     const guesses: Record<string, number> = {};
     const words: Record<UserId, string[]> = {};
@@ -500,6 +573,7 @@ export function startSession(user: SessionUser) {
       settings[d.id] = readSettings(x.settings);
       if (typeof x.lastSeen === 'string') lastSeen[d.id] = x.lastSeen; // none yet: everything is new
       if (Array.isArray(x.read)) read[d.id] = x.read as string[];
+      if (typeof x.talkSeen === 'string') talkSeen[d.id] = x.talkSeen;
       for (const logId of (x.revealed ?? []) as string[]) revealed.push(`${d.id}:${logId}`);
       for (const [logId, r] of Object.entries((x.guesses ?? {}) as Record<string, number>)) guesses[`${d.id}:${logId}`] = r;
       if (Array.isArray(x.words)) words[d.id] = x.words.map(String);
@@ -509,8 +583,8 @@ export function startSession(user: SessionUser) {
       setOffline(false);
     }
     if (keep && !live && snap.metadata.fromCache && !snap.size) return;
-    if (!same([state.users, state.settings, state.lastSeen, state.read, state.revealed, state.guesses, state.words], [users, settings, lastSeen, read, revealed, guesses, words])) {
-      state = { ...state, users, settings, lastSeen, read, revealed, guesses, words };
+    if (!same([state.users, state.settings, state.lastSeen, state.read, state.talkSeen, state.revealed, state.guesses, state.words], [users, settings, lastSeen, read, talkSeen, revealed, guesses, words])) {
+      state = { ...state, users, settings, lastSeen, read, talkSeen, revealed, guesses, words };
       emit();
     }
     const mine = users[user.uid];
@@ -549,7 +623,8 @@ export function stopSession() {
   stored.clear();
   sending.clear();
   state = emptyState();
-  ui = { ...ui, ready: false, sheet: null, failed: false, fresh: false };
+  more = () => {};
+  ui = { ...ui, ready: false, sheet: null, failed: false, fresh: false, older: false };
   emit();
 }
 
@@ -582,7 +657,8 @@ let toastTimer: number | undefined;
 let toastGone: number | undefined;
 /** A message at the bottom, with something you can still do about it: undo it, or `act` (see Action). */
 export function toast(text: string, act?: (() => void) | Action) {
-  if (/^(Couldn|No preview)|didn’t open/.test(text)) used('sorry', { says: text.split(' “')[0] });
+  // Not what your friend said to you, whatever that is.
+  if (/^(Couldn|No preview)|didn’t open/.test(text) && (typeof act !== 'object' || act.label !== 'Open')) used('sorry', { says: text.split(' “')[0] });
   window.clearTimeout(toastTimer);
   window.clearTimeout(toastGone);
   const id = Date.now();
@@ -596,6 +672,9 @@ export function holdToast(on = true) {
   const id = ui.toast?.id;
   if (!on && id !== undefined) toastTimer = window.setTimeout(() => dismissToast(id), 2500);
 }
+/** Is there one that has something to press? Another one mustn't take its place. */
+export const toastBusy = (): boolean => !!ui.toast?.action && !ui.toast.leaving;
+export const toastHas = (label: string): boolean => ui.toast?.action?.label === label;
 export function dismissToast(id?: number) {
   if (!ui.toast || (id !== undefined && ui.toast.id !== id)) return;
   setUI({ toast: { ...ui.toast, leaving: true } });
@@ -638,6 +717,7 @@ export function undoPoint() {
       ...state,
       logs: restore(state.logs, before.logs, after.logs),
       comments: restore(state.comments, before.comments, after.comments),
+      messages: restore(state.messages, before.messages, after.messages),
       recs: restore(state.recs, before.recs, after.recs),
       later: restore(state.later, before.later, after.later),
       reserve: restore(state.reserve, before.reserve, after.reserve)
@@ -899,9 +979,6 @@ export function addComment(logId: string, words: string) {
   const text = oneLine(words);
   commit({ ...state, comments: [...state.comments, { id: uid('c'), logId, userId: state.me, text, createdAt: nowStamp() }] });
 }
-export function deleteComment(id: string) {
-  commit({ ...state, comments: state.comments.filter((c) => c.id !== id) });
-}
 
 export function addToLater(albumId: string, source: LaterSource = 'self') {
   const me = state.me;
@@ -974,15 +1051,6 @@ export function swapDays(a: string, b: string) {
   });
 }
 
-export function recommend(albumId: string, note: string) {
-  const me = state.me;
-  commit({
-    ...state,
-    // Before your friend's first sign-in their id isn't known yet; the pick is theirs either way.
-    recs: [...state.recs, { id: uid('rec'), from: me, to: friendJoined() ? friendOf(me) : '', albumId, note, createdAt: nowStamp(), status: 'pending' }]
-  });
-}
-
 export function passRec(albumId: string) {
   const me = state.me;
   commit({ ...state, recs: state.recs.map((r) => (r.from !== me && r.albumId === albumId && r.status === 'pending' ? { ...r, status: 'passed' } : r)) });
@@ -1003,24 +1071,128 @@ export function takeDown(id: string) {
   commit({ ...state, signs: state.signs.flatMap((x) => (x.id !== id ? [x] : x.seen ? [{ ...x, down: true }] : [])) });
 }
 
+/** What they've said that you haven't come across yet. */
+export const newTalk = (s: State, me: UserId) => unheard(s, me, talkedTo(s, me), s.read[me]);
+/** Up to where someone has read Messages. Until they've opened it, the bell says: that's where comments used to be. */
+const talkedTo = (s: State, u: UserId) => s.talkSeen[u] ?? s.lastSeen[u];
+/** What of `read` is about what they've said, or about anything else, and still matters. */
+const readTalk = (s: State, me: UserId, talk: boolean) => {
+  const said = new Set(unheard(s, me, talkedTo(s, me)).map((x) => x.id));
+  return (s.read[me] ?? []).filter((id) => said.has(id) === talk);
+};
+
 /** You closed the bell. */
 export function markSeen() {
   const { me } = state;
   // Your friend's phone may be a little ahead of yours.
   const [now, newest = ''] = [nowStamp(), notifications(state, me)[0]?.at];
-  commit({ ...state, lastSeen: { ...state.lastSeen, [me]: newest > now ? newest : now }, read: { ...state.read, [me]: [] } });
+  commit({
+    ...state, lastSeen: { ...state.lastSeen, [me]: newest > now ? newest : now }, read: { ...state.read, [me]: readTalk(state, me, true) },
+    talkSeen: { ...state.talkSeen, [me]: talkedTo(state, me) ?? '' }
+  });
 }
-/** You've had this log or album open: what's under the bell about it isn't new any more. */
+/** You've read what's in Messages. */
+export function heardAll() {
+  const { me } = state;
+  if (state.talkSeen[me] !== undefined && !newTalk(state, me).length) return;
+  const all = unheard(state, me);
+  const newest = all.reduce((last, x) => (x.at > last ? x.at : last), '');
+  const now = nowStamp();
+  commit({ ...state, talkSeen: { ...state.talkSeen, [me]: newest > now ? newest : now }, read: { ...state.read, [me]: readTalk(state, me, false) } });
+}
+/** You've had this log or album open: what's under the bell about it isn't new any more, nor what was said about it. */
 export function saw(id: string) {
   const { me } = state;
   const all = notifications(state, me);
-  const [seen, read] = [state.lastSeen[me], state.read[me] ?? []];
-  const fresh = all.filter((n) => isNew(n, seen, read));
-  const now = fresh.filter((n) => (n.kind === 'rec' ? n.albumId : n.logId) === id);
-  if (!now.length) return;
-  // Nothing else is new: as good as closing the bell.
-  if (now.length === fresh.length) commit({ ...state, lastSeen: { ...state.lastSeen, [me]: all[0].at }, read: { ...state.read, [me]: [] } });
-  else commit({ ...state, read: { ...state.read, [me]: [...read, ...now.map((n) => n.id)] } });
+  const fresh = all.filter((n) => isNew(n, state.lastSeen[me], state.read[me]));
+  const now = fresh.filter((n) => n.logId === id);
+  const talk = newTalk(state, me);
+  const said = talk.filter((x) => x.on === id);
+  if (!now.length && !said.length) return;
+  // Nothing else is new: as good as closing the bell, or as having read Messages.
+  const [bell, heard] = [now.length > 0 && now.length === fresh.length, said.length > 0 && said.length === talk.length];
+  commit({
+    ...state,
+    lastSeen: bell ? { ...state.lastSeen, [me]: all[0].at } : state.lastSeen,
+    talkSeen: { ...state.talkSeen, [me]: heard ? said.reduce((last, x) => (x.at > last ? x.at : last), '') : talkedTo(state, me) ?? '' },
+    read: { ...state.read, [me]: [...(bell ? [] : [...readTalk(state, me, false), ...now.map((n) => n.id)]), ...(heard ? [] : [...readTalk(state, me, true), ...said.map((x) => x.id)])] }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Messages
+// ---------------------------------------------------------------------------
+
+/** What can go with a message. */
+export type Attach =
+  | { kind: 'album'; albumId: string }
+  | { kind: 'song'; albumId: string; track: string }
+  | { kind: 'log'; logId: string }
+  | { kind: 'photo'; id: string; w: number; h: number };
+
+/** After everything that's there, also when the other's phone is ahead of yours. */
+function nextStamp(): string {
+  let [last, by] = ['', ''];
+  const look = (at: string, who: string) => { if (at > last || (at === last && who !== state.me)) [last, by] = [at, who]; };
+  for (const x of [...state.messages, ...state.comments]) look(x.createdAt, x.userId);
+  for (const r of state.recs) look(r.createdAt, r.from);
+  const now = nowStamp();
+  if (last < now || (last === now && by === state.me)) return now;
+  if (last === now || by !== state.me) return toStamp(new Date(new Date(last).getTime() + 1000));
+  return last;
+}
+
+/** What was written, without empty lines around it. */
+export const wholeText = (text: string) => text.replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim();
+export const TEXT_MAX = 4000;
+
+/**
+ * Says something. An album is sent the way it always was, so it's in their Listen later. A log, and an answer to what was
+ * said about one, is a comment on it. Everything else is a message.
+ */
+export function say(words: string, attach?: Attach, re?: string) {
+  const me = state.me;
+  const text = wholeText(words).slice(0, TEXT_MAX);
+  if (!text && !attach) return;
+  const createdAt = nextStamp();
+  const answer = re ? { re } : {};
+  used('say', { what: attach?.kind ?? 'text', re: !!re || undefined });
+  if (attach?.kind === 'album') {
+    const { albumId } = attach;
+    const them = friendOf(me);
+    // Nothing for their list if they've had it, or if it's there from you already.
+    const status = hasLogged(state, them, albumId) ? 'logged' : state.recs.some((r) => r.from === me && r.albumId === albumId && r.status === 'pending') ? 'saved' : 'pending';
+    // Before your friend's first sign-in their id isn't known yet; the pick is theirs either way.
+    commit({ ...state, recs: [...state.recs, { id: uid('rec'), from: me, to: friendJoined() ? them : '', albumId, note: text, createdAt, status, ...answer }] });
+    return;
+  }
+  const about = attach?.kind === 'log' ? attach.logId : attach ? undefined : state.comments.find((c) => c.id === re)?.logId;
+  if (about && state.logs.some((l) => l.id === about)) {
+    commit({ ...state, comments: [...state.comments, { id: uid('c'), logId: about, userId: me, text, createdAt, ...(attach && { card: true }), ...answer }] });
+    return;
+  }
+  const send = attach && attach.kind !== 'log' ? attach : undefined;
+  commit({ ...state, messages: [...state.messages, { id: uid('m'), userId: me, text, createdAt, ...(send && { send }), ...answer }] });
+}
+
+/** Does something to whatever has this id: a message, a comment or an album that was sent. */
+function onSaid(id: string, change: <T extends Message | Comment | Rec>(x: T) => T | null) {
+  const go = <T extends Message | Comment | Rec>(list: T[]) => (list.some((x) => x.id === id) ? list.flatMap((x) => (x.id === id ? change(x) ?? [] : [x])) : list);
+  commit({ ...state, messages: go(state.messages), comments: go(state.comments), recs: go(state.recs) });
+}
+export const unsay = (id: string) => onSaid(id, () => null);
+export function reword(id: string, words: string) {
+  const text = wholeText(words).slice(0, TEXT_MAX);
+  onSaid(id, (x) => (('from' in x ? x.note : x.text) === text ? x : { ...x, ...('from' in x ? { note: text } : { text }), edited: true }));
+}
+/** The same one again takes it off. */
+export function react(id: string, r: Reaction) {
+  const me = state.me;
+  used('react', { r });
+  onSaid(id, (x) => {
+    const { [me]: was, ...rest } = x.reacts ?? {};
+    return { ...x, reacts: was === r ? rest : { ...rest, [me]: r } };
+  });
 }
 
 

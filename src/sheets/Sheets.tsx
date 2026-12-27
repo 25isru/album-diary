@@ -6,20 +6,18 @@ import { isNew } from '../data/inbox';
 import { startTyping } from '../data/keyboard';
 import { usePush } from '../data/push';
 import {
-  closeSheet, friendName, friendOf, markSeen, notifications, otherDay, recommend, setSetting, todayKey, toast, undoPoint, useData, useStore, userName, type Sheet as SheetSpec
+  closeSheet, friendName, friendOf, markSeen, notifications, otherDay, setSetting, todayKey, useData, useStore, userName, type Sheet as SheetSpec
 } from '../data/store';
 import type { Notification } from '../data/types';
 import { pickOf } from '../data/picks';
 import { go } from '../router';
-import { byLine } from '../components/AlbumPicker';
 import { Cover } from '../components/Cover';
 import { Icon } from '../components/Icon';
-import { openAlbum } from '../components/Log';
 import { DayPicker } from '../components/Month';
 import { MoodPick } from '../components/MoodPick';
 import { playInApp } from '../components/PlayLink';
 import { onPopup } from '../data/usage';
-import { CTRL_ENTER, Menu, Sheet, SheetLeaving, useCtrlEnter } from '../components/Sheet';
+import { Menu, Sheet, SheetLeaving } from '../components/Sheet';
 import { BoneRow, Empty, IconButton } from '../components/ui';
 import { AskSheet } from './AskSheet';
 import { LogSheet } from './LogSheet';
@@ -49,7 +47,6 @@ export function SheetHost() {
   switch (s.kind) {
     case 'notifications': body = <Notifications key="n" since={s.since} read={s.read} />; break;
     case 'date': body = <DateSheet key={`d-${s.albumId}`} spec={s} />; break;
-    case 'recommend': body = <SendSheet key={`r-${s.albumId}`} albumId={s.albumId} />; break;
     case 'play': body = <PlaySheet key="p" albumId={s.albumId} />; break;
     case 'moods': body = <MoodsSheet key="moods" spec={s} />; break;
     case 'ratings': body = <RatingsSheet key={`w-${s.who}`} spec={s} />; break;
@@ -75,17 +72,14 @@ function Notifications({ since, read }: { since: string; read: string[] }) {
   const open = (n: Notification) => {
     markSeen();
     closeSheet();
-    if (n.kind === 'rec') openAlbum(n.albumId);
-    else go(`/post/${n.logId}`);
+    go(`/post/${n.logId}`);
   };
   const text = (n: Notification) => {
     const t = <b>{album(n.albumId).title}</b>;
     const log = n.logId ? state.logs.find((l) => l.id === n.logId) : undefined;
     switch (n.kind) {
-      case 'rec': return <>{friend} picked {t} for you</>;
       case 'log': return <>{friend} logged {log && pickOf(state, log) && 'your pick '}{t}{log && otherDay(log) ? ` for ${fmtDay(log.date)}` : ''}</>;
       case 'like': return <>{friend} liked {t}</>;
-      case 'comment': return <>{friend} commented on {t}</>;
     }
   };
   const row = (n: Notification, unread: boolean) => (
@@ -93,7 +87,6 @@ function Notifications({ since, read }: { since: string; read: string[] }) {
       <Cover album={album(n.albumId)} size={56} />
       <span className="note-text">
         <span className="note-what">{text(n)}</span>
-        {n.text && <span className="note-said">“{n.text}”</span>}
         <span className="sub">{sinceWhen(n.at, today)}</span>
       </span>
       {unread && <i className="new" role="img" aria-label="New" />}
@@ -122,31 +115,6 @@ function DateSheet({ spec }: { spec: Extract<SheetSpec, { kind: 'date' }> }) {
   return (
     <Sheet label={spec.title} title={spec.title} className="day-sheet">
       <DayPicker mode={spec.mode} selected={spec.selected} albumId={spec.albumId} onPick={(key) => { closeSheet(); spec.onPick(key); }} />
-    </Sheet>
-  );
-}
-
-function SendSheet({ albumId }: { albumId: string }) {
-  useData();
-  const a = album(albumId);
-  const friend = friendName();
-  const [note, setNote] = useState('');
-  const area = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => area.current?.focus({ preventScroll: true }), []);
-  const send = () => {
-    const undo = undoPoint();
-    recommend(albumId, note.trim());
-    closeSheet();
-    toast(`Sent to ${friend}`, undo);
-  };
-  useCtrlEnter(send);
-  return (
-    <Sheet label={`Send to ${friend}`} title={`Send to ${friend}`} className="send-sheet">
-      <div className="send-in">
-        <div className="send-what"><Cover album={a} size={56} /><span className="row-text"><span className="ellipsis">{a.title}</span><span className="sub ellipsis">{byLine(a)}</span></span></div>
-        <textarea ref={area} aria-label={`Note to ${friend}`} placeholder="Add a note" rows={3} value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} />
-        <button type="button" className="btn wide" title={CTRL_ENTER} onClick={send}>Send</button>
-      </div>
     </Sheet>
   );
 }

@@ -1,3 +1,5 @@
+import type { Reaction } from './reactions';
+
 /** Firebase Auth uid. */
 export type UserId = string;
 
@@ -77,6 +79,25 @@ export interface Comment {
   userId: UserId;
   text: string;
   createdAt: string;
+  /** It's the log itself, sent in Messages. What you wrote with it, if anything, is an ordinary comment. */
+  card?: boolean;
+  re?: string;
+  reacts?: Record<UserId, Reaction>;
+  edited?: boolean;
+}
+
+/** Something you wrote in Messages. Comments and albums you send show up there too, but are kept as what they are. */
+export interface Message {
+  id: string;
+  userId: UserId;
+  text: string;
+  createdAt: string;
+  send?: { kind: 'song'; albumId: string; track: string } | { kind: 'photo'; id: string; w: number; h: number };
+  /** What it answers: another message, a comment or an album you sent. */
+  re?: string;
+  /** What each of you thought of it. */
+  reacts?: Record<UserId, Reaction>;
+  edited?: boolean;
 }
 
 export type RecStatus = 'pending' | 'saved' | 'logged' | 'passed';
@@ -90,6 +111,9 @@ export interface Rec {
   note: string;
   createdAt: string;
   status: RecStatus;
+  re?: string;
+  reacts?: Record<UserId, Reaction>;
+  edited?: boolean;
 }
 
 export type LaterSource = 'self' | 'feed' | 'rec';
@@ -130,7 +154,9 @@ export interface Settings {
   evening: string;
   eveningOn: boolean;
   notifyLogs: boolean;
-  notifyPicks: boolean;
+  /** Whatever your friend says to you: messages, comments, albums they send. */
+  notifyTalk: boolean;
+  /** Likes. */
   notifySocial: boolean;
   /** Fiona has a sign for you. Only while she's in your app. */
   notifySigns: boolean;
@@ -151,6 +177,8 @@ export interface State {
   users: Record<UserId, Profile>;
   logs: Log[];
   comments: Comment[];
+  /** The latest ones. Older ones come when you scroll up to them. */
+  messages: Message[];
   recs: Rec[];
   later: LaterItem[];
   signs: Sign[];
@@ -165,19 +193,17 @@ export interface State {
   /** When you last closed the bell, and what under it you've seen since then without opening it. */
   lastSeen: Record<UserId, string>;
   read: Record<UserId, string[]>;
+  /** Up to where you've read Messages. */
+  talkSeen: Record<UserId, string>;
   settings: Record<UserId, Settings>;
 }
 
-export type NotificationKind = 'rec' | 'log' | 'like' | 'comment';
+export type NotificationKind = 'log' | 'like';
 
 export interface Notification {
   id: string;
   kind: NotificationKind;
   at: string;
   albumId: string;
-  logId?: string;
-  recId?: string;
-  text?: string;
-  /** A pick you've saved, logged or passed on. */
-  done?: boolean;
+  logId: string;
 }

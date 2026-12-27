@@ -6,7 +6,7 @@ import type { Cat } from './cat';
 import { built, RED, type Pose } from './draw';
 import { faceAt } from './mood';
 import { arm, balloon, board, carton, catchOf, claws, fishing, flake, moth, umbrella, yarn } from './props';
-import { Copy, Thing, all, glass, hop, press, sway } from './room';
+import { Copy, Thing, all, east, glass, hop, press, sway } from './room';
 
 // Everything it can do. A trick is a little film: each `yield` waits, and the cat tidies up after it, also when it's cut short.
 
@@ -47,7 +47,7 @@ export function seen(c: Cat, L: Ledge, pad = 20): [number, number] {
   // Far enough from the sides of the screen for all of it to be on it.
   const side = Math.max(pad, 38 * c.size);
   const l = Math.max(L.l + pad, (L.kind === 'corner' ? 0 : c.room.left()) + side - o);
-  const r = Math.min(L.r - pad, window.innerWidth - side - o);
+  const r = Math.min(L.r - pad, east() - side - o);
   return l < r ? [l, r] : [(L.l + L.r) / 2, (L.l + L.r) / 2];
 }
 export const somewhere = (c: Cat, L: Ledge) => rnd(...seen(c, L));
@@ -269,7 +269,7 @@ export function* arrive(c: Cat): Act {
   if (c.blind) {
     // Found asleep.
     c.extras = { ...c.extras, behind: true };
-    c.place(floor, clamp(x, c.room.left() + 60, window.innerWidth - 60));
+    c.place(floor, clamp(x, c.room.left() + 60, east() - 60));
     c.snap('curl', { sink: 44 });
     c.root.style.removeProperty('visibility');
     c.hold('curl');
@@ -314,7 +314,7 @@ function* lands(c: Cat, vx: number, vy: number): Generator<number | (() => boole
     const p = c.screen();
     const side = 38 * c.size;
     if (p.x < side && c.vx < 40) c.vx = 40 + Math.abs(c.vx) * 0.5;
-    if (p.x > window.innerWidth - side && c.vx > -40) c.vx = -40 - Math.abs(c.vx) * 0.5;
+    if (p.x > east() - side && c.vx > -40) c.vx = -40 - Math.abs(c.vx) * 0.5;
     return c.mode !== 'air' || ++long > 300;
   };
   if (c.mode !== 'air') return true;
@@ -337,7 +337,7 @@ export function* aboard(c: Cat, vx = rnd(-55, 55), vy = -rnd(330, 450)): Act {
   yield 0.1;
   // And what have we here?
   const p = c.screen();
-  c.notice(p.x < window.innerWidth / 2 ? window.innerWidth * 0.8 : window.innerWidth * 0.2, p.y - 160, 1.1);
+  c.notice(p.x < east() / 2 ? east() * 0.8 : east() * 0.2, p.y - 160, 1.1);
   c.hold(pick(['stand', 'sit'] as const), { ny: -16 });
   yield rnd(0.5, 1.1);
 }
@@ -487,7 +487,7 @@ export function* tumble(c: Cat, vx = 0, vy = 0): Act {
     yield () => {
       const p = c.screen();
       // It bounces off the sides.
-      if ((p.x < 12 && c.vx < 0) || (p.x > window.innerWidth - 12 && c.vx > 0)) {
+      if ((p.x < 12 && c.vx < 0) || (p.x > east() - 12 && c.vx > 0)) {
         c.vx *= -0.55;
         c.bump(0.3);
       }
@@ -943,9 +943,9 @@ trick('apart', 4, function* (c) {
 trick('ghost', 2, function* (c) {
   c.hold('sit', { ny: -16.5 });
   const y = c.screen().y;
-  const from = rnd(0.1, 0.3) * window.innerWidth;
+  const from = rnd(0.1, 0.3) * east();
   for (let i = 0; i < 9; i++) {
-    c.look = { x: from + (i / 9) * window.innerWidth * 0.7, y: y - 150 - Math.sin(i) * 40 };
+    c.look = { x: from + (i / 9) * east() * 0.7, y: y - 150 - Math.sin(i) * 40 };
     c.mods = { ny: -16.5, earL: rnd(0, 20), earR: rnd(0, 20) };
     yield 0.35;
   }
@@ -1253,7 +1253,7 @@ trick('skid', 7, function* (c) {
   // Too fast, too far.
   const L = floorOf(c);
   const [l, r] = seen(c, L);
-  yield* c.go(L, c.screen().x < window.innerWidth / 2 ? l : r, 'trot');
+  yield* c.go(L, c.screen().x < east() / 2 ? l : r, 'trot');
   yield* wiggle(c, 0.4);
   yield* c.walk(c.x < (l + r) / 2 ? r - 60 * c.size : l + 60 * c.size, 'run');
   c.hold('stretch', { shock: 1 });
@@ -1373,13 +1373,13 @@ with_('ride', 5, (c) => { const v = c.room.covers(54, 132); return v.length ? pi
   t.el.append(spin);
   t.el.animate([{ borderRadius: '0' }, { borderRadius: '50%' }], { duration: 420, fill: 'forwards', easing: 'ease-in-out' });
   t.el.style.boxShadow = '0 0 0 2.5px #0b0b0c';
-  const right = t.cx < window.innerWidth / 2;
+  const right = t.cx < east() / 2;
   c.look = { x: t.cx, y: t.cy };
   yield* slide(t, t.x, t.y - 12, 0.45, (k) => { t.rot = k * (right ? 90 : -90); });
-  Object.assign(t, { gravity: 1900, floor: L.y, bounce: 0.35, rolls: true, l: c.room.left() + 4, r: window.innerWidth - 4 });
+  Object.assign(t, { gravity: 1900, floor: L.y, bounce: 0.35, rolls: true, l: c.room.left() + 4, r: east() - 4 });
   yield () => t.hits > 1 || t.y >= t.floor - t.h - 0.5;
   yield 0.35;
-  if (c.ledge?.kind !== 'floor') yield* c.go(L, clamp(t.cx + (right ? -60 : 60), 20, window.innerWidth - 20), 'run');
+  if (c.ledge?.kind !== 'floor') yield* c.go(L, clamp(t.cx + (right ? -60 : 60), 20, east() - 20), 'run');
   yield* c.leap({ x: t.cx, y: t.y + 1, host, ledge: null }, 26);
   c.mode = 'ground';
   c.ledge = null;
@@ -1417,13 +1417,13 @@ with_('ride', 5, (c) => { const v = c.room.covers(54, 132); return v.length ? pi
 }, { idle: 3 });
 function* jumpOff(c: Cat, L: Ledge): Act {
   const [l, r] = seen(c, L);
-  const x = clamp(along(L, c.screen().x) + (c.screen().x < window.innerWidth / 2 ? 80 : -80), l, r);
+  const x = clamp(along(L, c.screen().x) + (c.screen().x < east() / 2 ? 80 : -80), l, r);
   yield* c.leap({ x, y: L.y, host: L.host, ledge: L }, 24, true);
 }
 
 with_('juggle', 3, (c) => { const v = c.room.covers(40, 200); return v.length > 2 ? v : null; }, function* (c, all_) {
   const L = floorOf(c);
-  yield* c.go(L, clamp(somewhere(c, L), 80, window.innerWidth - 80), 'trot');
+  yield* c.go(L, clamp(somewhere(c, L), 80, east() - 80), 'trot');
   const three = [...all_].sort(() => Math.random() - 0.5).slice(0, 3).map((e) => add(c, new Copy(e, c.room.air)));
   c.hold('beg', { lookY: -0.9, lookX: 0.2 });
   const size = 34 * c.base;
@@ -1463,7 +1463,7 @@ with_('moles', 4, (c) => rows(c, 2).length > 1, function* (c) {
   for (let i = 0; i < Math.round(rnd(4, 7)); i++) {
     const L = pick(rows(c, 2));
     if (!L) break;
-    const e = pick(L.els.filter((q) => q !== last && box(q).right < window.innerWidth + 10 && box(q).left > c.room.left() - 10));
+    const e = pick(L.els.filter((q) => q !== last && box(q).right < east() + 10 && box(q).left > c.room.left() - 10));
     if (!e) break;
     last = e;
     const r = box(e);
@@ -1764,7 +1764,7 @@ with_('open', 5, (c) => {
   return v.length ? pick(v) : null;
 }, function* (c, L) {
   // Opens an album, as a cat would.
-  const e = pick(L.els.filter((q) => q.closest(OPENS) && box(q).left > c.room.left() && box(q).right < window.innerWidth)) as HTMLElement | undefined;
+  const e = pick(L.els.filter((q) => q.closest(OPENS) && box(q).left > c.room.left() && box(q).right < east())) as HTMLElement | undefined;
   if (!e) return;
   const r = box(e);
   yield* c.go(L, along(L, r.left + r.width / 2 - 14));
@@ -1848,7 +1848,7 @@ trick('moth', 5, function* (c) {
   const host = c.room.air;
   const s = 20 * c.base;
   const p = c.screen();
-  const [l, r] = [c.room.left() + 24, window.innerWidth - 24];
+  const [l, r] = [c.room.left() + 24, east() - 24];
   // From the side where there's more room.
   const side = p.x - l > r - p.x ? -1 : 1;
   const air = box(host);
@@ -1952,7 +1952,7 @@ export function* floats(c: Cat, on: Prop): Act {
     time += dt;
     v = Math.min(74, v + 40 * dt);
     c.y -= v * dt;
-    c.x = clamp(x0 + Math.sin(time * 0.9) * 46, c.room.left() + 30, window.innerWidth - 30);
+    c.x = clamp(x0 + Math.sin(time * 0.9) * 46, c.room.left() + 30, east() - 30);
     c.over = { turn: Math.sin(time * 1.4) * 7 };
     if (time > 1.2 && time < 1.3) c.mods = { ...c.mods, shock: 0, smile: 1 };
   };
@@ -1978,7 +1978,7 @@ export function* floats(c: Cat, on: Prop): Act {
 
 export function* parasol(c: Cat): Act {
   c.into(c.room.air);
-  c.x = rnd(c.room.left() + 60, window.innerWidth - 60);
+  c.x = rnd(c.room.left() + 60, east() - 60);
   c.y = -20;
   c.mode = 'float';
   c.ledge = null;
@@ -1990,7 +1990,7 @@ export function* parasol(c: Cat): Act {
   c.each = (dt) => {
     time += dt;
     c.y += 92 * dt;
-    c.x = clamp(x0 + Math.sin(time * 1.25) * 70, c.room.left() + 30, window.innerWidth - 30);
+    c.x = clamp(x0 + Math.sin(time * 1.25) * 70, c.room.left() + 30, east() - 30);
     c.dir = Math.cos(time * 1.25) > 0 ? 1 : -1;
     c.over = { turn: Math.cos(time * 1.25) * 9 * c.dir };
   };
@@ -2078,7 +2078,7 @@ trick('board', 4, function* (c) {
   yield* c.go(L, right ? seen(c, L)[0] : seen(c, L)[1], 'run');
   // Off the screen, and back on wheels.
   c.roll(0);
-  const W = window.innerWidth;
+  const W = east();
   c.x = right ? L.l - far : L.r + far;
   c.prop = board;
   if (c.has.has('shades')) c.wears('shades');
@@ -2146,7 +2146,7 @@ trick('carton', 4, function* (c) {
     open = 0;
     yield 0.12;
     open = 1;
-    c.look = { x: rnd(0, window.innerWidth), y: c.screen().y };
+    c.look = { x: rnd(0, east()), y: c.screen().y };
     yield rnd(0.3, 0.9);
     const [l, r] = seen(c, L, 34);
     const to = clamp(c.x + pick([-1, 1]) * rnd(50, 130), l, r);
@@ -2213,7 +2213,7 @@ with_('gift', 4, (c) => (/^#\/later/.test(location.hash) ? null : c.app.gift()),
     taken = true;
     c.app.open(album.id);
   });
-  const walk = c.walk(rnd(0.35, 0.65) * window.innerWidth + c.room.left() / 2, 'walk', { ny: -12, lookX: 0.2 });
+  const walk = c.walk(rnd(0.35, 0.65) * east() + c.room.left() / 2, 'walk', { ny: -12, lookX: 0.2 });
   c.each = () => {
     const h = c.headAt();
     t.x = h.x - s / 2 - c.dir * 2;
@@ -2245,9 +2245,9 @@ function snowing() {
 }
 with_('snow', 3, snowing, function* (c) {
   const host = c.room.air;
-  const flakes = Array.from({ length: Math.round(clamp(window.innerWidth / 9, 36, 84)) }, () => {
+  const flakes = Array.from({ length: Math.round(clamp(east() / 9, 36, 84)) }, () => {
     const s = rnd(4, 9);
-    const t = add(c, new Thing(flake(), host, rnd(c.room.left(), window.innerWidth), -rnd(4, window.innerHeight * 1.1), s, s));
+    const t = add(c, new Thing(flake(), host, rnd(c.room.left(), east()), -rnd(4, window.innerHeight * 1.1), s, s));
     t.vy = rnd(70, 130) * (0.6 + s / 14);
     return t;
   });
@@ -2343,7 +2343,7 @@ trick('giant', 2, function* (c) {
   yield* c.duck();
   c.root.style.visibility = 'hidden';
   yield 0.6;
-  const wide = window.innerWidth - c.room.left();
+  const wide = east() - c.room.left();
   const size = clamp(wide / 58, 5.5, 13);
   const g = new Body(c.room.air, size, Math.min(window.devicePixelRatio || 1, 1700 / (size * 90)), { w: 90, h: 84, x: 45, y: 82 });
   g.build = c.build;
@@ -2364,7 +2364,7 @@ trick('giant', 2, function* (c) {
   yield () => {
     const u = c.user;
     const t = c.now() - t0;
-    g.look = c.now() - u.moved < 3 ? { x: u.x, y: u.y } : { x: window.innerWidth * (0.5 + Math.sin(t * 1.3) * 0.5), y: L.y - 260 };
+    g.look = c.now() - u.moved < 3 ? { x: u.x, y: u.y } : { x: east() * (0.5 + Math.sin(t * 1.3) * 0.5), y: L.y - 260 };
     if (!sat && t > 3.2) {
       sat = true;
       g.mods = { ...g.mods, lid: 0.36, slant: 0.42 };

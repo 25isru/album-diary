@@ -10,7 +10,7 @@ import { LogFace, MoodLine } from '../components/Mood';
 import { Page, TitleBar } from '../components/Page';
 import { Title } from '../components/Title';
 import { TrackLine } from '../components/Tracks';
-import { BellButton, Bone, Empty, Words } from '../components/ui';
+import { BellButton, Bone, Empty, TalkButton, Words } from '../components/ui';
 import { useGrow } from '../components/useGrow';
 
 export function Feed() {
@@ -30,7 +30,7 @@ export function Feed() {
   const bar = (
     <TitleBar title="Feed">
       <Words label="Whose logs" value={filter} onChange={setFilter} options={[{ id: 'both', text: 'Both' }, { id: 'friend', text: userName(friend) }, { id: 'me', text: 'You' }]} />
-      {phone && <BellButton />}
+      {phone && <><TalkButton /><BellButton /></>}
     </TitleBar>
   );
 

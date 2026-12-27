@@ -221,7 +221,7 @@ export function useDragSwap(opts: DragSwapOptions) {
 }
 
 /** A copy of a cover that floats over the page. */
-function copyOf(cover: HTMLElement, size: number): HTMLElement {
+export function copyOf(cover: HTMLElement, size: number): HTMLElement {
   const g = cover.cloneNode(true) as HTMLElement;
   g.removeAttribute('data-album');
   g.className = 'cover drag-ghost';
@@ -231,7 +231,7 @@ function copyOf(cover: HTMLElement, size: number): HTMLElement {
 }
 
 /** Slide a copy to the real cover's place, then show the real one. With nowhere to go, it fades. */
-function flyTo(g: HTMLElement, real: HTMLElement | null) {
+export function flyTo(g: HTMLElement, real: HTMLElement | null) {
   const from = g.style.transform;
   g.classList.remove('held');
   const done = (a: Animation) => {

@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { useCat } from '../data/cat';
 import { usePref } from '../data/prefs';
 import { album } from '../data/albums';
-import { daysBetween, fmtLong, logWhen, relDay, YEAR, YEAR_END, YEAR_START } from '../data/dates';
+import { daysBetween, fmtLong, fmtShort, fmtTiny, logWhen, relDay, YEAR, YEAR_END, YEAR_START } from '../data/dates';
 import { fitBox } from '../data/fit';
 import { useSize } from '../data/media';
 import {
@@ -22,7 +22,7 @@ import { PlayLink } from '../components/PlayLink';
 import { YearPicture } from '../components/Tiny';
 import { Title } from '../components/Title';
 import { TrackLine } from '../components/Tracks';
-import { BellButton, FionaButton, Bone, Empty, MeButton, StarInput, Stars, Words } from '../components/ui';
+import { BellButton, FionaButton, Bone, Empty, MeButton, StarInput, Stars, TalkButton, Words } from '../components/ui';
 import { openPick, usePickSoon } from './Pick';
 
 /** What today looks like for you. */
@@ -50,7 +50,10 @@ export function Today() {
   const cat = useCat();
   const color = day.kind === 'done' ? album(day.log.albumId).cover.bg : day.kind === 'planned' ? day.a.cover.bg : AMBER;
 
-  const bar = phone && <><span className="today-date">{cat && w < 372 ? fmtLong(today).replace(/^(...)\S*/, '$1') : fmtLong(today)}</span><div className="bar-end">{cat && <FionaButton />}<BellButton /><MeButton /></div></>;
+  // The longest date there is has to fit next to the buttons.
+  const left = w - (cat ? 4 : 3) * 44;
+  const date = left > 214 ? fmtLong(today) : left > 162 ? fmtShort(today) : fmtTiny(today);
+  const bar = phone && <><span className="today-date">{date}</span><div className="bar-end">{cat && <FionaButton />}<TalkButton /><BellButton /><MeButton /></div></>;
   if (failed) {
     return (
       <Page bar={bar} barColor={AMBER}>

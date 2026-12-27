@@ -1,8 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { logWhen, parseStamp, relDay } from '../data/dates';
 import { useSaw } from '../data/front';
 import { useSize } from '../data/media';
-import { addComment, deleteComment, oneLine, openSheet, todayKey, toast, undoPoint, useData, userName } from '../data/store';
+import { addComment, oneLine, openSheet, todayKey, toast, undoPoint, unsay, useData, userName } from '../data/store';
 import type { Comment, Log, Rec } from '../data/types';
 import { back } from '../router';
 import { Composer } from '../components/Composer';
@@ -21,7 +21,7 @@ export function Post({ logId }: { logId: string }) {
   useSaw(logId);
   const log = state.logs.find((l) => l.id === logId);
   // Within the same second, their ids still say which came first.
-  const comments = state.comments.filter((c) => c.logId === logId).sort((a, b) => (`${a.createdAt} ${a.id}` < `${b.createdAt} ${b.id}` ? -1 : 1));
+  const comments = state.comments.filter((c) => c.logId === logId && c.text).sort((a, b) => (`${a.createdAt} ${a.id}` < `${b.createdAt} ${b.id}` ? -1 : 1));
   const end = useRef<HTMLDivElement>(null);
   const here = useRef<Set<string> | null>(null); // the ones that were here already
   if (ready) here.current ??= new Set(comments.map((c) => c.id));
@@ -180,19 +180,24 @@ function Picked({ rec }: { rec: Rec }) {
   );
 }
 
+/** How many of the comments there are at first. */
+const LAST = 5;
 /** One after the other from the same person within a few minutes go under one name, as in a chat. */
 const GROUP_MS = 7 * 60 * 1000;
 
 function Comments({ list, here }: { list: Comment[]; here: Set<string> | null }) {
   const { state } = useData();
   const today = todayKey();
+  // It's mostly said in Messages by now. Here are the last ones.
+  const [every, setEvery] = useState(false);
+  const from = every || list.length <= LAST + 1 ? 0 : list.length - LAST;
   const remove = (id: string) => {
     const undo = undoPoint();
-    deleteComment(id);
+    unsay(id);
     toast('Comment deleted', undo);
   };
-  return list.map((c, i) => {
-    const prev = list[i - 1];
+  const rows = list.slice(from).map((c, k) => {
+    const prev = k ? list[from + k - 1] : undefined;
     const mine = c.userId === state.me;
     const day = c.createdAt.slice(0, 10);
     const more = !!prev && prev.userId === c.userId && prev.createdAt.slice(0, 10) === day && parseStamp(c.createdAt).getTime() - parseStamp(prev.createdAt).getTime() < GROUP_MS;
@@ -205,4 +210,5 @@ function Comments({ list, here }: { list: Comment[]; here: Set<string> | null })
       </div>
     );
   });
+  return <>{from > 0 && <button type="button" className="all-coms" onClick={() => setEvery(true)}>All {list.length} comments<Icon name="down" size={17} stroke={2.4} /></button>}{rows}</>;
 }

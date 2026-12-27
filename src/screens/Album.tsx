@@ -7,6 +7,7 @@ import { yearAndGenres } from '../data/genres';
 import { albumLyrics } from '../data/lyrics';
 import { useSize } from '../data/media';
 import { dayName, pickDay, removeFromDay, toggleLater } from '../data/actions';
+import { openTalk } from '../data/draft';
 import { asLog, friendJoined, friendName, friendOf, keptAs, laterItem, openSheet, passRec, pendingRecs, todayKey, toast, undoPoint, useData, userName } from '../data/store';
 import type { Album, Kept, Log } from '../data/types';
 import { back } from '../router';
@@ -93,18 +94,16 @@ function Actions({ a, known, size }: { a: Album; known: boolean; size: number })
   const { state } = useData();
   const me = state.me;
   const saved = !!laterItem(state, me, a.id);
-  const sent = state.recs.some((r) => r.from === me && r.albumId === a.id && r.status === 'pending');
-  const pick = pendingRecs(state, me).some((r) => r.albumId === a.id);
   const { bp, w } = useSize();
   const to = `Send to ${friendJoined() ? friendName() : 'a friend'}`;
   // On a computer they're in a row half a window wide: the name goes along if there's room. The other three take 272.
-  const send = sent ? 'Sent' : bp === 'tablet' || (bp === 'desktop' && lineWidth(to, 18, 700) <= w / 2 - 56 - 272 - 3 * 14) ? to : 'Send';
+  const send = bp === 'tablet' || (bp === 'desktop' && lineWidth(to, 18, 700) <= w / 2 - 56 - 272 - 3 * 14) ? to : 'Send';
   return (
     <div className="album-acts" inert={!known || undefined} style={bp === 'desktop' ? { '--w': `${Math.ceil(272 + lineWidth(send, 18, 700))}px` } as CSSProperties : undefined}>
       <PlayLink a={a} className="album-act"><span><PlayIcon size={15} /></span>Play</PlayLink>
       <a className="album-act" href={albumLyrics(a)} target="_blank" rel="noreferrer" title="Opens Genius"><span><Icon name="mic" size={size} stroke={2.1} /></span>Lyrics</a>
       <button type="button" className="album-act" aria-pressed={saved} onClick={() => toggleLater(a.id)}><span><Icon name="mark" size={size} stroke={2.1} filled={saved} /></span>{saved ? 'Saved' : 'Later'}</button>
-      {!pick && <button type="button" className="album-act" disabled={sent} aria-label={sent ? undefined : to} onClick={() => openSheet({ kind: 'recommend', albumId: a.id })}><span><Icon name={sent ? 'check' : 'send'} size={size} stroke={2.1} /></span>{send}</button>}
+      <button type="button" className="album-act" aria-label={to} onClick={() => openTalk({ kind: 'album', albumId: a.id })}><span><Icon name="send" size={size} stroke={2.1} /></span>{send}</button>
     </div>
   );
 }

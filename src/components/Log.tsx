@@ -36,7 +36,7 @@ export function viewOf(state: State, log: Log): LogView {
   const mine = log.userId === state.me;
   return {
     log, mine, a: album(log.albumId), who: mine ? 'You' : userName(log.userId), hidden: isHidden(state, log, state.me), known: hasLogged(state, state.me, log.albumId),
-    comments: state.comments.reduce((n, c) => n + (c.logId === log.id ? 1 : 0), 0),
+    comments: state.comments.reduce((n, c) => n + (c.logId === log.id && c.text ? 1 : 0), 0),
     liked: log.likes.some((l) => mine || l.userId === state.me),
     pick: pickOf(state, log)
   };

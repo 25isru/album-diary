@@ -10,16 +10,29 @@ import { Icon } from './Icon';
 export const SheetLeaving = createContext(false);
 
 /** Open popups, the top one last: Escape closes that one. */
-const stack: { close: () => unknown; back?: () => unknown }[] = [];
+const stack: { close: () => unknown; back?: () => unknown; own?: boolean }[] = [];
 backCloses(() => {
   const top = stack[stack.length - 1];
-  if (!top || !sheetOpen()) return false; // or already on its way out
+  if (!top || !(top.own || sheetOpen())) return false; // or already on its way out
   (top.back ?? top.close)();
   return true;
 });
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && stack.length) stack[stack.length - 1].close();
 });
+
+/** For something that covers part of a page: Escape and Back close it, like a popup. */
+export function useCloses(close: () => unknown) {
+  const latest = useRef(close);
+  latest.current = close;
+  useEffect(() => {
+    const me = { close: () => latest.current(), own: true };
+    stack.push(me);
+    return () => { stack.splice(stack.indexOf(me), 1); };
+  }, []);
+}
+/** Is there anything open that Escape would close? */
+export const anyOpen = () => stack.length > 0;
 
 /** Ctrl+Enter (Cmd+Enter on a Mac) does what the popup's main button does, from anywhere in it. */
 export function useCtrlEnter(run: () => void) {

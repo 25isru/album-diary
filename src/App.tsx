@@ -1,14 +1,20 @@
-import { Activity, memo, useEffect, useState, type ComponentType, type ReactNode } from 'react';
+import { Activity, memo, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { demo, setDemo } from './data/demo';
-import { account, isFresh, openInbox, openSheet, setSetting, sheetOpen, unreadCount, useData } from './data/store';
+import { account, getState, isFresh, newTalk, openInbox, openSheet, setSetting, sheetOpen, toast, toastBusy, unreadCount, useData, userName } from './data/store';
+import { parseStamp } from './data/dates';
 import { countFor, onPage, onReady } from './data/usage';
 import { usingEmulator } from './firebase';
 import { showUnread, stayQuiet } from './data/push';
-import { useBreakpoint } from './data/media';
+import { inFront } from './data/front';
+import { gist, timeline } from './data/talk';
+import { toggleTalk, openTalk } from './data/draft';
+import { allowDock, setDock, useBreakpoint, useCanDock, useDocked } from './data/media';
 import { currentPath, replace, TAB_PATHS, useRoute } from './router';
 import { Strip, TabBar, Toast, useStrip } from './components/ui';
 import { Cat } from './components/Cat';
+import { Dock } from './components/Dock';
 import { SideNav } from './components/Nav';
+import { talkOpen } from './components/Talk';
 import { SheetHost } from './sheets/Sheets';
 import { AlbumScreen } from './screens/Album';
 import { Artist } from './screens/Artist';
@@ -17,6 +23,7 @@ import { Fiona } from './screens/Fiona';
 import { Signs } from './screens/Signs';
 import { Later } from './screens/Later';
 import { Library } from './screens/Library';
+import { Messages } from './screens/Messages';
 import { Mic } from './screens/Mic';
 import { MonthScreen } from './screens/Month';
 import { Pick } from './screens/Pick';
@@ -56,6 +63,7 @@ function pageFor(path: string): ReactNode {
     case 'settings': return <SettingsScreen />;
     case 'search': return <Search />;
     case 'pick': return <Pick />;
+    case 'messages': return <Messages />;
     case 'mic': return <Mic />;
     case 'fiona': return id === 'signs' ? <Signs /> : <Fiona />;
     default: return null;
@@ -79,6 +87,8 @@ export function App() {
   const bp = useBreakpoint();
   const { status } = useAuth();
   const strip = useStrip();
+  const beside = useCanDock();
+  const docked = useDocked();
   const signedIn = status === 'in' && !!state.me;
 
   // #/notifications (the app was opened from a push) opens what's under the bell, over Today.
@@ -91,8 +101,19 @@ export function App() {
     });
   }, [path, signedIn, ready]);
 
-  // The number on the app's icon is the one on the bell.
-  const unread = signedIn && ready && !demo ? unreadCount(state, state.me) : null;
+  // Where there's room for it, Messages is beside the page you're on.
+  useEffect(() => allowDock(signedIn), [signedIn]);
+  useEffect(() => {
+    if (path !== '/messages' || !beside || !signedIn) return;
+    return soon(() => {
+      setDock(true);
+      replace('/today');
+    });
+  }, [path, beside, signedIn]);
+  useNews(signedIn && ready && !demo);
+
+  // The number on the app's icon is what's new under the bell and in Messages.
+  const unread = signedIn && ready && !demo ? unreadCount(state, state.me) + newTalk(state, state.me).length : null;
   useEffect(() => {
     if (unread !== null) void showUnread(unread);
   }, [unread]);
@@ -139,15 +160,17 @@ export function App() {
     });
   }, [path, params, signedIn]);
 
-  // L opens the log popup from anywhere, unless you're typing.
+  // L opens the log popup from anywhere, and M opens Messages, unless you're typing.
   useEffect(() => {
     if (!signedIn) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() !== 'l' || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+      const k = e.key.toLowerCase();
+      if ((k !== 'l' && k !== 'm') || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
       const t = e.target as HTMLElement | null;
       if (t?.closest('input, textarea, select, [contenteditable="true"]') || sheetOpen()) return;
       e.preventDefault();
-      openSheet({ kind: 'log' });
+      if (k === 'm') toggleTalk();
+      else openSheet({ kind: 'log' });
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -157,8 +180,8 @@ export function App() {
   if (status === 'loading') return <div className="app" />;
   if (!signedIn) return <div className="app"><SignIn /></div>;
 
-  const page = pageFor(path);
-  const tab = page || passing(path, params.get('id')) ? null : TAB_PATHS.includes(path) ? path : '/today';
+  const page = path === '/messages' && beside ? null : pageFor(path);
+  const tab = page || passing(path, params.get('id')) || path === '/messages' ? null : TAB_PATHS.includes(path) ? path : '/today';
   const phone = bp === 'phone';
 
   return (
@@ -166,6 +189,7 @@ export function App() {
       {!phone && <SideNav compact={bp === 'tablet'} />}
       <Tabs show={tab} />
       {page && <div className="screen">{page}</div>}
+      {docked && <Dock />}
       <Strip />
       {phone && tab && <TabBar />}
       <SheetHost />
@@ -173,6 +197,23 @@ export function App() {
       <Cat />
     </div>
   );
+}
+
+/** Something they say while you're somewhere else in the app comes by as a message, once. */
+function useNews(on: boolean) {
+  const { state } = useData();
+  const told = useRef<string | null>(null);
+  useEffect(() => {
+    if (!on) return;
+    const lines = timeline(state, false);
+    const now = lines.filter((l) => l.by !== state.me).at(-1);
+    const was = told.current;
+    told.current = now?.id ?? '';
+    if (!now || was === null || was === now.id || talkOpen() || !inFront() || toastBusy()) return;
+    if (now.about && currentPath() === `/post/${now.about}`) return; // you can see it
+    if (Math.abs(Date.now() - parseStamp(now.at).getTime()) > 90_000 || !newTalk(state, state.me).some((x) => x.id === `n-${now.id}`)) return;
+    toast(`${userName(now.by)}: ${gist(getState(), now)}`, { label: 'Open', run: () => openTalk() });
+  }, [on, state]);
 }
 
 /**

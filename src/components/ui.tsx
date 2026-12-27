@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { dayAt, dayNumber, demo, demoDay, LAST_DAY, setDemo } from '../data/demo';
 import { fmtLong, fmtShort, fmtTiny } from '../data/dates';
-import { deviceName, useBreakpoint } from '../data/media';
-import { account, demoAs, dismissToast, friendOf, holdToast, initialOf, moveDemo, openInbox, openSheet, unreadCount, useData, useStore, userName } from '../data/store';
+import { toggleTalk } from '../data/draft';
+import { deviceName, useBreakpoint, useCanDock, useDocked } from '../data/media';
+import { account, demoAs, dismissToast, friendOf, holdToast, initialOf, moveDemo, newTalk, openInbox, openSheet, unreadCount, useData, useStore, userName } from '../data/store';
 import { forYou } from '../data/signs';
 import { TAB_GROUPS, useRoute } from '../router';
 import { Icon, type IconName } from './Icon';
@@ -93,6 +94,21 @@ export function BellButton() {
   return (
     <button type="button" className="ib" aria-label={inboxLabel(n)} onClick={openInbox}>
       <Icon name="bell" />
+      {n > 0 && <i className="dot" aria-hidden="true" />}
+    </button>
+  );
+}
+
+const talkLabel = (n: number) => (n ? `Messages, ${n} new` : 'Messages');
+
+/** Opens Messages, or closes them where they're beside the page. */
+export function TalkButton() {
+  const { state } = useData();
+  const n = newTalk(state, state.me).length;
+  const docked = useDocked();
+  return (
+    <button type="button" className="ib" aria-label={talkLabel(n)} aria-expanded={docked || undefined} title={useCanDock() ? 'Messages (M)' : undefined} onClick={toggleTalk}>
+      <Icon name="chat" />
       {n > 0 && <i className="dot" aria-hidden="true" />}
     </button>
   );
@@ -202,7 +218,7 @@ export function TabBar() {
 export function Strip() {
   const { ui } = useStore();
   if (demo) return <DemoStrip />;
-  return ui.offline ? <div className="strip" role="status"><span>{`Offline. New logs are kept on this ${deviceName()}.`}</span></div> : null;
+  return ui.offline ? <div className="strip" role="status"><span>{`Offline. What’s new is kept on this ${deviceName()}.`}</span></div> : null;
 }
 /** Moves the demo through the year, a day at a time or all the way, and shows it as either of you. */
 function DemoStrip() {

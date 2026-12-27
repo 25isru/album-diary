@@ -41,7 +41,7 @@ export function SettingsScreen() {
   const row = (label: string, end: ReactNode, sub?: ReactNode) => (
     <div className="set-row"><span>{label}{sub && <span className="sub">{sub}</span>}</span><span className="set-end">{end}</span></div>
   );
-  const toggle = (k: 'notifyLogs' | 'notifyPicks' | 'notifySocial' | 'notifySigns', label: string, can = true) => row(label, <Switch label={label} on={can && s[k]} disabled={!can} onChange={() => setSetting(k, !s[k])} />);
+  const toggle = (k: 'notifyLogs' | 'notifyTalk' | 'notifySocial' | 'notifySigns', label: string, can = true) => row(label, <Switch label={label} on={can && s[k]} disabled={!can} onChange={() => setSetting(k, !s[k])} />);
   const reminder = (time: 'morning' | 'evening', on: 'morningOn' | 'eveningOn', label: string, fallback: string, sub?: string) => row(label, (
     <>
       <input type="time" className="time" aria-label={`${label}, time`} value={s[time]} disabled={!s[on]} onChange={(e) => setSetting(time, e.target.value || fallback)} />
@@ -54,8 +54,8 @@ export function SettingsScreen() {
     <div className="set-rows">
       {row(`On this ${deviceName()}`, (push.status === 'on' || push.status === 'off') && <Switch label={`Notifications on this ${deviceName()}`} on={push.status === 'on'} busy={push.busy} onChange={push.toggle} />, why)}
       {toggle('notifyLogs', `When ${friend} logs`)}
-      {toggle('notifyPicks', `Picks from ${friend}`)}
-      {toggle('notifySocial', 'Likes and comments')}
+      {toggle('notifyTalk', 'Messages')}
+      {toggle('notifySocial', 'Likes')}
       {/* Nobody hears about signs before the year. And without Fiona there's no one to bring them. */}
       {todayKey() >= YEAR_START && toggle('notifySigns', `Signs from ${friend}`, cat)}
       {reminder('morning', 'morningOn', 'Morning reminder', '09:00')}

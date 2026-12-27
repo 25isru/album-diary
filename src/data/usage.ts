@@ -162,7 +162,7 @@ window.addEventListener('click', (e) => {
   const on = e.target as Element | null;
   if (!on?.closest) return;
   const b = on.closest(CAN);
-  const where = popup || page;
+  const where = on.closest('.dm, .dock, .dm-foot, .dm-over') ? 'messages' : popup || page;
   if (!b) {
     // Pressing something that does nothing says what you thought it would do.
     let el: Element | null = on;

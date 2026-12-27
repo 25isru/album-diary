@@ -37,6 +37,8 @@ export function readSaved(): Saved | null {
     s.state.reserve ??= [];
     s.state.guesses ??= {};
     s.state.words ??= {};
+    s.state.messages ??= [];
+    s.state.talkSeen ??= {};
     return s;
   }, null);
 }

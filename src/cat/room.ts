@@ -1,3 +1,4 @@
+import { DOCK_W, isDocked } from '../data/media';
 import type { Ledge } from './body';
 
 // The app as the cat sees it: edges to stand on, and things to play with. It only ever looks at the page and plays with
@@ -19,9 +20,12 @@ export function glass(e: Element): DOMRect {
   return Math.abs(off) > 0.01 && pinned(e) ? new DOMRect(r.x, r.y - off, r.width, r.height) : r;
 }
 
+/** The right edge of the page. On a computer Messages can be open beside it, and that's not hers. */
+export const east = () => window.innerWidth - (isDocked() ? DOCK_W : 0);
+
 export const visible = (e: Element) => {
   const r = e.getBoundingClientRect();
-  return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < window.innerHeight && r.right > 0 && r.left < window.innerWidth;
+  return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < window.innerHeight && r.right > 0 && r.left < east();
 };
 export const all = <T extends HTMLElement = HTMLElement>(q: string, on: ParentNode = document) => [...on.querySelectorAll<T>(q)].filter(visible);
 
@@ -122,7 +126,7 @@ export class Room {
   /** The bottom edge of the bar along the top. */
   top() {
     if (this.popup()) return 0;
-    const bar = [...document.querySelectorAll('.screen .bar:not(.over)')].map(glass).find((r) => r.height && r.bottom > 0 && r.right > 0 && r.left < window.innerWidth);
+    const bar = [...document.querySelectorAll('.screen .bar:not(.over)')].map(glass).find((r) => r.height && r.bottom > 0 && r.right > 0 && r.left < east());
     return bar ? bar.bottom : 0;
   }
   /** The comment bar goes up and down with the keyboard, too fast to run after: whoever stands on it is part of it. */
@@ -166,7 +170,7 @@ export class Room {
    */
   ground(at?: number, on = false): Ledge {
     const end = this.bottom();
-    const wide = document.documentElement.clientWidth;
+    const wide = Math.min(east(), document.documentElement.clientWidth);
     const lows = this.along().map((e) => ({ e, r: glass(e), note: e.matches('.toast') }))
       .filter((x) => x.r.height && x.r.right > 0 && x.r.left < wide && (x.r.bottom > end - 170 || x.e.closest('.deck-foot')) && x.r.top < end)
       .sort((a, b) => a.r.top - b.r.top);
@@ -201,7 +205,7 @@ export class Room {
       const add = (el: HTMLElement) => {
         const r = el.getBoundingClientRect();
         if (note && r.left < note.right && r.right > note.left && r.top > note.top + 5 * size && r.top - head < note.bottom) return;
-        if (r.width < 34 || r.top < top + head || r.top > foot - 14 || r.left > window.innerWidth - 30 || r.right < 30) return;
+        if (r.width < 34 || r.top < top + head || r.top > foot - 14 || r.left > east() - 30 || r.right < 30) return;
         if (el.closest('.scrolls, .talk-scroll, .sheet, .deck, .deck-strip')) return; // a cover that moves away sideways is no place to sit
         out.push({ el, els: [el], host: page, kind: 'cover', l: r.left - o.left, r: r.right - o.left, y: r.top - o.top });
       };

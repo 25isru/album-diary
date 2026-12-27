@@ -5,9 +5,9 @@ import { logger } from 'firebase-functions';
 import { defineSecret } from 'firebase-functions/params';
 import webpush from 'web-push';
 import { VAPID_PUBLIC_KEY } from '../../src/data/pushKey';
-import { inbox, newer } from '../../src/data/inbox';
+import { inbox, newer, unheard } from '../../src/data/inbox';
 import { cleanTitle, shortTitle } from '../../src/data/titles';
-import type { Comment, Log, Rec, Settings } from '../../src/data/types';
+import type { Comment, Log, Message as Said, Rec, Settings } from '../../src/data/types';
 
 export const VAPID_PRIVATE_KEY = defineSecret('VAPID_PRIVATE_KEY');
 
@@ -16,7 +16,7 @@ export const db = () => getFirestore();
 export interface Message {
   title: string;
   body?: string;
-  /** Where tapping it opens: "#/notifications", "#/today". */
+  /** Where tapping it opens: "#/messages", "#/today". */
   url: string;
   /** A newer push with the same tag replaces the older one on the phone. */
   tag: string;
@@ -40,28 +40,24 @@ async function inFront(uid: string): Promise<boolean> {
   return (await lastBeat(uid)) > beat;
 }
 
-/** What's new under someone's bell, for the number on the app's icon. */
+/** What's new to someone, under the bell and in Messages, for the number on the app's icon. */
 async function unread(uid: string): Promise<number> {
   const at = (name: string) => db().collection(name);
   const users = (await at('users').get()).docs;
   const friend = users.find((d) => d.id !== uid)?.id ?? '';
   const you = users.find((d) => d.id === uid)?.data();
   const seen = String(you?.lastSeen ?? '');
-  const [mine, logs, comments, recs] = await Promise.all([
+  const heard = String(you?.talkSeen ?? seen);
+  const read = (you?.read ?? []) as string[];
+  const [mine, logs, messages, comments, recs] = await Promise.all([
     at('logs').where('userId', '==', uid).get(),
-    ...['logs', 'comments', 'recs'].map((c) => at(c).where('createdAt', '>', seen).get())
+    at('logs').where('createdAt', '>', seen).get(),
+    ...['messages', 'comments', 'recs'].map((c) => at(c).where('createdAt', '>', heard).get())
   ]);
   const list = <T>(docs: { id: string; data: () => object | undefined }[]) => docs.map((d) => ({ likes: [], ...d.data(), id: d.id }) as T);
-  const said = list<Comment>(comments.docs);
-  const known = [...list<Log>(mine.docs), ...list<Log>(logs.docs).filter((l) => l.userId !== uid)];
-  // A new comment can be on an older log of your friend's.
-  const older = [...new Set(said.map((c) => c.logId))].filter((id) => !known.some((l) => l.id === id));
-  const rest = (await Promise.all(older.map((id) => at('logs').doc(id).get()))).filter((d) => d.exists);
-  return newer(inbox({
-    logs: [...known, ...list<Log>(rest)],
-    comments: said,
-    recs: list<Rec>(recs.docs)
-  }, uid, friend), seen, (you?.read ?? []) as string[]);
+  const all = [...list<Log>(mine.docs), ...list<Log>(logs.docs).filter((l) => l.userId !== uid)];
+  const said = unheard({ messages: list<Said>(messages.docs), comments: list<Comment>(comments.docs), recs: list<Rec>(recs.docs) }, uid, heard, read);
+  return newer(inbox({ logs: all }, uid, friend), seen, read) + said.length;
 }
 
 /**
@@ -132,7 +128,7 @@ export async function people(): Promise<Person[]> {
         evening: s.evening || '21:00',
         eveningOn: s.eveningOn !== false,
         notifyLogs: s.notifyLogs !== false,
-        notifyPicks: s.notifyPicks !== false,
+        notifyTalk: s.notifyTalk !== false,
         notifySocial: s.notifySocial !== false,
         notifySigns: s.notifySigns !== false,
         playIn: s.playIn ?? '',

@@ -2,7 +2,7 @@ import type { Mood } from '../data/types';
 import { ageOn } from './ages';
 import type { Supper } from './bowl';
 import { Cat, EVERYTHING, type AppSide, type Dress } from './cat';
-import { Room } from './room';
+import { east, Room } from './room';
 import type { Mail } from './sign';
 
 export type { Supper } from './bowl';
@@ -39,7 +39,7 @@ const BEFORE: Dress = { on: [], has: EVERYTHING, fresh: [], joke: null };
 /** Lets the cat into the app. Loaded by itself, once everything else is there. */
 export function letIn(app: AppSide, today: string, home: boolean, supper: Supper | null | undefined, dress: Dress | null, inside: boolean): Living {
   const room = new Room();
-  const size = () => (window.innerWidth < 768 ? 1 : window.innerWidth < 1100 ? 1.2 : 1.32);
+  const size = () => (east() < 768 ? 1 : east() < 1100 ? 1.2 : 1.32);
   const cat = new Cat(room, size(), app, ageOn(today));
   cat.dressed(dress ?? BEFORE);
   cat.play(cat.live());

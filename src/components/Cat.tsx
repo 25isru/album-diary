@@ -8,7 +8,7 @@ import { dinner } from '../data/dinner';
 import { hoardOf, saw, unseen } from '../data/hoard';
 import { usePlaying } from '../data/player';
 import { forYou } from '../data/signs';
-import { friendOf, getState, hasNoDay, isFresh, sawSign, toast, todayKey, unreadCount, userName, useStore } from '../data/store';
+import { friendOf, getState, hasNoDay, isFresh, newTalk, sawSign, toast, todayKey, unreadCount, userName, useStore } from '../data/store';
 import type { State } from '../data/types';
 import { thingBy, wearing } from '../data/unlocks';
 import { currentPath, go, useRoute } from '../router';
@@ -18,6 +18,8 @@ import { openAlbum } from './Log';
 const HOME = '/today';
 const ROOM = '/fiona';
 const atHers = (path: string) => path.startsWith(ROOM);
+/** Where she isn't: her own page has her on it already, and in Messages she'd be on top of what's said. */
+const away = (path: string) => atHers(path) || path === '/messages';
 /** The last day this device was sure of what everyone had logged. */
 let sure = '';
 /** Her dinner, with the covers. `undefined` when this device may be behind: then she'd be hungry, or gone, for nothing. */
@@ -70,7 +72,7 @@ export function Cat() {
           const a = album(saved[Math.floor(Math.random() * saved.length)].albumId);
           return { id: a.id, bg: a.cover.bg, src: a.art ? artUrl(a, 80) : '' };
         }
-      }, todayKey(), currentPath() === HOME, supper(getState(), isFresh(), todayKey()), dress(getState(), todayKey()), atHers(currentPath()));
+      }, todayKey(), currentPath() === HOME, supper(getState(), isFresh(), todayKey()), dress(getState(), todayKey()), away(currentPath()));
       setLiving(living);
     }), 1500);
     return () => {
@@ -90,7 +92,7 @@ function Tells({ cat }: { cat: Living }) {
   const playing = usePlaying();
   const mine = state.logs.filter((l) => l.userId === state.me).length;
   const likes = state.logs.filter((l) => l.userId !== state.me && l.likes.length).length;
-  const unread = unreadCount(state, state.me);
+  const unread = unreadCount(state, state.me) + newTalk(state, state.me).length;
   const today = todayKey();
   const was = useRef({ mine, likes, unread, today });
 
@@ -141,7 +143,7 @@ function Tells({ cat }: { cat: Living }) {
   const first = useRef(route);
   useLayoutEffect(() => {
     if (first.current !== route) {
-      cat.inside(atHers(route.path));
+      cat.inside(away(route.path));
       cat.paged(route.path === HOME);
     }
     first.current = route;

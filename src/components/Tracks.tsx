@@ -95,7 +95,7 @@ export function AlbumTracks({ album: a }: { album: Album }) {
   return <div className="rv">{t.tracks.map((x, i) => <TrackRow key={`${x.disc}-${x.n}-${x.name}`} album={a} n={i + 1} name={x.name} ms={x.ms} next={t.tracks[i + 1]?.name} />)}</div>;
 }
 
-function PlayButton({ albumId, name }: { albumId: string; name: string }) {
+export function PlayButton({ albumId, name }: { albumId: string; name: string }) {
   const pv = usePreview(albumId, name);
   return (
     <button type="button" className={`ib play${pv.on ? ' on' : ''}`} data-song={name} data-of={albumId} aria-label={`${pv.playing ? 'Pause' : 'Play'} ${name}`} onClick={() => void togglePreview(albumId, name)}>

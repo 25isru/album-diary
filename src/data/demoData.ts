@@ -4,8 +4,9 @@ import { addDays, daysBetween, toStamp, YEAR_END, YEAR_START } from './dates';
 import { clock } from './demo';
 import albums from './demoAlbums.json';
 import { tidy } from './mood';
+import type { Reaction } from './reactions';
 import { TONE_VERSION } from './tone';
-import type { Album, Comment, Kept, LaterItem, Log, Mood, Rec, Sign, State, UserId } from './types';
+import type { Album, Comment, Kept, LaterItem, Log, Message, Mood, Rec, Sign, State, UserId } from './types';
 
 const REVIEWS = [
   'Knew it was good. Didn’t know it was this good.',
@@ -184,6 +185,55 @@ const THREADS = [
 
 const NOTES = ['you’ll love the drums on this', 'trust me on this one', 'for a rainy day', 'skip nothing', '', 'made me think of you', 'headphones!!', '', 'just the first song. then you’ll see', 'I need someone to talk about this with', ''];
 
+/**
+ * What you say to each other when it isn't about a log. `a` begins. A * is a song the one who says it loved lately, [1] answers the
+ * second line, and {laugh} is what the other put on it.
+ */
+const CHATS = [
+  ['a: what are you on today', 'b: haven’t picked yet', 'b: something short', 'a: * this and then the rest of it', 'b: ok that’s the plan{heart}'],
+  ['a: *', 'a: on repeat since 9', 'b: you’re going to ruin it for yourself', 'a: already ruined. still going{laugh}'],
+  ['a: i just realised neither of us has done any country', 'b: neither of us has done any country on purpose{laugh}', 'a: tomorrow. both of us', 'b: ugh fine'],
+  ['a: train’s late so that’s a double album then', 'b: silver lining', 'a: disc two is all demos', 'b: [2] nooo{cry}'],
+  ['a: how do you have time for 70 minutes on a monday', 'b: dishes', 'b: so many dishes{laugh}'],
+  ['a: *', 'b: WHAT', 'b: how have you never sent me this{gasp}', 'a: i sent you this in march', 'b: i’m sending it back to you now as a new thing'],
+  ['a: you awake', 'b: no', 'a: good. the last song. headphones. lights off', 'b: ok', 'b: ok wow{heart}'],
+  ['a: record shop had the one with the green cover', 'b: did you get it', 'a: i held it for ten minutes', 'b: [2] and??', 'a: i held it for ten minutes and left{cry}'],
+  ['a: we should do one the same night sometime', 'b: like at the same time?', 'a: press play at nine', 'b: i’m in{heart}'],
+  ['a: my neighbour is learning the trumpet', 'b: log it', 'a: 2½{laugh}'],
+  ['a: is it weird to skip the hit', 'b: very', 'a: i’ve heard it four hundred times', 'b: so has everyone. that’s the deal{side}'],
+  ['a: *', 'a: the drums at the end!!', 'b: i just put it on', 'b: ok the drums at the end{heart}'],
+  ['a: i’m going to be so behind this week', 'b: just do eps', 'a: that’s cheating', 'b: it’s in the rules', 'a: we don’t have rules', 'b: [4] exactly{laugh}'],
+  ['b: did you fall asleep to it', 'a: it’s ambient. that’s a compliment{sleep}'],
+  ['a: who gave you the right to give that a 3', 'b: my ears', 'a: take them back to the shop{rage}'],
+  ['a: 😭😭', 'b: what', 'a: they’re not touring here', 'b: nooo', 'b: road trip then'],
+  ['a: ok best album cover so far this year', 'b: easily the one with the dog', 'a: there’s no dog on it', 'b: [1] look again', 'a: oh my god{gasp}'],
+  ['a: i can’t do another live album', 'b: nobody’s making you', 'a: you sent me two', 'b: gently suggested{side}'],
+  ['a: * for the walk home', 'b: perfect timing, just got my coat{heart}'],
+  ['a: my mum asked what a noise rock is', 'b: what did you say', 'a: i played her nine seconds', 'b: brave{laugh}'],
+  ['a: we’re going to miss this when it’s over', 'b: we can just keep going', 'a: true. nobody’s stopping us{heart}'],
+  ['a: name one album from before 1960', 'b: don’t test me', 'b: * there', 'a: respect{gasp}'],
+  ['a: i put it on at the party', 'b: and', 'a: someone asked if the speaker was broken{laugh}', 'b: that means it’s good'],
+  ['a: have you noticed you only give 5s on sundays', 'b: i’m in a better mood on sundays', 'a: scientific', 'b: very{laugh}'],
+  ['a: what was that one you played me in the car', 'b: which car', 'a: the blue one. it rained. there was a flute', 'b: * ?', 'a: YES{heart}'],
+  ['a: it’s snowing', 'b: then you know what to put on', 'a: already on'],
+  ['a: do you ever just want silence', 'b: that’s an album too', 'a: don’t you dare{rage}'],
+  ['a: 14 songs and every one of them is about the same guy', 'b: must be some guy', 'a: he sounds awful{laugh}'],
+  ['a: ok i was wrong about the last one you sent', 'b: say it again', 'a: no', 'b: screenshotted{laugh}'],
+  ['a: when’s your exam', 'b: thursday', 'a: then nothing with words until friday', 'b: * studying to this', 'a: perfect{heart}'],
+  ['a: i need something loud', 'b: how loud', 'a: neighbours loud', 'b: *', 'a: thank you. sorry to the neighbours{rage}'],
+  ['b: i dreamt you gave a 5 to a christmas album', 'a: that’s a nightmare', 'b: you were so happy{gasp}'],
+  ['a: 👀', 'b: what', 'a: nothing. log yours first{side}'],
+  ['a: is there a word for when the second half is better', 'b: revenge{laugh}'],
+  ['a: *', 'b: this sounds like a supermarket in the future', 'a: i know. isn’t it great{heart}'],
+  ['a: half of my list is just things you said once in passing', 'b: that’s the nicest thing you’ve said to me', 'a: don’t get used to it{heart}'],
+  ['a: still can’t get into jazz', 'b: you gave three jazz albums a 4', 'a: those don’t count', 'b: [1] what are they then', 'a: good{laugh}'],
+  ['a: heading out, tell me one thing to play', 'b: *', 'a: done'],
+  ['a: listening to it with my dad right now', 'b: how’s that going', 'a: he’s telling me about 1978', 'b: jealous{heart}'],
+  ['a: how long is too long for an intro', 'b: four minutes', 'a: this one’s six', 'b: then it’s a song{laugh}']
+];
+/** Logs you've brought up again yourself, and what about. */
+const BROUGHT = ['was i too nice', 'still thinking about this one', 'i take it back, it’s better', 'read my review again. poetry', 'ok who’s with me', 'nobody talked about this and that’s a crime'];
+
 /** Numbers that look random but come out the same each time. */
 function dice(seed: number) {
   let s = seed;
@@ -252,6 +302,8 @@ export interface Year {
   passed: { rec: Rec; on: string }[];
   /** Saved, and never got to. */
   left: LaterItem[];
+  /** What you've said to each other, all year. */
+  talk: Message[];
 }
 
 /** From when to when neither of you misses a day. A year has some good stretches. */
@@ -399,7 +451,43 @@ export function demoYear(me: UserId, friend: UserId): Year {
   const left = Array.from({ length: 22 }, (_, i): LaterItem => (
     { id: `demo-left-${i}`, userId: me, albumId: never.pop()!, addedAt: at(addDays(YEAR_START, 2 + i * 16)), source: d.of(['self', 'feed', 'self']), scheduledFor: null }
   ));
-  return { told, passed, left };
+  // By itself too. A few words every day or two, and what you put on what the other said.
+  const c = dice(1009);
+  const chat = (() => {
+    let cards: string[][] = [];
+    return () => (cards.length ? cards : (cards = c.shuffle(CHATS))).pop()!;
+  })();
+  const talk: Message[] = [];
+  const loved = (who: UserId, day: string) => told.filter((t) => t.log.userId === who && t.log.favTrack && t.log.date < day && t.log.date > addDays(day, -24) && t.log.rating >= 3.5);
+  for (let n = 0; n <= days; n += c.int(1, 2)) {
+    const day = addDays(YEAR_START, n);
+    const [x, y] = c.chance(0.5) ? [me, friend] : [friend, me];
+    const about = loved(x, day);
+    const older = about.length && c.chance(0.12) ? c.of(about) : null;
+    if (older) {
+      older.comments.push({ id: `demo-card-${n}`, logId: older.log.id, userId: x, text: c.of(BROUGHT), createdAt: `${day}T${pad(c.int(10, 22))}:${pad(c.int(0, 59))}:00`, card: true, ...(c.chance(0.5) && { reacts: { [y]: c.of(['heart', 'laugh', 'side'] as const) } }) });
+      continue;
+    }
+    let t = `${day}T${pad(n ? c.int(9, 22) : 9)}:${pad(c.int(0, 40))}:${pad(c.int(0, 59))}`;
+    const ids: string[] = [];
+    for (const line of chat()) {
+      const [, who, to, song, words, face] = /^([ab]): (?:\[(\d)\] )?(\*)?\s?(.*?)(?:\{(\w+)\})?$/.exec(line)!;
+      const by = who === 'a' ? x : y;
+      const theirs = song ? loved(by, day) : [];
+      const it = theirs.length ? c.of(theirs).log : null;
+      const id = `demo-talk-${n}-${ids.length}`;
+      if (it || words) {
+        talk.push({
+          id, userId: by, text: words, createdAt: t, ...(it && { send: { kind: 'song' as const, albumId: it.albumId, track: it.favTrack } }),
+          ...(to && { re: ids[Number(to)] }), ...(face && { reacts: { [by === me ? friend : me]: face as Reaction } })
+        });
+      }
+      ids.push(id);
+      t = pushed(t, c.chance(0.6) ? 0 : c.int(1, 9));
+      t = `${t.slice(0, 17)}${pad(Math.min(59, Number(t.slice(17)) + c.int(6, 12)))}`;
+    }
+  }
+  return { told, passed, left, talk: talk.sort((p, q) => (p.createdAt < q.createdAt ? -1 : 1)) };
 }
 
 /** What the two of them call their ratings, from ½ to 5. */
@@ -409,7 +497,7 @@ export const demoWords = (me: UserId, friend: UserId): Record<UserId, string[]> 
 });
 
 /** What there is of it now, on the day it is in the demo. */
-export function demoState(base: State, friend: UserId, { told, passed, left }: Year): State {
+export function demoState(base: State, friend: UserId, { told, passed, left, talk }: Year): State {
   const { me } = base;
   const now = toStamp(clock());
   const today = now.slice(0, 10);
@@ -473,8 +561,10 @@ export function demoState(base: State, friend: UserId, { told, passed, left }: Y
   return {
     ...base,
     users: { ...base.users, [me]: { ...base.users[me], joined: `${YEAR_START}T09:00:00` }, [friend]: { ...base.users[friend], joined: `${YEAR_START}T09:20:00` } },
-    logs, comments, recs, later, signs, reserve, revealed, guesses,
+    logs, comments, recs, later, signs, reserve, revealed, guesses, messages: talk.filter((x) => x.createdAt <= now),
     lastSeen: { [me]: `${addDays(today, -1)}T12:00:00`, [friend]: `${addDays(today, -1)}T12:00:00` },
+    // Your friend reads everything at once. You haven't looked since yesterday.
+    talkSeen: { [me]: `${addDays(today, -1)}T12:00:00`, [friend]: now },
     read: {}
   };
 }

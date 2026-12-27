@@ -8,7 +8,7 @@
 const root = document.documentElement;
 const touch = () => window.matchMedia('(pointer: coarse)').matches;
 /** A phone or tablet, where a field brings up a keyboard on the screen. A computer with a touchscreen can pass for one, but has real keys. */
-const typesOnScreen = /iPhone|iPad|iPod|Android/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+export const typesOnScreen = /iPhone|iPad|iPod|Android/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
 /**
  * How much of something the keyboard covers, given where it ends without one. Never go by the page's own height for
@@ -161,12 +161,22 @@ const NUDGE = 160;
 const PATIENCE = 1250;
 const typing = (el: Element | null) => !!el?.matches('input:not([type="time"], [type="checkbox"]), textarea');
 
+/** The keyboard is about to take the place of something as tall as itself, or the other way round: nothing glides. */
+export function swapKeyboard(frame: HTMLElement) {
+  frame.dataset.swap = '';
+  window.setTimeout(() => delete frame.dataset.swap, 900);
+}
+/** How tall that something is, in a window this high. */
+export const keyboardHeight = (end: number) => Math.max(270, Math.min(expected(end) || 330, Math.round(end * 0.5)));
+
 /** Keeps a page's frame above the keyboard while you type in it. Returns a function that stops. */
 export function holdFrame(frame: HTMLElement | null): (() => void) | undefined {
   const vv = window.visualViewport;
   const scroll = frame?.querySelector<HTMLElement>('.frame-scroll');
   if (!frame || !scroll || !vv || !touch()) return;
   const page = scroll.firstElementChild as HTMLElement;
+  /** It starts at its end and counts from there, so it keeps its place by itself. */
+  const up = scroll.classList.contains('up');
   let room = 0;
   let since = 0;
   let closing = 0;
@@ -207,9 +217,9 @@ export function holdFrame(frame: HTMLElement | null): (() => void) | undefined {
     root.classList.toggle('held', px > 0);
     if (!bar) return;
     // Writing a comment: the newest ones are what you're answering. Closing it leaves everything where it is.
-    if (bar.hasAttribute('data-still')) scroll.scrollTop = top;
+    if (up || bar.hasAttribute('data-still')) scroll.scrollTop = top;
     else scroll.scrollTop = opens ? scroll.scrollHeight : top + barTop - bar.getBoundingClientRect().top;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if ('swap' in frame.dataset || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const duration = now ? NUDGE : GLIDE;
     const delay = opens && !now ? LAG : 0;
     // The iPhone draws the cursor where the field was when it last looked, so it only gets to see the field once it's there.

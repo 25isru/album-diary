@@ -1,5 +1,6 @@
 import type { Act, Body, Prop } from './body';
 import { chance } from './body';
+import { east } from './room';
 import type { Cat } from './cat';
 import type { Ctx } from './pen';
 import type { Pose } from './draw';
@@ -159,7 +160,7 @@ export function* brings(c: Cat, e: Errand, gave: () => void): Act {
   }
   const s = board({ z: 1.7 });
   const left = c.room.left();
-  const wide = window.innerWidth - left;
+  const wide = east() - left;
   // All of it on the screen, and on a big one not in the middle of everything.
   const half = 124 * c.base;
   s.room = Math.min(150, wide / 2 / c.base - 6);
@@ -171,7 +172,7 @@ export function* brings(c: Cat, e: Errand, gave: () => void): Act {
     const far = { ...L, l: L.l - 400, r: L.r + 400 };
     const end = way < 0 ? L.l - 60 * c.size : L.r + 60 * c.size;
     if (here) {
-      c.notice(way < 0 ? 0 : window.innerWidth, window.innerHeight, 0.5);
+      c.notice(way < 0 ? 0 : east(), window.innerHeight, 0.5);
       c.bump(0.15);
       yield 0.35;
       c.ledge = far;

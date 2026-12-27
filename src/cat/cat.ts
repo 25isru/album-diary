@@ -4,7 +4,7 @@ import { Body, chance, clamp, pick, rnd, type Act, type Ledge, type Pace } from 
 import { Bowl, REST, type Supper } from './bowl';
 import { GROWN, INKS, type Build, type Pose } from './draw';
 import { BORN, buildAt, FITS, JUMPS, SEES, WALKS } from './ages';
-import { Copy, glass, Room, type Thing } from './room';
+import { Copy, east, glass, Room, type Thing } from './room';
 import { comes, meal, out, snubs, wakes } from './meals';
 import { brings, errand, walks, type Errand, type Mail } from './sign';
 import { jokeOf, unwraps } from './toys';
@@ -613,7 +613,7 @@ export class Cat extends Body {
     // Not with half of it off the screen.
     const p = this.screen();
     const side = 36 * this.size;
-    const inside = clamp(p.x, side, window.innerWidth - side);
+    const inside = clamp(p.x, side, east() - side);
     if (Math.abs(inside - p.x) > 4 && this.ledge && this.mode === 'ground') yield* this.walk(this.x + inside - p.x);
     if (this.blind) {
       if (this.stance !== 'loaf' && this.stance !== 'curl') this.hold(pick(['loaf', 'curl'] as const));
@@ -629,7 +629,7 @@ export class Cat extends Body {
       const u = this.user;
       // Not where you were, but where you are.
       if (this.now() - u.moved < 2 && u.mouse) this.look = u;
-      else this.look = chance(0.35) ? null : { x: rnd(0, window.innerWidth), y: this.screen().y - rnd(-60, 160) };
+      else this.look = chance(0.35) ? null : { x: rnd(0, east()), y: this.screen().y - rnd(-60, 160) };
       // Its eyes and head do most of the looking. It only turns around for something behind it, and not all the time.
       if (this.look && this.now() - this.turned > 2.4) {
         const dx = this.look.x - this.screen().x;
@@ -653,12 +653,12 @@ export class Cat extends Body {
   here() {
     if (this.root.style.visibility === 'hidden' || !this.root.isConnected || !this.host.getClientRects().length) return false;
     const p = this.screen();
-    return p.x > -20 && p.x < window.innerWidth + 20 && p.y > this.room.top() + 14 && p.y - 40 < this.on(this.room.floor()).y + 4;
+    return p.x > -20 && p.x < east() + 20 && p.y > this.room.top() + 14 && p.y - 40 < this.on(this.room.floor()).y + 4;
   }
   /** Is any of it on the screen, whatever there is to stand on now? */
   private get shown() {
     const p = this.screen();
-    return this.root.style.visibility !== 'hidden' && this.pose.sink < 40 && p.x > -20 && p.x < window.innerWidth + 20 && p.y > 4 && p.y - 30 * this.size < window.innerHeight;
+    return this.root.style.visibility !== 'hidden' && this.pose.sink < 40 && p.x > -20 && p.x < east() + 20 && p.y > 4 && p.y - 30 * this.size < window.innerHeight;
   }
   /** Every edge it could get to. */
   ledges() {
@@ -1078,7 +1078,7 @@ export class Cat extends Body {
     const b = on?.closest<HTMLElement>('button, a, input, textarea, label, [role="button"]');
     // In the page only the ones so small that it hides them.
     if (!b?.closest('.sheet, .menu, .toast, .strip, .mainbar, .tabbar, .nav, .side, .rail, .text-btn, .ib')) return false;
-    if (this.mode === 'ground') this.start(aboard(this, (x < window.innerWidth / 2 ? 1 : -1) * rnd(190, 300), -rnd(360, 430)), 'hop');
+    if (this.mode === 'ground') this.start(aboard(this, (x < east() / 2 ? 1 : -1) * rnd(190, 300), -rnd(360, 430)), 'hop');
     if (b.matches('input, textarea')) b.focus();
     else b.click();
     return true;
