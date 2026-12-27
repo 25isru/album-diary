@@ -12,6 +12,7 @@ const P = {
   today: 'M5 5.5h14v14H5zM5 10h14M9 3.5v4M15 3.5v4',
   feed: 'M4 6h16M4 12h16M4 18h10',
   library: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+  size: 'M2.5 12h6v6h-6zM11.5 7h11v11h-11z',
   mark: 'M7 4h10v16l-5-4-5 4z',
   send: 'M20 4L10.5 13.5M20 4l-6 16-3.5-6.5L4 10z',
   note: 'M9 18V6l10-2v12M9 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM19 16a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z',

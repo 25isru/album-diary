@@ -256,6 +256,7 @@ export function holdFrame(frame: HTMLElement | null): (() => void) | undefined {
     if (inUse()) return;
     closing = performance.now() + 700;
     make(0);
+    frame.dispatchEvent(new Event('letgo'));
   }, 0);
 
   // Whatever still moves the page behind goes straight back.

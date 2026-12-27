@@ -1,11 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import type { Breakpoint } from '../data/media';
 import { setSizeOf, useSizeOf } from '../data/sizes';
 import { RESERVED } from '../data/store';
 import type { Album } from '../data/types';
 import { Cover } from './Cover';
+import { Icon } from './Icon';
 import { openAlbum } from './Log';
-import { calm, EASE } from './moves';
+import { calm, EASE, useLeaving } from './moves';
 
 export interface Grid {
   n: number;
@@ -33,16 +34,31 @@ export function useCoverGrid(bp: Breakpoint, w: number, size = 108): Grid {
   return coverGrid(bp, w, size * by, across);
 }
 
-/** Smaller or larger covers. Twice on it, and they're as drawn. */
+/** Smaller or larger covers: a button, and the slider comes out of it. Twice on that, and they're as drawn. */
 export function CoverSize() {
   const by = useSizeOf('covers') ?? 1;
   const span = Math.log(MOST / LEAST);
+  const [open, setOpen] = useState(false);
+  const { it, leaving } = useLeaving(open, 160);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const on = new AbortController();
+    window.addEventListener('pointerdown', (e) => !box.current?.contains(e.target as Node) && setOpen(false), { signal: on.signal, capture: true });
+    window.addEventListener('hashchange', () => setOpen(false), { signal: on.signal });
+    window.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation(); // or Messages closes as well
+      setOpen(false);
+    }, { signal: on.signal, capture: true });
+    return () => on.abort();
+  }, [open]);
   return (
-    <label className="cover-size" title="How large the covers are" onDoubleClick={() => setSizeOf('covers', undefined)}>
-      <i aria-hidden="true" />
-      <input type="range" min={0} max={100} value={Math.round(Math.log(by / LEAST) / span * 100)} aria-label="How large the covers are" onChange={(e) => setSizeOf('covers', LEAST * Math.exp(Number(e.target.value) / 100 * span))} />
-      <i aria-hidden="true" />
-    </label>
+    <div ref={box} className={`cover-size${open ? ' open' : ''}`}>
+      {it && <input className={leaving ? 'leaving' : undefined} type="range" min={0} max={100} value={Math.round(Math.log(by / LEAST) / span * 100)} aria-label="How large the covers are" autoFocus
+        onChange={(e) => setSizeOf('covers', LEAST * Math.exp(Number(e.target.value) / 100 * span))} onDoubleClick={() => setSizeOf('covers', undefined)} />}
+      <button type="button" className="ib" aria-label="Cover size" title="Cover size" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="size" size={24} stroke={2} /></button>
+    </div>
   );
 }
 

@@ -244,9 +244,11 @@ export function Say({ dropping, onSaid, children }: { dropping?: 'far' | 'near';
     }
     // The demo's bar is under it, and the keyboard covers that one too.
     setTray(frame ? keyboardHeight(window.innerHeight) - (document.querySelector<HTMLElement>('.strip')?.offsetHeight ?? 0) : 320);
+    // At the very moment the keyboard lets go of the page (keyboard.ts), or the field is at the bottom in between.
+    const tray = () => setDraft({ pick: 'any' });
+    if (frame?.classList.contains('typing') && document.activeElement === field.current) frame.addEventListener('letgo', tray, { once: true });
+    else window.setTimeout(tray, 0);
     field.current?.blur();
-    // After the keyboard has let go of the page (keyboard.ts), in the same frame.
-    window.setTimeout(() => setDraft({ pick: 'any' }), 0);
   };
 
   return (
