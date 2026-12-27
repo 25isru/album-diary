@@ -16,7 +16,9 @@ export const typesOnScreen = /iPhone|iPad|iPod|Android/.test(navigator.userAgent
  */
 function covered(vv: VisualViewport, end: number): number {
   const px = Math.round(end - vv.offsetTop - vv.height);
-  return vv.scale < 1.05 && px > 120 ? px : 0;
+  // Zoomed in, part of the page is off the screen without any keyboard: that one takes away from the screen itself.
+  const kb = vv.scale < 1.05 ? px : end - vv.height * vv.scale;
+  return kb > 120 && px > 0 ? px : 0;
 }
 
 /**
@@ -152,9 +154,9 @@ function remember(px: number) {
   }
 }
 
-// An iPhone's keyboard takes half a second, and starts a moment after the tap.
+// An iPhone's keyboard takes half a second, and since iOS 26 it starts right away. Before that it came a moment later;
+// a field that's early shows its own colour under it, one that's late is behind the keyboard.
 const GLIDE = 500;
-const LAG = 50;
 /** For putting right what the phone reports afterwards. */
 const NUDGE = 160;
 /** With no word of a keyboard by then, none is coming. */
@@ -221,19 +223,18 @@ export function holdFrame(frame: HTMLElement | null): (() => void) | undefined {
     else scroll.scrollTop = opens ? scroll.scrollHeight : top + barTop - bar.getBoundingClientRect().top;
     if ('swap' in frame.dataset || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const duration = now ? NUDGE : GLIDE;
-    const delay = opens && !now ? LAG : 0;
     // The iPhone draws the cursor where the field was when it last looked, so it only gets to see the field once it's there.
     frame.classList.add('gliding');
     reach(Math.max(0, Math.round(was[0] - bar.getBoundingClientRect().top)));
     parts.forEach((el, i) => {
       const from = was[i] - el.getBoundingClientRect().top;
-      if (from) el.animate([{ transform: `translateY(${from}px)` }, { transform: 'none' }], { duration, delay, fill: 'backwards', easing: 'cubic-bezier(.38, .7, .125, 1)', id: 'glide' });
+      if (from) el.animate([{ transform: `translateY(${from}px)` }, { transform: 'none' }], { duration, easing: 'cubic-bezier(.38, .7, .125, 1)', id: 'glide' });
     });
     window.clearTimeout(settled);
     settled = window.setTimeout(() => {
       frame.classList.remove('gliding');
       reach(0);
-    }, duration + delay + 20);
+    }, duration + 20);
   };
 
   const measure = () => {

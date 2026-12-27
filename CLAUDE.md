@@ -63,7 +63,7 @@ npm run build && npx firebase deploy --only hosting # only the app changed
 
 - Assume the app is on the Home Screen of a phone with iOS 16.4 to 17.4. Test in a WebKit from then, not only the newest: no regex lookbehind, and buttons need `align-items: normal`.
 - While a page scrolls no script keeps up. Only the browser can hold something in place (`position: sticky`, `fixed`).
-- With the keyboard open the phone slides the whole page, pinned bars included. A page with a field at the bottom scrolls inside a frame: `<Page noTabs foot=…>`. Never move or resize a popup while someone types. Fields are at least 16 px, or the phone zooms in.
+- With the keyboard open the phone slides the whole page, pinned bars included. A page with a field at the bottom scrolls inside a frame: `<Page noTabs foot=…>`. Never move or resize a popup while someone types. Fields are at least 16 px, or the phone zooms in and stays that way: the right side is cut off. Measure it in the browser: one mistake in a `font:` line and it's 15.
 - No `backdrop-filter`, and no blur on anything that scrolls. Animate only position and opacity.
 - In Low Power Mode pages run at 30 frames a second: go by the clock, never by counting frames.
 - Every push has to show something, or iPhones stop delivering them. So whether to send one is decided on the server.
