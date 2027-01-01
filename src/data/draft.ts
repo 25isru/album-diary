@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from 'react';
 import { currentPath, go } from '../router';
 import { canDock, isDocked, setDock } from './media';
+import { panelled, talkIn } from './panels';
 import { shrink } from './photo';
 import { keepPhoto, toast, type Attach } from './store';
 
@@ -46,11 +47,14 @@ export const focusSay = () => {
 /** Opens Messages: beside the page where there's room, otherwise on a page of its own. */
 export function openTalk(attach?: Attach) {
   if (attach) setDraft({ attach, edit: undefined, pick: undefined, ...(draft.edit && { text: '' }) });
-  if (canDock()) {
+  if (panelled()) {
+    talkIn(false);
+    window.setTimeout(focusSay, 0);
+  } else if (canDock()) {
     void setDock(true).then(focusSay);
   } else if (currentPath() !== '/messages') go('/messages');
 }
-export const toggleTalk = () => (isDocked() ? setDock(false) : openTalk());
+export const toggleTalk = () => (panelled() ? talkIn(true) : isDocked() ? setDock(false) : openTalk());
 
 export async function attachPhoto(file: File) {
   setDraft({ busy: true, pick: undefined, attach: undefined });

@@ -1,10 +1,11 @@
 // Is the app in front of you, and are you there? On a computer, only while you're using it. Then nothing has to be
 // pushed (push.ts), and what you have open counts as seen.
 import { useEffect } from 'react';
+import { byTouch } from './pointer';
 import { saw, useData } from './store';
 
 const AWAY = 2 * 60_000;
-const touch = window.matchMedia('(pointer: coarse)').matches;
+const touch = byTouch();
 let used = Date.now();
 export const inFront = (): boolean => document.visibilityState === 'visible' && (touch || (document.hasFocus() && Date.now() - used < AWAY));
 

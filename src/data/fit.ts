@@ -24,6 +24,7 @@ function wide(word: string, size: number): number {
 
 function linesAt(words: string[], size: number, width: number, track: number): number {
   const space = (0.25 + track) * size;
+  width -= 0.03 * size + 0.5; // what .title leaves free on the right
   let lines = 1;
   let x = 0;
   for (const word of words) {

@@ -4,6 +4,7 @@ import { usePref } from '../data/prefs';
 import { album } from '../data/albums';
 import { daysBetween, fmtLong, fmtShort, fmtTiny, logWhen, relDay, YEAR, YEAR_END, YEAR_START } from '../data/dates';
 import { fitBox } from '../data/fit';
+import { usePanel } from '../data/inPanel';
 import { useSize } from '../data/media';
 import {
   friendJoined, friendOf, hasNoDay, logOn, logsOf, longestStreak, openSheet, pendingRecs, reserveOf, scheduledOn, startDay, todayKey, useData, userName
@@ -47,6 +48,7 @@ export function Today() {
   const today = todayKey();
   const day = useToday();
   const phone = bp === 'phone';
+  const panel = usePanel();
   // Side by side when there's room for two; otherwise one under the other.
   const two = w >= 900;
   const [my, line] = useSplit('today', w, 'How wide your album is', [420, 420]);
@@ -56,7 +58,7 @@ export function Today() {
   // The longest date there is has to fit next to the buttons.
   const left = w - (cat ? 4 : 3) * 44;
   const date = left > 214 ? fmtLong(today) : left > 162 ? fmtShort(today) : fmtTiny(today);
-  const bar = phone && <><span className="today-date">{date}</span><div className="bar-end">{cat && <FionaButton />}<TalkButton /><BellButton /><MeButton /></div></>;
+  const bar = phone && <><span className="today-date">{date}</span><div className="bar-end">{!panel && <>{cat && <FionaButton />}<TalkButton /><BellButton /><MeButton /></>}</div></>;
   if (failed) {
     return (
       <Page bar={bar} barColor={AMBER}>

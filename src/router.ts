@@ -1,5 +1,6 @@
-import { useSyncExternalStore } from 'react';
+import { useContext, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
+import { PanelRoute } from './data/inPanel';
 import { coverReady, markCover, moveCover, opens, returns, unmarkCover } from './vt';
 
 // Hash routes (#/feed, #/log?album=x) work on any static host, including Firebase Hosting.
@@ -15,11 +16,12 @@ export const TAB_PATHS = ['/today', '/feed', '/library', '/stats', '/later'];
 /** Tabs with more than one screen: the library is your albums and your stats. */
 export const TAB_GROUPS: Record<string, string[]> = { '/library': ['/library', '/stats'] };
 
-function read(): Route {
-  const raw = window.location.hash.replace(/^#/, '') || '/today';
+export function routeOf(raw: string): Route {
   const [path, query = ''] = raw.split('?');
   return { path: path || '/today', params: new URLSearchParams(query) };
 }
+const hash = () => window.location.hash.replace(/^#/, '') || '/today';
+const read = () => routeOf(hash());
 
 type Dir = 'forward' | 'back' | 'none';
 
@@ -54,6 +56,27 @@ window.addEventListener('scroll', () => {
   if (TAB_PATHS.includes(current.path)) tabScroll.set(current.path, window.scrollY);
 }, { passive: true });
 
+/** With several pages next to each other, they say where a link goes, and where Back does (data/panels.ts). */
+interface Ways {
+  /** `instead`: without leaving the page you're on behind. Otherwise it's the panel that has it already, if there is one. */
+  go: (to: string, instead?: boolean) => void;
+  back: (fallback?: string) => void;
+  /** Back in the browser: in whichever of them you went on last. */
+  backAny: () => void;
+  top: () => void;
+}
+let ways: Ways | null = null;
+export const byPanels = (w: Ways | null) => { ways = w; };
+let shown = hash();
+/** The page of the panel you're in is the one in the address, and the one everything around the panels goes by. */
+export function show(to: string) {
+  if (hash() !== to) window.history.replaceState({ ...(history.state ?? {}), idx }, '', `${window.location.pathname}${window.location.search}#${to}`);
+  if (shown === to) return;
+  shown = to;
+  current = routeOf(to);
+  listeners.forEach((l) => l());
+}
+
 window.addEventListener('hashchange', () => {
   const next = read();
   let nextIdx = idxOf();
@@ -65,6 +88,22 @@ window.addEventListener('hashchange', () => {
   if (!replacing && nextIdx !== null && nextIdx < idx && closePopup()) {
     returning = true;
     window.history.go(idx - nextIdx);
+    return;
+  }
+  if (ways) {
+    swiped = replacing = false;
+    if (nextIdx === null) {
+      idx = ++maxIdx;
+      const to = hash();
+      history.replaceState({ ...(history.state ?? {}), idx }, '');
+      shown = '';
+      return ways.go(to);
+    }
+    const isBack = nextIdx < idx;
+    idx = nextIdx;
+    const at = shown;
+    if (isBack) ways.backAny();
+    if (shown === at) show(at);
     return;
   }
   let dir: Dir;
@@ -93,6 +132,7 @@ window.addEventListener('hashchange', () => {
 
   const apply = () => {
     current = next;
+    shown = hash();
     idx = nextIdx!;
     flushSync(() => listeners.forEach((l) => l()));
     window.scrollTo(0, y);
@@ -188,23 +228,33 @@ const watchStill = (f: () => void) => {
 export const useStill = () => useSyncExternalStore(watchStill, () => !moving);
 
 export function useRoute(): Route {
-  return useSyncExternalStore(
+  const own = useContext(PanelRoute);
+  const all = useSyncExternalStore(
     (l) => {
       listeners.add(l);
       return () => listeners.delete(l);
     },
     () => current
   );
+  return own ?? all;
 }
 
 export function go(to: string) {
-  window.location.hash = to;
+  if (ways) {
+    idx = ++maxIdx;
+    window.history.pushState({ idx }, '', `${window.location.pathname}${window.location.search}#${to}`);
+    shown = '';
+    ways.go(to);
+  } else window.location.hash = to;
 }
+/** Back up, when what's on the page is something else now. */
+export const toTop = () => (ways ? ways.top() : window.scrollTo(0, 0));
 
 export const currentPath = (): string => current.path;
 
 /** Navigate without leaving the current screen in history (e.g. after saving a form). */
 export function replace(to: string) {
+  if (ways) return ways.go(to, true);
   replacing = true;
   const url = `${window.location.pathname}${window.location.search}#${to}`;
   window.history.replaceState({ ...(history.state ?? {}), idx }, '', url);
@@ -212,6 +262,7 @@ export function replace(to: string) {
 }
 
 export function back(fallback = '/today') {
-  if (idx > 0) window.history.back();
+  if (ways) ways.back(fallback);
+  else if (idx > 0) window.history.back();
   else replace(fallback);
 }

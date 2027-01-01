@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import { createPortal } from 'react-dom';
 import { isDesktop } from '../data/media';
 import { settle } from '../data/keyboard';
+import { byTouch } from '../data/pointer';
 import { closeSheet, dismissToast, sheetOpen } from '../data/store';
 import { backCloses } from '../router';
 import { Icon } from './Icon';
@@ -89,7 +90,7 @@ export function Sheet({ label, title, children, size = 'normal', className = '',
         settle();
       }
       // Back to where you were, but not into a text field on a phone: that would bring its keyboard up again.
-      if (!(prev?.matches('input, textarea') && window.matchMedia('(pointer: coarse)').matches)) prev?.focus?.({ preventScroll: true });
+      if (!(prev?.matches('input, textarea') && byTouch())) prev?.focus?.({ preventScroll: true });
     };
   }, []);
 

@@ -8,7 +8,7 @@ import { factsOf, fresh, type Facts } from '../data/stats';
 import { heardPicks } from '../data/picks';
 import { friendOf, openSheet, todayKey, useData, userName } from '../data/store';
 import type { State } from '../data/types';
-import { go } from '../router';
+import { go, toTop } from '../router';
 import { openAlbum, openLog } from '../components/Log';
 import { Page, TitleBar } from '../components/Page';
 import { bars, cols, names, nums, one, split, tracks, wall, type Piece, type Setting } from '../components/pieces';
@@ -35,7 +35,7 @@ export function Stats() {
 
   const bar = (
     <TitleBar title={<LibraryTabs on="stats" />}>
-      <Words label="Whose stats" value={who === me ? 'me' : 'friend'} onChange={(v) => { setPrefs({ statsFriend: v === 'friend', libraryWho: v, librarySort: '', libraryRating: null, libraryMood: null }); window.scrollTo(0, 0); }} options={[{ id: 'me', text: 'You' }, { id: 'friend', text: userName(friend) }]} />
+      <Words label="Whose stats" value={who === me ? 'me' : 'friend'} onChange={(v) => { setPrefs({ statsFriend: v === 'friend', libraryWho: v, librarySort: '', libraryRating: null, libraryMood: null }); toTop(); }} options={[{ id: 'me', text: 'You' }, { id: 'friend', text: userName(friend) }]} />
     </TitleBar>
   );
   if (!ready) {

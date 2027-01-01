@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from 'react';
+import type { CSSProperties, PointerEvent, ReactNode } from 'react';
 import { album } from '../data/albums';
 import { daysBetween, relDay } from '../data/dates';
 import { setPrefs, usePref } from '../data/prefs';
@@ -9,6 +9,7 @@ import type { Grid } from './Covers';
 import { By, colour, openAlbum, Opens } from './Log';
 import { Title } from './Title';
 import { Bone, Words } from './ui';
+import { toTop } from '../router';
 
 // What your Listen later and your friend's have in common.
 
@@ -17,17 +18,19 @@ export function WhoseLater() {
   const { state } = useData();
   const [theirs] = usePref('laterFriend');
   if (!friendJoined()) return null;
-  return <Words label="Whose list" value={theirs ? 'friend' : 'me'} onChange={(v) => { setPrefs({ laterFriend: v === 'friend' }); window.scrollTo(0, 0); }} options={[{ id: 'me', text: 'You' }, { id: 'friend', text: userName(friendOf(state.me)) }]} />;
+  return <Words label="Whose list" value={theirs ? 'friend' : 'me'} onChange={(v) => { setPrefs({ laterFriend: v === 'friend' }); toTop(); }} options={[{ id: 'me', text: 'You' }, { id: 'friend', text: userName(friendOf(state.me)) }]} />;
 }
 
-/** An album one of you picked for the other, in its colour. `end` is what you can do with it. */
-export function PickBlock({ rec, who, label, w, big, end }: { rec: Rec; who: string; label: string; w: number; big: boolean; end?: ReactNode }) {
+/** An album one of you picked for the other, in its colour. `end` is what you can do with it. `place`: it can be picked up from there. */
+export function PickBlock({ rec, who, label, w, big, end, place, src, onPointerDown }: {
+  rec: Rec; who: string; label: string; w: number; big: boolean; end?: ReactNode; place?: string; src?: boolean; onPointerDown?: (e: PointerEvent<HTMLElement>) => void;
+}) {
   const a = album(rec.albumId);
   const cover = big ? 124 : 104;
   const day = rec.createdAt.slice(0, 10);
   return (
-    <article className="pick-block tone" style={colour(a)} aria-label={label}>
-      <Opens className="pick-open" label={a.title} onClick={() => openAlbum(a.id)}>
+    <article className={`pick-block tone${src ? ' src' : ''}`} data-drag-id={place} style={colour(a)} aria-label={label}>
+      <Opens className="pick-open" label={a.title} onPointerDown={onPointerDown} onClick={() => openAlbum(a.id)}>
         <Cover album={a} size={cover} slot="pick" />
         <span className="pick-text">
           <span className="who ellipsis"><b>{who}</b> {daysBetween(day, todayKey()) > 300 ? '' : relDay(day, todayKey())}</span>

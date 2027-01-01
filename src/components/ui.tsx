@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type MouseEvent as Rea
 import { dayAt, dayNumber, demo, demoDay, LAST_DAY, setDemo } from '../data/demo';
 import { fmtLong, fmtShort, fmtTiny } from '../data/dates';
 import { toggleTalk } from '../data/draft';
+import { usePanel } from '../data/inPanel';
 import { deviceName, useBreakpoint, useCanDock, useDocked } from '../data/media';
 import { account, demoAs, dismissToast, friendOf, holdToast, initialOf, moveDemo, newTalk, openInbox, openSheet, unreadCount, useData, useStore, userName } from '../data/store';
 import { forYou } from '../data/signs';
@@ -259,43 +260,24 @@ function DemoStrip() {
     </div>
   );
 }
+/** Is there one along the bottom of this? It's the window's, so not in a panel. */
 export function useStrip(): boolean {
   const { ui } = useStore();
-  return demo || ui.offline;
+  const panel = usePanel();
+  return !panel && (demo || ui.offline);
 }
 
-/** A message at the bottom. Swipe it down or to either side to put it away. */
-export function Toast({ dark }: { dark: boolean }) {
-  const { ui } = useStore();
-  const t = ui.toast;
+/** Swipe it away: to either side, or to where it came from, down or `up`. `hold`: not while you have it in your hand. */
+export function useAway(away: () => void, hold: (on?: boolean) => void, up = false) {
   const drag = useRef<{ x: number; y: number; at: number; on: boolean } | null>(null);
-  if (!t) return null;
-
+  const way = up ? -1 : 1;
   const offset = (e: PointerEvent) => {
     const dx = e.clientX - drag.current!.x;
-    const dy = e.clientY - drag.current!.y;
-    // One direction at a time; upwards it only gives a little.
+    const dy = (e.clientY - drag.current!.y) * way;
+    // One direction at a time; the wrong way it only gives a little.
     return Math.abs(dx) > Math.abs(dy) ? { x: dx, y: 0 } : { x: 0, y: dy > 0 ? dy : dy / 5 };
   };
-  const down = (e: PointerEvent) => {
-    if (e.button === 0 && !t.leaving) drag.current = { x: e.clientX, y: e.clientY, at: performance.now(), on: false };
-  };
-  const move = (e: PointerEvent) => {
-    const d = drag.current;
-    if (!d) return;
-    const el = e.currentTarget as HTMLElement;
-    if (!d.on) {
-      if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 8) return; // still a tap on Undo
-      d.on = true;
-      el.setPointerCapture(e.pointerId);
-      el.dataset.drag = '';
-      holdToast();
-    }
-    const o = offset(e);
-    el.style.translate = `${o.x}px ${o.y}px`;
-    el.style.opacity = String(Math.max(0.3, 1 - Math.max(Math.abs(o.x) / 280, o.y / 140)));
-  };
-  const up = (e: PointerEvent) => {
+  const end = (e: PointerEvent) => {
     const d = drag.current;
     const el = e.currentTarget as HTMLElement;
     if (!d?.on) {
@@ -307,18 +289,46 @@ export function Toast({ dark }: { dark: boolean }) {
     delete el.dataset.drag;
     const far = Math.max(Math.abs(o.x), o.y);
     if (e.type === 'pointerup' && (far > 56 || (far > 16 && far / Math.max(1, performance.now() - d.at) > 0.4))) {
-      el.style.translate = o.x ? `${Math.sign(o.x) * window.innerWidth}px 0` : '0 160px';
+      el.style.translate = o.x ? `${Math.sign(o.x) * window.innerWidth}px 0` : `0 ${160 * way}px`;
       el.style.opacity = '0';
-      dismissToast(t.id);
+      away();
       return;
     }
     el.style.translate = el.style.opacity = '';
-    holdToast(false);
+    hold(false);
   };
+  return {
+    onPointerDown: (e: PointerEvent) => {
+      if (e.button === 0 && !(e.currentTarget as HTMLElement).classList.contains('leaving')) drag.current = { x: e.clientX, y: e.clientY, at: performance.now(), on: false };
+    },
+    onPointerMove: (e: PointerEvent) => {
+      const d = drag.current;
+      if (!d) return;
+      const el = e.currentTarget as HTMLElement;
+      if (!d.on) {
+        if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 8) return; // still a tap on what's in it
+        d.on = true;
+        el.setPointerCapture(e.pointerId);
+        el.dataset.drag = '';
+        hold();
+      }
+      const o = offset(e);
+      el.style.translate = `${o.x}px ${o.y * way}px`;
+      el.style.opacity = String(Math.max(0.3, 1 - Math.max(Math.abs(o.x) / 280, o.y / 140)));
+    },
+    onPointerUp: end,
+    onPointerCancel: end
+  };
+}
 
+/** A message at the bottom. Swipe it down or to either side to put it away. What your friend says comes by in News.tsx. */
+export function Toast({ dark }: { dark: boolean }) {
+  const { ui } = useStore();
+  const t = ui.toast;
+  const swipe = useAway(() => t && dismissToast(t.id), holdToast);
+  if (!t) return null;
   return (
-    <div key={t.id} className={`toast${dark ? ' dark' : ''}${t.leaving ? ' leaving' : ''}`} role="status"
-      onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+    <div key={t.id} className={`toast${dark ? ' dark' : ''}${t.leaving ? ' leaving' : ''}`} role="status" {...swipe}>
       <span className="ellipsis">{t.text}</span>
       {t.action && <button type="button" onClick={() => { dismissToast(t.id); t.action!.run(); }}>{t.action.label}</button>}
     </div>

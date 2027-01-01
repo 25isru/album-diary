@@ -6,7 +6,7 @@ import { useSize } from '../data/media';
 import { setPrefs, usePrefs, type LibrarySort } from '../data/prefs';
 import { friendJoined, friendOf, isHidden, openSheet, useData, userName, type Option } from '../data/store';
 import type { Album, Log } from '../data/types';
-import { go } from '../router';
+import { go, toTop } from '../router';
 import { Field } from '../components/AlbumPicker';
 import { Covers, CoverSize, useCoverGrid } from '../components/Covers';
 import { Icon } from '../components/Icon';
@@ -119,7 +119,7 @@ export function Library() {
   const bar = (
     <TitleBar title={<LibraryTabs on="albums" />}>
       {!phone && <CoverSize />}
-      <Words label="Whose albums" value={both ? 'both' : p.libraryWho === 'friend' ? 'friend' : 'me'} onChange={(v) => { setPrefs({ libraryWho: v, statsFriend: v === 'friend', librarySort: '', libraryRating: null, libraryMood: null }); window.scrollTo(0, 0); }}
+      <Words label="Whose albums" value={both ? 'both' : p.libraryWho === 'friend' ? 'friend' : 'me'} onChange={(v) => { setPrefs({ libraryWho: v, statsFriend: v === 'friend', librarySort: '', libraryRating: null, libraryMood: null }); toTop(); }}
         options={[{ id: 'me', text: 'You' }, { id: 'friend', text: name }]} />
     </TitleBar>
   );
@@ -139,7 +139,8 @@ export function Library() {
   return (
     <Page bar={bar} busy={!ready} label={ready ? undefined : 'Loading your albums'}>
       <div className="lib-top" style={{ paddingInline: grid.pad }}>
-        {phone ? <>{field}{chips}<div className="lib-line">{ready && <>{total}{n > 1 && sorting}</>}</div></>
+        {bp === 'tablet' && w < 680 ? <><div className="lib-line">{field}{total}</div><div className="lib-line">{chips}{n > 1 && sorting}</div></>
+          : phone ? <>{field}{chips}<div className="lib-line">{ready && <>{total}{n > 1 && sorting}</>}</div></>
           : bp === 'tablet' && w < 860 ? <><div className="lib-line">{field}{chips}</div><div className="lib-line">{total}{n > 1 && sorting}</div></>
           : <div className="lib-line one">{field}{chips}{total}{n > 1 && sorting}</div>}
       </div>

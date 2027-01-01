@@ -658,8 +658,7 @@ let toastTimer: number | undefined;
 let toastGone: number | undefined;
 /** A message at the bottom, with something you can still do about it: undo it, or `act` (see Action). */
 export function toast(text: string, act?: (() => void) | Action) {
-  // Not what your friend said to you, whatever that is.
-  if (/^(Couldn|No preview)|didn’t open/.test(text) && (typeof act !== 'object' || act.label !== 'Open')) used('sorry', { says: text.split(' “')[0] });
+  if (/^(Couldn|No preview)|didn’t open/.test(text)) used('sorry', { says: text.split(' “')[0] });
   window.clearTimeout(toastTimer);
   window.clearTimeout(toastGone);
   const id = Date.now();
@@ -673,9 +672,13 @@ export function holdToast(on = true) {
   const id = ui.toast?.id;
   if (!on && id !== undefined) toastTimer = window.setTimeout(() => dismissToast(id), 2500);
 }
-/** Is there one that has something to press? Another one mustn't take its place. */
-export const toastBusy = (): boolean => !!ui.toast?.action && !ui.toast.leaving;
-export const toastHas = (label: string): boolean => ui.toast?.action?.label === label;
+/** When something happened that the message at the bottom can still undo. */
+export const undoable = (): number => (ui.toast?.action?.label === 'Undo' && !ui.toast.leaving ? ui.toast.id : 0);
+export function undoToast() {
+  const act = ui.toast?.action;
+  dismissToast();
+  act?.run();
+}
 export function dismissToast(id?: number) {
   if (!ui.toast || (id !== undefined && ui.toast.id !== id)) return;
   setUI({ toast: { ...ui.toast, leaving: true } });
@@ -908,8 +911,8 @@ export function saveLog(input: LogInput, editId?: string): string {
   return log.id;
 }
 
-/** Puts an album in the reserve, or changes what you said about one that's there (`id`). */
-export function keepAlbum({ albumId, rating, review, favTrack, relisten, mood }: Omit<LogInput, 'date'>, id?: string) {
+/** Puts an album in the reserve, or changes what you said about one that's there (`id`). `at`: when you heard it. */
+export function keepAlbum({ albumId, rating, review, favTrack, relisten, mood }: Omit<LogInput, 'date'>, id?: string, at = nowStamp()) {
   const me = state.me;
   const said = { rating, review, favTrack, relisten, mood };
   used('keep', { edit: !!id, n: reserveOf(state, me).length });
@@ -919,7 +922,7 @@ export function keepAlbum({ albumId, rating, review, favTrack, relisten, mood }:
   }
   commit({
     ...state,
-    reserve: [...state.reserve, { id: uid('kept'), userId: me, albumId, createdAt: nowStamp(), ...said }],
+    reserve: [...state.reserve, { id: uid('kept'), userId: me, albumId, createdAt: at, ...said }],
     // You've heard it. The other isn't told until it's logged, but can look, like with Listen later.
     later: state.later.filter((i) => !(i.userId === me && i.albumId === albumId)),
     recs: state.recs.map((r) => (r.from !== me && r.albumId === albumId && r.status === 'pending' ? { ...r, status: 'saved' } : r))

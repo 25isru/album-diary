@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { album, SERVICES, serviceUrl } from '../data/albums';
 import { fmtDay, sinceWhen } from '../data/dates';
 import { useBreakpoint, useNavWidth, useSize } from '../data/media';
-import { setSizeOf, useSizeOf } from '../data/sizes';
+import { drawnAs, setSizeOf, useSizeOf } from '../data/sizes';
 import { isNew } from '../data/inbox';
 import { startTyping } from '../data/keyboard';
 import { usePush } from '../data/push';
@@ -62,6 +62,7 @@ export function SheetHost() {
 
 // ---------------------------------------------------------------------------
 
+drawnAs('bell', 460);
 function Notifications({ since, read }: { since: string; read: string[] }) {
   const { state, ready } = useData();
   const me = state.me;

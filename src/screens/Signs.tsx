@@ -4,6 +4,7 @@ import { daysBetween, YEAR_START } from '../data/dates';
 import { dinner } from '../data/dinner';
 import { useHoard } from '../data/hoard';
 import { useSize } from '../data/media';
+import { hasMouse } from '../data/pointer';
 import { forYou, LONGEST, onWall, signsLeft, untilSign } from '../data/signs';
 import { friendJoined, friendName, friendOf, openSheet, sawSign, sendSign, takeDown, useData, userName } from '../data/store';
 import type { Sign } from '../data/types';
@@ -107,7 +108,7 @@ function Stage({ d, desk, now, busy, onBusy, onGive, wait, base }: {
   useEffect(() => desk.current?.sized(), [w, h]);
   // With real keys you can start right away.
   useEffect(() => {
-    if (d && now.has && window.matchMedia('(hover: hover) and (pointer: fine)').matches) window.setTimeout(() => input.current?.focus({ preventScroll: true }), 60);
+    if (d && now.has && hasMouse()) window.setTimeout(() => input.current?.focus({ preventScroll: true }), 60);
   }, [d]);
 
   const give = () => {

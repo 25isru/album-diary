@@ -1,8 +1,11 @@
 import { useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { holdFrame } from '../data/keyboard';
+import { usePanel } from '../data/inPanel';
 import { useBreakpoint, useMedia } from '../data/media';
+import { byTouch } from '../data/pointer';
 import { toneVars } from '../data/tone';
 import { Icon } from './Icon';
+import { PanelTop } from './Panels';
 
 /** Colours the ground behind the page too, which shows beside the scrollbar and past the ends. */
 function useGround(color?: string) {
@@ -23,7 +26,7 @@ function usePull(color: string | undefined, scroller: () => HTMLElement | null) 
   const get = useRef(scroller);
   get.current = scroller;
   useLayoutEffect(() => {
-    if (!color || !window.matchMedia('(pointer: coarse)').matches) return;
+    if (!color || !byTouch()) return;
     const root = document.documentElement;
     const el = get.current();
     let on: boolean | undefined;
@@ -67,9 +70,10 @@ export function Page({ bar, foot, children, noTabs, up, color, barColor, over, p
 }) {
   const header = useRef<HTMLElement>(null);
   const frame = useRef<HTMLDivElement>(null);
-  const framed = (useMedia('(max-width: 767px), (pointer: coarse)') && noTabs) || up;
-  useGround(color);
-  usePull(barColor, () => (framed ? frame.current!.querySelector<HTMLElement>('.frame-scroll') : null));
+  const panel = usePanel();
+  const framed = (useMedia('(max-width: 767px), (pointer: coarse) and (any-hover: none)') && noTabs) || up || !!panel;
+  useGround(panel ? undefined : color);
+  usePull(panel ? undefined : barColor, () => (framed ? frame.current!.querySelector<HTMLElement>('.frame-scroll') : null));
   useLayoutEffect(() => {
     if (past === undefined || !header.current) return;
     const el = framed ? frame.current!.querySelector<HTMLElement>('.frame-scroll')! : window;
@@ -77,7 +81,7 @@ export function Page({ bar, foot, children, noTabs, up, color, barColor, over, p
     el.addEventListener('scroll', look, { passive: true });
     return () => el.removeEventListener('scroll', look);
   }, [framed, past]);
-  useLayoutEffect(() => (framed ? holdFrame(frame.current) : undefined), [framed]);
+  useLayoutEffect(() => (framed && !panel ? holdFrame(frame.current) : undefined), [framed, !panel]);
 
   const paint = color ? toneVars(color) : undefined;
   const cls = `${bar && !over ? ' under-bar' : ''}${noTabs ? ' no-tabs' : ''}${color ? ' tone' : ''} ${className}`;
@@ -92,6 +96,7 @@ export function Page({ bar, foot, children, noTabs, up, color, barColor, over, p
         <div className={`frame-scroll${up ? ' up' : ''}`}>{main}</div>
         {top}
         {foot}
+        {panel && <div className={`panel-tops${barColor ? ' tone' : ''}${bar ? '' : ' bare'}`} style={barColor ? toneVars(barColor) : undefined}><PanelTop /></div>}
       </div>
     );
   }

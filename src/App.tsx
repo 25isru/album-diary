@@ -1,20 +1,20 @@
-import { Activity, memo, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
+import { Activity, memo, useEffect, useLayoutEffect, useState, type ComponentType, type ReactNode } from 'react';
 import { demo, setDemo } from './data/demo';
-import { account, getState, isFresh, newTalk, openInbox, openSheet, setSetting, sheetOpen, toast, toastBusy, unreadCount, useData, userName } from './data/store';
-import { parseStamp } from './data/dates';
+import { account, isFresh, newTalk, openInbox, openSheet, setSetting, sheetOpen, undoable, undoToast, unreadCount, useData } from './data/store';
 import { countFor, onPage, onReady } from './data/usage';
 import { usingEmulator } from './firebase';
 import { showUnread, stayQuiet } from './data/push';
-import { inFront } from './data/front';
-import { gist, timeline } from './data/talk';
-import { toggleTalk, openTalk } from './data/draft';
+import { toggleTalk } from './data/draft';
 import { allowDock, setDock, useBreakpoint, useCanDock, useDocked } from './data/media';
+import { canPanel, runPanels } from './data/panels';
+import { lastStep, step } from './data/sizes';
 import { currentPath, replace, TAB_PATHS, useRoute } from './router';
 import { Strip, TabBar, Toast, useStrip } from './components/ui';
 import { Cat } from './components/Cat';
+import { News } from './components/News';
 import { Dock } from './components/Dock';
+import { Panels } from './components/Panels';
 import { SideNav } from './components/Nav';
-import { talkOpen } from './components/Talk';
 import { SheetHost } from './sheets/Sheets';
 import { AlbumScreen } from './screens/Album';
 import { Artist } from './screens/Artist';
@@ -69,6 +69,11 @@ function pageFor(path: string): ReactNode {
     default: return null;
   }
 }
+/** In a panel, the tabs are pages like any other. */
+function inPanel(path: string): ReactNode {
+  const Tab = TABS.find((t) => t.path === path)?.Screen;
+  return Tab ? <Tab key={path} /> : pageFor(path) || <Today />;
+}
 /** These send you on to another page as soon as they open. */
 const passing = (path: string, id: string | null) => path === '/notifications' || path === '/log' || (path === '/album' && !!id);
 
@@ -101,16 +106,22 @@ export function App() {
     });
   }, [path, signedIn, ready]);
 
+  // In the demo, on a computer: any page next to any other.
+  const panels = signedIn && beside && canPanel();
+  useLayoutEffect(() => {
+    runPanels(panels);
+    return () => runPanels(false);
+  }, [panels]);
+
   // Where there's room for it, Messages is beside the page you're on.
   useEffect(() => allowDock(signedIn), [signedIn]);
   useEffect(() => {
-    if (path !== '/messages' || !beside || !signedIn) return;
+    if (path !== '/messages' || !beside || !signedIn || panels) return;
     return soon(() => {
       setDock(true);
       replace('/today');
     });
-  }, [path, beside, signedIn]);
-  useNews(signedIn && ready && !demo);
+  }, [path, beside, signedIn, panels]);
 
   // The number on the app's icon is what's new under the bell and in Messages.
   const unread = signedIn && ready && !demo ? unreadCount(state, state.me) + newTalk(state, state.me).length : null;
@@ -176,9 +187,46 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [signedIn]);
 
+  // Ctrl+Z takes back what you pulled to another size, or what the message at the bottom can still undo: whichever was last.
+  // Ctrl+Y and Ctrl+Shift+Z do a size again. What you typed since is for the field you're in.
+  useEffect(() => {
+    let typed = 0;
+    const onInput = () => { typed = Date.now(); };
+    const onKey = (e: KeyboardEvent) => {
+      const k = e.key.toLowerCase();
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || (k !== 'z' && k !== 'y')) return;
+      const again = k === 'y' || e.shiftKey;
+      const [size, said] = [lastStep(), undoable()];
+      if ((e.target as HTMLElement | null)?.closest('input:not([type=range]), textarea') && typed > Math.max(size, said)) return;
+      if (!again && said > size) undoToast();
+      else if (!step(!again)) return;
+      e.preventDefault();
+    };
+    window.addEventListener('input', onInput, true);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('input', onInput, true);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, []);
+
   // Until Firebase says who this is (a moment on load), show nothing rather than flash the sign-in screen.
   if (status === 'loading') return <div className="app" />;
   if (!signedIn) return <div className="app"><SignIn /></div>;
+
+  if (panels) {
+    return (
+      <div key={state.me}>
+        <div className={`app ${bp}${strip ? ' has-strip' : ''} around`}>
+          <SideNav />
+          <Strip />
+          <SheetHost />
+          <Toast dark={false} />
+        </div>
+        <Panels pageFor={inPanel} />
+      </div>
+    );
+  }
 
   const page = path === '/messages' && beside ? null : pageFor(path);
   const tab = page || passing(path, params.get('id')) || path === '/messages' ? null : TAB_PATHS.includes(path) ? path : '/today';
@@ -194,26 +242,10 @@ export function App() {
       {phone && tab && <TabBar />}
       <SheetHost />
       <Toast dark={/^\/((album|post)\/|pick)/.test(path)} />
+      <News on={ready && !demo} />
       <Cat />
     </div>
   );
-}
-
-/** Something they say while you're somewhere else in the app comes by as a message, once. */
-function useNews(on: boolean) {
-  const { state } = useData();
-  const told = useRef<string | null>(null);
-  useEffect(() => {
-    if (!on) return;
-    const lines = timeline(state, false);
-    const now = lines.filter((l) => l.by !== state.me).at(-1);
-    const was = told.current;
-    told.current = now?.id ?? '';
-    if (!now || was === null || was === now.id || talkOpen() || !inFront() || toastBusy()) return;
-    if (now.about && currentPath() === `/post/${now.about}`) return; // you can see it
-    if (Math.abs(Date.now() - parseStamp(now.at).getTime()) > 90_000 || !newTalk(state, state.me).some((x) => x.id === `n-${now.id}`)) return;
-    toast(`${userName(now.by)}: ${gist(getState(), now)}`, { label: 'Open', run: () => openTalk() });
-  }, [on, state]);
 }
 
 /**

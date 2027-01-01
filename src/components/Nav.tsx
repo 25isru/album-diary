@@ -52,7 +52,7 @@ export function SideNav() {
         <button type="button" className="btn side-log" title="Log an album (L)" onClick={() => openSheet({ kind: 'log' })}><Icon name="plus" size={20} stroke={2.6} /><span>Log an album</span></button>
         <span className="grow" />
         {cat && <a href="#/fiona" className={low} title={hint('Fiona')} aria-label={sign ? 'Fiona, a new sign' : 'Fiona'} aria-current={path.startsWith('/fiona') ? 'page' : undefined}><Icon name="cat" size={24} /><span>Fiona</span>{sign && dot}</a>}
-        <button type="button" className={low} aria-label={said ? `Messages, ${said} new` : 'Messages'} aria-expanded={docked || undefined} title={beside ? 'Messages (M)' : hint('Messages')} onClick={toggleTalk}>
+        <button type="button" className={low} aria-label={said ? `Messages, ${said} new` : 'Messages'} aria-expanded={docked || undefined} data-goes="/messages" title={beside ? 'Messages (M)' : hint('Messages')} onClick={toggleTalk}>
           <Icon name="chat" size={24} /><span>Messages</span>{said > 0 && dot}
         </button>
         <button type="button" className={low} data-bell="" title={hint('Notifications')} aria-label={n ? `Notifications, ${n} new` : 'Notifications'} onClick={openInbox}>

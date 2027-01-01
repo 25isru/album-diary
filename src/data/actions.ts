@@ -1,8 +1,8 @@
 // Album actions shared by the album page, search rows and lists, each with its message.
 import { album, shortTitle } from './albums';
 import { fmtDay } from './dates';
-import { addToLater, dropKept, getState, laterItem, openSheet, removeFromLater, saveLog, schedule, todayKey, toast, undoPoint } from './store';
-import type { Kept } from './types';
+import { addToLater, deleteLog, dropKept, getState, keepAlbum, laterItem, openSheet, removeFromLater, saveLog, schedule, todayKey, toast, undoPoint } from './store';
+import type { Kept, Log } from './types';
 
 /** Saves an album to Listen later, or takes it out again. */
 export function toggleLater(albumId: string) {
@@ -44,6 +44,12 @@ export function logKept(k: Kept, day: string) {
   const { albumId, rating, review, favTrack, relisten, mood } = k;
   saveLog({ albumId, date: day, rating, review, favTrack, relisten, mood });
   toast(day === todayKey() ? `Logged ${shortTitle(album(albumId).title)}` : `Logged for ${fmtDay(day)}`, undo);
+}
+/** One that's rated for a day to come goes in reserve. `back`: and that one from the reserve gets its day. */
+export function holdLog(log: Log, back?: Kept) {
+  keepAlbum(log, undefined, log.heard ? `${log.heard}T12:00:00` : log.createdAt);
+  deleteLog(log.id);
+  if (back) saveLog({ albumId: back.albumId, date: log.date, rating: back.rating, review: back.review, favTrack: back.favTrack, relisten: back.relisten, mood: back.mood });
 }
 /** Out of the reserve, without a day. */
 export function removeKept(k: Kept) {

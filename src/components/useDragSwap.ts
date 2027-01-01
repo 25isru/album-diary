@@ -3,12 +3,15 @@
 // the drop everything that moved slides to its new place.
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { flushSync } from 'react-dom';
+import { useTakes } from './takes';
 
 export interface DragSwapOptions {
   /** Can what's at `from` be dropped on `to`? */
   canDrop: (from: string, to: string) => boolean;
   /** Does it. Returns where the cover you dropped is now, and where the one it took the place of went. */
   onDrop: (from: string, to: string) => { mine: string; theirs?: string };
+  /** Takes albums from other panels: which place is this one at? */
+  from?: (albumId: string) => string;
 }
 
 export interface DragState {
@@ -28,8 +31,8 @@ export const isDropping = () => dropping;
 /** Those you can see: the tabs behind a page stay loaded, with places of their own. */
 const places = (which = '') => [...document.querySelectorAll<HTMLElement>(`[data-drag-id${which}]`)].filter((el) => el.getClientRects().length);
 const placeOf = (id: string) => places(`="${CSS.escape(id)}"`)[0];
-/** The grid as a whole has no cover of its own, only its albums do. */
-const coverAt = (id: string) => (id === 'none' || id === 'any' ? null : placeOf(id)?.querySelector<HTMLElement>('.cover') ?? null);
+/** The grid and the reserve as a whole have no cover of their own, only their albums do. `log`: the one in the popup to log it. */
+const coverAt = (id: string) => (id === 'log' ? document.querySelector<HTMLElement>('.log-art .cover') : id === 'none' || id === 'any' || id === 'reserve' ? null : placeOf(id)?.querySelector<HTMLElement>('.cover') ?? null);
 
 export function useDragSwap(opts: DragSwapOptions) {
   const [drag, setDrag] = useState<DragState | null>(null);
@@ -37,6 +40,49 @@ export function useDragSwap(opts: DragSwapOptions) {
   optsRef.current = opts;
   const stop = useRef<(() => void) | null>(null);
   useEffect(() => () => stop.current?.(), []);
+
+  /** The nearest place that takes it: an album in a grid can be a place itself, and so can the grid around it. */
+  const under = (id: string, x: number, y: number): string | null => {
+    let el = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-drag-id]');
+    while (el && el.dataset.dragId !== id && !optsRef.current.canDrop(id, el.dataset.dragId!)) el = el.parentElement?.closest<HTMLElement>('[data-drag-id]');
+    const to = el?.dataset.dragId;
+    return to && to !== id ? to : null;
+  };
+
+  /** Lets go of it there, or back where it was. */
+  const land = (id: string, to: string | null, g: HTMLElement) => {
+    if (!to) {
+      flushSync(() => setDrag(null)); // back where it came from
+      flyTo(g, coverAt(id));
+      return;
+    }
+    const other = coverAt(to);
+    const otherAt = other?.getBoundingClientRect();
+    const otherCopy = other && otherAt ? copyOf(other, otherAt.width) : null;
+    if (otherCopy && otherAt) otherCopy.style.transform = `translate3d(${otherAt.left}px, ${otherAt.top}px, 0)`;
+    const before = new Map<string, DOMRect>();
+    places().forEach((el) => before.set(el.dataset.dragId!, el.getBoundingClientRect()));
+    let now: ReturnType<DragSwapOptions['onDrop']>;
+    dropping = true;
+    flushSync(() => {
+      setDrag(null);
+      now = optsRef.current.onDrop(id, to);
+    });
+    dropping = false;
+    // Everything else that moves because of it slides into place.
+    places().forEach((el) => {
+      const key = el.dataset.dragId!;
+      const was = before.get(key);
+      if (!was || key === now.mine || key === now.theirs) return;
+      const is = el.getBoundingClientRect();
+      const dx = was.left - is.left;
+      const dy = was.top - is.top;
+      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+      el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 360, easing: EASE });
+    });
+    flyTo(g, coverAt(now!.mine));
+    if (otherCopy) flyTo(otherCopy, now!.theirs ? coverAt(now!.theirs) : null);
+  };
 
   const onPointerDown = (id: string) => (e: ReactPointerEvent<HTMLElement>) => {
     if (e.button !== 0 || stop.current) return;
@@ -61,11 +107,7 @@ export function useDragSwap(opts: DragSwapOptions) {
     };
 
     const findTarget = () => {
-      // The nearest place that takes it: an album in a grid can be a place itself, and so can the grid around it.
-      let el = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-drag-id]');
-      while (el && el.dataset.dragId !== id && !optsRef.current.canDrop(id, el.dataset.dragId!)) el = el.parentElement?.closest<HTMLElement>('[data-drag-id]');
-      const to = el?.dataset.dragId;
-      const next = to && to !== id ? to : null;
+      const next = under(id, x, y);
       if (next === over) return;
       over = next;
       setDrag({ id, over });
@@ -161,37 +203,7 @@ export function useDragSwap(opts: DragSwapOptions) {
       window.addEventListener('click', swallow, { capture: true, once: true });
       window.setTimeout(() => window.removeEventListener('click', swallow, true), 0);
 
-      if (!to) {
-        flushSync(() => setDrag(null)); // back where it came from
-        flyTo(g, coverAt(id));
-        return;
-      }
-      const other = coverAt(to);
-      const otherAt = other?.getBoundingClientRect();
-      const otherCopy = other && otherAt ? copyOf(other, otherAt.width) : null;
-      if (otherCopy && otherAt) otherCopy.style.transform = `translate3d(${otherAt.left}px, ${otherAt.top}px, 0)`;
-      const before = new Map<string, DOMRect>();
-      places().forEach((el) => before.set(el.dataset.dragId!, el.getBoundingClientRect()));
-      let now: ReturnType<DragSwapOptions['onDrop']>;
-      dropping = true;
-      flushSync(() => {
-        setDrag(null);
-        now = optsRef.current.onDrop(id, to);
-      });
-      dropping = false;
-      // Everything else that moves because of it slides into place.
-      places().forEach((el) => {
-        const key = el.dataset.dragId!;
-        const was = before.get(key);
-        if (!was || key === now.mine || key === now.theirs) return;
-        const is = el.getBoundingClientRect();
-        const dx = was.left - is.left;
-        const dy = was.top - is.top;
-        if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
-        el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 360, easing: EASE });
-      });
-      flyTo(g, coverAt(now!.mine));
-      if (otherCopy) flyTo(otherCopy, now!.theirs ? coverAt(now!.theirs) : null);
+      land(id, to, g);
     };
 
     const onUp = (ev: PointerEvent) => {
@@ -222,6 +234,20 @@ export function useDragSwap(opts: DragSwapOptions) {
       end();
     };
   };
+
+  // One that's carried here from another panel. `from`: the place it has here already, or the one for what's new.
+  const live = useRef<string | null>(null);
+  useTakes({
+    over: (albumId, x, y) => {
+      const id = optsRef.current.from?.(albumId);
+      if (!id) return false;
+      const over = (live.current = under(id, x, y));
+      setDrag((was) => (was?.id === id && was.over === over ? was : { id, over }));
+      return true;
+    },
+    out: () => setDrag(null),
+    take: (albumId, g) => land(optsRef.current.from!(albumId), live.current, g)
+  });
 
   return { drag, onPointerDown };
 }

@@ -1,6 +1,9 @@
-import { useSyncExternalStore } from 'react';
+import { useContext, useSyncExternalStore } from 'react';
 import { slide } from '../router';
-import { setSizeOf, sizeOf } from './sizes';
+import { demo } from './demo';
+import { PanelSize } from './inPanel';
+import { byTouch } from './pointer';
+import { alsoHere, drawnAs, onStep, setSizeOf, sizeOf } from './sizes';
 
 // Layout sizes: phone below 768px (tab bar), tablet up to 1099px (icon rail),
 // desktop from 1100px (sidebar, popups become dialogs).
@@ -14,7 +17,7 @@ const desktop = window.matchMedia('(min-width: 1100px)');
 export const DOCK_W = 360;
 const [NARROW, WIDE] = [300, 760];
 const LEAST = 768;
-const dockable = window.matchMedia('(min-width: 1128px) and (hover: hover) and (pointer: fine)');
+const dockable = window.matchMedia('(min-width: 1128px) and (any-hover: hover) and (any-pointer: fine)');
 const DOCK = 'rotation-dock';
 const kept = () => {
   try {
@@ -27,7 +30,8 @@ let dock = kept();
 /** Not on the page where you sign in. */
 let allowed = false;
 export const canDock = () => dockable.matches;
-export const isDocked = () => dock && allowed && dockable.matches;
+/** In the demo it's a panel like any other (panels.ts). */
+export const isDocked = () => dock && allowed && dockable.matches && !demo;
 const docks = new Set<() => void>();
 const root = document.documentElement;
 /** Opens or closes it. Resolves once it's there. */
@@ -41,7 +45,7 @@ export function setDock(on: boolean, may = allowed): Promise<void> {
     dock = on;
     allowed = may;
   };
-  if ((on && may && dockable.matches) === isDocked()) {
+  if ((on && may && dockable.matches && !demo) === isDocked()) {
     set();
     return Promise.resolve();
   }
@@ -76,30 +80,35 @@ export const allowDock = (may: boolean) => void setDock(dock, may);
 
 // It's as wide as you drag it, and stays that way. In a smaller window it gives way to the page, until there's room again.
 const DOCK_AS = 'rotation-dock-w';
-let wide = DOCK_W;
 try {
-  wide = Number(localStorage.getItem(DOCK_AS)) || DOCK_W;
+  // Where it was kept before the other sizes had a place.
+  const was = Number(localStorage.getItem(DOCK_AS));
+  if (was && !sizeOf('dock')) setSizeOf('dock', was, 'quiet');
+  localStorage.removeItem(DOCK_AS);
 } catch { /* storage blocked */ }
+drawnAs('dock', DOCK_W);
 /** From how narrow to how wide it can be, in this window. */
 export const dockRange = (): [number, number] => [NARROW, Math.max(DOCK_W, Math.min(WIDE, window.innerWidth - LEAST))];
 /** How wide it is now: nothing when it's closed. */
 export const dockWidth = () => {
   const [least, most] = dockRange();
-  return isDocked() ? Math.min(most, Math.max(least, wide)) : 0;
+  return isDocked() ? Math.round(Math.min(most, Math.max(least, sizeOf('dock') ?? DOCK_W))) : 0;
 };
 /** While you drag, the menu can get narrower but not wider again: it would go back and forth under your hand. */
 let dragging = false;
-export function setDockWidth(px: number, done = false) {
+export function setDockWidth(px: number | undefined, done = false) {
   const [least, most] = dockRange();
-  wide = Math.round(Math.min(most, Math.max(least, px)));
   dragging = !done;
+  setSizeOf('dock', px && Math.round(Math.min(most, Math.max(least, px))), done);
   made();
   changed();
-  if (!done) return;
-  try {
-    localStorage.setItem(DOCK_AS, String(wide));
-  } catch { /* storage blocked */ }
 }
+// Ctrl+Z, on its way back. The menu and this one aren't drawn by React, and the cat goes by the window.
+alsoHere((key) => key === (isDocked() ? 'dock' : '') || key === `nav-${get()}`);
+onStep(() => {
+  made();
+  changed();
+});
 
 let kind: Breakpoint = 'tablet';
 function get(): Breakpoint {
@@ -125,7 +134,9 @@ export const useDockWidth = (): number => useSyncExternalStore(subscribe, dockWi
 export const useCanDock = (): boolean => useSyncExternalStore(subscribe, canDock);
 
 export function useBreakpoint(): Breakpoint {
-  return useSyncExternalStore(subscribe, get);
+  const own = useContext(PanelSize);
+  const all = useSyncExternalStore(subscribe, get);
+  return own?.bp ?? all;
 }
 
 export const isDesktop = () => get() === 'desktop';
@@ -226,7 +237,11 @@ const watchSize = (cb: () => void) => {
   };
 };
 /** How much room there is, for things that work out their own sizes. */
-export const useSize = (): Size => useSyncExternalStore(watchSize, () => size);
+export function useSize(): Size {
+  const own = useContext(PanelSize);
+  const all = useSyncExternalStore(watchSize, () => size);
+  return own ?? all;
+}
 
 /** Any media query, kept in sync with the window. */
 export function useMedia(query: string): boolean {
@@ -241,4 +256,4 @@ export function useMedia(query: string): boolean {
 }
 
 /** "on this phone", "on this computer". */
-export const deviceName = (): string => (!window.matchMedia('(pointer: coarse)').matches ? 'computer' : get() === 'phone' ? 'phone' : 'tablet');
+export const deviceName = (): string => (!byTouch() ? 'computer' : get() === 'phone' ? 'phone' : 'tablet');

@@ -4,8 +4,9 @@ import { album, knownAlbum } from '../data/albums';
 import { fmtDay, fmtLong, fmtShort, relDay } from '../data/dates';
 import { focusSay, getDraft, setDraft } from '../data/draft';
 import { inFront, onFront } from '../data/front';
+import { hasMouse } from '../data/pointer';
 import { ALL_REACTIONS, REACTIONS } from '../data/reactions';
-import { dismissToast, friendJoined, friendOf, heardAll, newTalk, olderMessages, react, toast, toastHas, todayKey, undoPoint, unsay, useData, useOlder, userName } from '../data/store';
+import { friendJoined, friendOf, heardAll, newTalk, olderMessages, react, toast, todayKey, undoPoint, unsay, useData, useOlder, userName } from '../data/store';
 import { albumOf, gist, timeline, type Line } from '../data/talk';
 import { norm } from '../data/titles';
 import type { Album, Log, State } from '../data/types';
@@ -28,7 +29,7 @@ const SCREEN = 60;
 const MORE = 20;
 /** Further from the end than this, you're reading back. */
 const FAR = 40;
-const hovers = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+const hovers = hasMouse();
 
 /** Is the conversation on the screen? Then what comes in needs no message about it. */
 let open = 0;
@@ -243,7 +244,6 @@ export function useTalk(): { list: ReactNode; over: ReactNode; find: ReactNode; 
 
   useEffect(() => {
     open++;
-    if (toastHas('Open')) dismissToast(); // the message about one of these
     return () => { open--; };
   }, []);
 

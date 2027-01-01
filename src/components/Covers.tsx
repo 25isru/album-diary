@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import type { Breakpoint } from '../data/media';
-import { setSizeOf, useSizeOf } from '../data/sizes';
+import { drawnAs, setSizeOf, useSizeOf } from '../data/sizes';
 import { RESERVED } from '../data/store';
 import type { Album } from '../data/types';
 import { Cover } from './Cover';
@@ -26,6 +26,7 @@ export function coverGrid(bp: Breakpoint, w: number, size = 108, across = 4): Gr
 // next to each other, on anything larger how much larger or smaller they are than drawn.
 const [LEAST, MOST] = [0.55, 2.6];
 const ACROSS = 4;
+drawnAs('covers', 1);
 const fit = (n: number, least: number, most: number) => Math.min(most, Math.max(least, n));
 /** The same, as large as you've set them. */
 export function useCoverGrid(bp: Breakpoint, w: number, size = 108): Grid {

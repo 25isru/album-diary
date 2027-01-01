@@ -4,6 +4,7 @@
 import { auth, usingEmulator } from '../firebase';
 import { toStamp } from './dates';
 import { demo } from './demo';
+import { hasMouse } from './pointer';
 
 type Facts = Record<string, string | number | boolean | undefined>;
 /** Seconds since the session began, what it was, and what there is to know about it. */
@@ -47,7 +48,7 @@ export function used(what: string, facts?: Facts) {
 const standalone = () => window.matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
 const device = () => JSON.stringify({
   ua: navigator.userAgent, app: standalone(), w: window.innerWidth, h: window.innerHeight, dpr: window.devicePixelRatio,
-  touch: window.matchMedia('(pointer: coarse)').matches, calm: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  touch: window.matchMedia('(pointer: coarse)').matches, mouse: hasMouse(), calm: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
   push: 'Notification' in window ? Notification.permission : 'none', cores: navigator.hardwareConcurrency
 });
 

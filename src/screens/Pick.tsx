@@ -1,12 +1,14 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type RefObject } from 'react';
+import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type RefObject } from 'react';
 import { album } from '../data/albums';
 import { saveForDay, scheduledFor } from '../data/actions';
 import { addDays, fmtDay, YEAR_END, YEAR_START } from '../data/dates';
 import { deal, dealtAt, onward, stopAt } from '../data/deck';
 import { lineWidth } from '../data/fit';
 import { yearAndGenres } from '../data/genres';
+import { usePanel } from '../data/inPanel';
 import { useSize } from '../data/media';
 import { findTrack, lengthOf, loadMany, loadTracks, useTracks, type Track } from '../data/music';
+import { isIn } from '../data/panels';
 import { playPreview, stopPreview, togglePreview, usePreview, warm } from '../data/player';
 import { friendOf, getState, isHidden, logOn, logsOf, scheduledOn, sheetOpen, todayKey, useData, userName } from '../data/store';
 import { toneVars } from '../data/tone';
@@ -59,9 +61,9 @@ const UNDER = 52;
  */
 function beside(w: number, h: number, others: boolean): { cover: number; cell: number } | null {
   const least = others ? Math.round(Math.max(76, Math.min(124, h * 0.145))) + UNDER : 0;
-  const cover = Math.floor(Math.min(h - least, w * 0.6));
+  const cover = Math.floor(Math.min(h - least, w * 0.6, w - 340));
   const rest = h - cover;
-  return cover < 200 || w - cover < 340 || rest > 312 ? null : { cover, cell: others ? rest - UNDER : 0 };
+  return cover < 200 || w - cover < 340 || rest > Math.min(312, cover * 0.9) ? null : { cover, cell: others ? rest - UNDER : 0 };
 }
 
 /** Which album today: covers to flick through, and the one in the middle fills the page with its colour and plays. */
@@ -91,7 +93,7 @@ function Deck() {
   const tall = h - (useStrip() ? 44 : 0);
   const n = ids.length;
   const side = phone ? null : beside(w, tall - BAR[bp], n > 1);
-  const size = side?.cover ?? Math.round(Math.min(w - (phone ? 70 : 160), tall * (phone ? 0.42 : 0.48)));
+  const size = side?.cover ?? Math.round(phone ? Math.min(w - 70, tall * 0.42) : Math.min(w - 160, tall * 0.48, tall - 430));
   const step = size + (side ? 0 : phone ? 7 : 8);
   // It goes round: after the last comes the first one again, so there's always one on either side.
   const rounds = n > 1 ? Math.ceil(80 / n) : 0;
@@ -113,7 +115,7 @@ function Deck() {
   const under = useRef<HTMLElement>(null);
   const over = useRef<HTMLElement>(null);
   const text = useRef<HTMLDivElement>(null);
-  const small = useRef<HTMLDivElement>(null);
+  const small = useRef<Follow | null>(null);
   const live = useRef({ ids, step, at, aim: at, timer: 0, x: at, t: 0, by: 1, moving: false, lit: [] as HTMLElement[] });
   live.current.ids = ids;
   live.current.step = step;
@@ -136,9 +138,7 @@ function Deck() {
     for (const e of L.lit) if (!lit.includes(e)) e.style.removeProperty('--on');
     lit.forEach((e, k) => e.style.setProperty('--on', String(Math.max(0, 1 - Math.abs(x - (i - 1 + k + (i ? 0 : 1)))))));
     L.lit = lit;
-    // The small ones go along, unless they're all there to see.
-    const s = small.current;
-    if (s) s.style.transform = s.dataset.step ? `translate3d(${-x * Number(s.dataset.step)}px, 0, 0)` : '';
+    small.current?.(x, L.aim);
     return x;
   }, []);
 
@@ -186,6 +186,8 @@ function Deck() {
     const last = (row.current?.children.length ?? 1) - 1;
     L.aim = Math.max(0, Math.min(last, L.aim + by));
     L.moving = true;
+    // Far away, it doesn't go past all the ones in between.
+    if (Math.abs(by) > 4) row.current?.scrollTo({ left: (L.aim - 2 * Math.sign(by)) * L.step, behavior: 'instant' });
     row.current?.scrollTo({ left: L.aim * L.step, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
   }, []);
 
@@ -235,12 +237,13 @@ function Deck() {
 
   // With a mouse and keys: the wheel and the arrows go one further, and space plays.
   const toggle = useRef(() => {});
+  const here = usePanel()?.id;
   useEffect(() => {
     let sum = 0;
     let last = 0;
     let quiet = 0;
     const onWheel = (e: WheelEvent) => {
-      if (sheetOpen() || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      if (sheetOpen() || (here !== undefined && !(e.target as Element).closest(`[data-panel="${here}"]`)) || Math.abs(e.deltaY) <= Math.abs(e.deltaX) || (e.target as Element).closest('.deck-strip:not(.all)')) return;
       if (e.timeStamp - last > 180) sum = 0;
       last = e.timeStamp;
       sum += e.deltaMode ? e.deltaY * 30 : e.deltaY;
@@ -250,7 +253,7 @@ function Deck() {
       sum = 0;
     };
     const onKey = (e: KeyboardEvent) => {
-      if (sheetOpen() || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (sheetOpen() || !isIn(here) || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') move(e.key === 'ArrowRight' ? 1 : -1);
       else if (e.key === ' ' && !(e.target as HTMLElement).closest('button, a')) toggle.current();
       else return;
@@ -262,7 +265,7 @@ function Deck() {
       window.removeEventListener('wheel', onWheel);
       window.removeEventListener('keydown', onKey);
     };
-  }, [move]);
+  }, [move, here]);
 
   // A few hundred of them, so not again for every other thing that changes. Only those nearby have their picture.
   const reach = phone || side ? 4 : Math.ceil(w / step / 2) + 3;
@@ -316,7 +319,7 @@ function Deck() {
     const wide = w - size - pad * 2;
     const free = size - button - top - (8 + Math.round(px * 1.35)) - (gap + mins) - (note ? 34 : 0) - 16;
     // On a low window the song goes beside the length.
-    const low = free - gap - 44 < Math.min(120, size * 0.3);
+    const low = free - gap - 44 < (wide < 420 ? 50 : Math.min(120, size * 0.3));
     return (
       <Page noTabs className="picks" bar={bar}>
         <div className="deck-side">
@@ -337,7 +340,7 @@ function Deck() {
               {foot && <div className="deck-foot" style={{ height: button }}>{foot}</div>}
             </div>
           </div>
-          {n > 1 && <Strip ids={ids} at={at} cell={side.cell} w={w} rail={small} onMove={move} aim={() => live.current.aim} />}
+          {n > 1 && <Strip ids={ids} count={count} at={at} cell={side.cell} w={w} follow={small} onMove={move} aim={() => live.current.aim} />}
         </div>
       </Page>
     );
@@ -380,45 +383,148 @@ function Time({ album: a, size, w }: { album: Album; size: number; w: number }) 
 
 const GAP = 8;
 const FIRST = 28;
+/** Tells the row along the bottom where the large ones are, and where they're going. */
+type Follow = (x: number, aim: number) => void;
 /**
- * The others, in a row along the bottom, each with how long it takes. The one you're at stays in its frame on the left and
- * the row slides past. If they all fit, they stay where they are and the frame goes along them.
+ * The others, in a row along the bottom, each with how long it takes. Scroll it sideways to look through all of them: the one
+ * you're at stays in its frame. Press another, and the frame goes there while the row stays put. Change album in any other way,
+ * and the row goes along, with the frame on the left. If they all fit, there's nothing to scroll.
  */
-function Strip({ ids, at, cell, w, rail, onMove, aim }: { ids: string[]; at: number; cell: number; w: number; rail: RefObject<HTMLDivElement | null>; onMove: (by: number) => void; aim: () => number }) {
+function Strip({ ids, count, at, cell, w, follow, onMove, aim }: {
+  ids: string[]; count: number; at: number; cell: number; w: number; follow: RefObject<Follow | null>; onMove: (by: number) => void; aim: () => number;
+}) {
   const n = ids.length;
   const step = cell + GAP;
   const all = n * step <= w - FIRST * 2;
-  const from = all ? 0 : at - 2;
-  const to = all ? n - 1 : at + Math.ceil(w / step) + 2;
-  const here = all ? at % n : at;
-  const pick = useCallback((k: number) => onMove(k - (all ? aim() % n : aim())), [onMove, all, n]);
-  // Pulled aside, it goes on by as many as you pull past.
-  const drag = useRef<{ x: number; aim: number; on: boolean } | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const frame = useRef<HTMLElement>(null);
+  // `free`: you moved the row yourself. `to`: the one you pressed in it, until it's there. `put`: where it was put, anything else is you.
+  const live = useRef({ x: at, free: false, to: null as number | null, put: 0, raf: 0 });
+  const [first, setFirst] = useState(at);
+  const rest = useRef(0);
+  const drag = useRef<{ x: number; left: number; on: boolean; v: number; last: number; t: number } | null>(null);
+  const put = (left: number) => {
+    const el = box.current!;
+    el.scrollLeft = left;
+    live.current.put = el.scrollLeft;
+  };
+  useImperativeHandle(follow, () => (x, going) => {
+    const L = live.current;
+    if (all || !box.current) return;
+    frame.current!.style.transform = `translate3d(${x * step}px, 0, 0)`;
+    const moved = Math.abs(x - L.x) > 0.01;
+    L.x = x;
+    if (L.to !== null && going === L.to) {
+      // On its way to the one you pressed: the row stays where you have it.
+      if (x === going) L.to = null;
+      return;
+    }
+    L.to = null;
+    if (!L.free) {
+      if (!L.raf) put(x * step);
+      return;
+    }
+    if (!moved) return;
+    // Another way: back to the one you're at, while that's still on its way too.
+    L.free = false;
+    const off = box.current.scrollLeft - x * step;
+    const start = performance.now();
+    const back = (t: number) => {
+      const k = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : Math.min(1, Math.max(0, t - start) / 340);
+      L.raf = k < 1 ? requestAnimationFrame(back) : 0;
+      put(L.x * step + off * (1 - k) ** 3);
+    };
+    L.raf = requestAnimationFrame(back);
+  }, [all, step]);
+  // Another list, or another size.
+  useLayoutEffect(() => {
+    const L = live.current;
+    cancelAnimationFrame(L.raf);
+    Object.assign(L, { x: at, free: false, to: null, raf: 0 });
+    if (all) return;
+    frame.current!.style.transform = `translate3d(${at * step}px, 0, 0)`;
+    put(at * step);
+    setFirst(at);
+  }, [ids, step, all]);
+
+  const mine = () => {
+    const L = live.current;
+    cancelAnimationFrame(L.raf);
+    L.raf = 0;
+    L.free = true;
+  };
+  const onScroll = () => {
+    const L = live.current;
+    const left = box.current!.scrollLeft;
+    if (Math.abs(left - L.put) > 2 && !L.raf) L.free = true;
+    L.put = left;
+    setFirst(Math.floor(left / step / 4) * 4);
+    // It goes round: lying still, it's put back to the round the frame is in, where the same covers are. So it never ends.
+    window.clearTimeout(rest.current);
+    if (L.free) rest.current = window.setTimeout(() => {
+      const off = Math.round((box.current!.scrollLeft / step - L.x) / n) * n * step;
+      if (off && !drag.current) put(box.current!.scrollLeft - off);
+    }, 160);
+  };
+  useEffect(() => () => window.clearTimeout(rest.current), []);
+  // A mouse wheel only goes up and down: over the row that's sideways.
+  useEffect(() => {
+    const el = box.current!;
+    const onWheel = (e: WheelEvent) => {
+      if (all || e.ctrlKey) return;
+      mine();
+      if (Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+      e.preventDefault();
+      const by = e.deltaMode ? e.deltaY * 30 : e.deltaY;
+      el.scrollBy({ left: by * 1.6, behavior: Math.abs(by) < 60 ? 'instant' : 'smooth' });
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [all]);
+
+  const pick = useCallback((k: number) => {
+    if (all) return onMove(k - (aim() % n));
+    if (k === aim()) return onMove(0);
+    mine();
+    live.current.to = k;
+    onMove(k - aim());
+  }, [onMove, all, n]);
+  // With the mouse you can also pull it, and throw it. A finger scrolls it by itself.
+  const was = useRef(false);
   const pull = (e: PointerEvent<HTMLDivElement>) => {
     const d = drag.current;
-    if (!d || all) return;
-    if (!d.on && Math.abs(e.clientX - d.x) < 8) return;
+    if (!d) return;
+    if (!d.on && Math.abs(e.clientX - d.x) < 6) return;
     if (!d.on) e.currentTarget.setPointerCapture(e.pointerId);
     d.on = true;
-    const by = d.aim + Math.round((d.x - e.clientX) / step) - aim();
-    if (by) onMove(by);
+    mine();
+    d.v = 0.7 * ((d.last - e.clientX) / Math.max(1, e.timeStamp - d.t)) + 0.3 * d.v;
+    [d.last, d.t] = [e.clientX, e.timeStamp];
+    box.current!.scrollLeft = d.left + d.x - e.clientX;
   };
-  const was = useRef(false);
-  const drop = () => {
-    was.current = !!drag.current?.on;
+  const drop = (e: PointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    was.current = !!d?.on;
     drag.current = null;
+    if (d?.on && e.timeStamp - d.t < 60 && Math.abs(d.v) > 0.3) box.current!.scrollBy({ left: d.v * 260, behavior: 'smooth' });
   };
+  const from = all ? 0 : Math.max(0, first - 8);
+  const to = all ? n - 1 : Math.min(count - 1, first + Math.ceil(w / step) + 12);
+  const here = at % n;
   return (
-    <div className="deck-strip" role="group" aria-label="All of them" onPointerDown={(e) => { was.current = false; if (e.button === 0) drag.current = { x: e.clientX, aim: aim(), on: false }; }} onPointerMove={pull} onPointerUp={drop} onPointerCancel={drop}
+    <div ref={box} className={`deck-strip${all ? ' all' : ''}`} role="group" aria-label="All of them" onScroll={onScroll}
+      onPointerDown={(e) => { was.current = false; if (!all && e.button === 0 && e.pointerType === 'mouse') drag.current = { x: e.clientX, left: box.current!.scrollLeft, on: false, v: 0, last: e.clientX, t: e.timeStamp }; }}
+      onPointerMove={pull} onPointerUp={drop} onPointerCancel={drop}
       onClickCapture={(e) => { if (was.current) { e.stopPropagation(); e.preventDefault(); } was.current = false; }}>
-      <div ref={rail} data-step={all ? undefined : step} style={{ left: FIRST }}>
-        {Array.from({ length: to - from + 1 }, (_, i) => from + i).filter((k) => k >= 0).map((k) => <Small key={k} k={k} id={ids[k % n]} left={k * step} cell={cell} on={k === here} onPick={pick} />)}
+      <div style={{ width: all ? undefined : (count - 1) * step + w }}>
+        {Array.from({ length: to - from + 1 }, (_, i) => from + i).map((k) => <Small key={k} k={k} id={ids[k % n]} left={FIRST + k * step} cell={cell} on={k % n === here} again={!all && k % n === here && k !== at} onPick={pick} />)}
+        <i ref={frame} style={{ width: cell, height: cell, left: FIRST, ...(all && { transform: `translateX(${here * step}px)` }) }} />
       </div>
-      <i style={{ width: cell, height: cell, left: FIRST, transform: all ? `translateX(${here * step}px)` : undefined }} />
     </div>
   );
 }
-const Small = memo(function Small({ id, k, left, cell, on, onPick }: { id: string; k: number; left: number; cell: number; on: boolean; onPick: (k: number) => void }) {
+
+const Small = memo(function Small({ id, k, left, cell, on, again, onPick }: { id: string; k: number; left: number; cell: number; on: boolean; again: boolean; onPick: (k: number) => void }) {
   const a = album(id);
   const t = useTracks(a, false);
   const list = t?.status === 'ok' ? t.tracks : null;
@@ -426,7 +532,7 @@ const Small = memo(function Small({ id, k, left, cell, on, onPick }: { id: strin
   // Its song is fetched when you point at it.
   const song = list && songOf(getState(), a, list).name;
   return (
-    <button type="button" className={`flat deck-small${on ? ' on' : ''}`} style={{ left, width: cell }} aria-label={`${a.title}, ${a.artist}`} aria-current={on || undefined} title={`${a.title}, ${a.artist}`} data-song={song || undefined} data-of={song ? id : undefined} onClick={() => onPick(k)}>
+    <button type="button" className={`flat deck-small${on ? ' on' : ''}${again ? ' again' : ''}`} style={{ left, width: cell }} aria-label={`${a.title}, ${a.artist}`} aria-current={on || undefined} title={`${a.title}, ${a.artist}`} data-song={song || undefined} data-of={song ? id : undefined} onClick={() => onPick(k)}>
       <Cover album={a} size={cell} slot="small" />
       <span>{ms > 0 ? fmtLength(ms) : list ? `${list.length} tracks` : ' '}</span>
     </button>

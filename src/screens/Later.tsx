@@ -1,6 +1,6 @@
-import { useMemo, useState, type CSSProperties } from 'react';
+import { useMemo, useState, type CSSProperties, type PointerEvent } from 'react';
 import { album, shortTitle } from '../data/albums';
-import { dayName, logKept, pickDay, removeFromDay, removeKept } from '../data/actions';
+import { dayName, holdLog, logKept, pickDay, removeFromDay, removeKept, toggleLater } from '../data/actions';
 import { addDays, fmtDay, fmtLong, parseKey, weekdayShort, YEAR_END } from '../data/dates';
 import { useMedia, useSize } from '../data/media';
 import { usePref } from '../data/prefs';
@@ -24,7 +24,8 @@ import { addAlbums } from '../sheets/Sheets';
 import { openPick, usePickSoon } from './Pick';
 import { TheirLater } from './TheirLater';
 
-// Places for the drag: `d:<day>`, `a:<album>` in the grid, `r:<album>` in the reserve, `none`, the grid itself, and `any`, the plus that opens the calendar.
+// Places for the drag: `d:<day>`, `a:<album>` in the grid, `r:<album>` in the reserve, `p:<album>` your friend picked, `none` and
+// `reserve`, those two as a whole, and `any`, the plus that opens the calendar.
 const NONE = 'none';
 const ANY = 'any';
 const dayIn = (place: string) => (place.startsWith('d:') ? place.slice(2) : null);
@@ -68,7 +69,7 @@ function MyLater() {
   const { state, ready } = useData();
   usePickSoon(state);
   const { bp, w } = useSize();
-  const mouse = useMedia('(hover: hover)');
+  const mouse = useMedia('(any-hover: hover)');
   const [editing, setEditing] = useState(false);
   const search = useAlbumSearch();
   const me = state.me;
@@ -94,8 +95,19 @@ function MyLater() {
   // Hold an album and drop it on a day, or a planned one on another day or back among the ones without. Whatever was on
   // that day takes the place the first one had.
   const { drag, onPointerDown } = useDragSwap({
-    // One that's rated has a day for good, and only gives it up for another.
-    canDrop: (from, to) => (to === NONE ? from.startsWith('d:') && !ahead.has(from.slice(2)) : to === ANY || (!!dayIn(to) && (from.startsWith('d:') || !ahead.has(dayIn(to)!)))),
+    from: (id) => {
+      const day = [...planned].find(([, x]) => x === id)?.[0];
+      return day ? `d:${day}` : kept.some((x) => x.albumId === id) ? `r:${id}` : undated.some((x) => x.albumId === id) ? `a:${id}` : `p:${id}`;
+    },
+    // One that's rated has a day or is in reserve. What goes in reserve you've heard: without a rating yet, it asks for that first.
+    canDrop: (from, to) => {
+      const rated = from.startsWith('r:') || ahead.has(dayIn(from) ?? '');
+      if (to === ANY) return true;
+      if (to === NONE) return !rated && !from.startsWith('a:');
+      if (to === RESERVE) return !from.startsWith('r:') && reserving(today) && kept.length < RESERVED;
+      if (to.startsWith('r:')) return rated && from.startsWith('d:');
+      return !!dayIn(to) && (from.startsWith('d:') || rated || !ahead.has(dayIn(to)!));
+    },
     onDrop: (from, to) => {
       const undo = undoPoint();
       const day = dayIn(to);
@@ -114,13 +126,25 @@ function MyLater() {
         } else pickDay(id);
         return { mine: ANY };
       }
+      if (to === RESERVE && !moved) {
+        openSheet({ kind: 'log', albumId: id, date: RESERVE });
+        return { mine: 'log' };
+      }
+      // Rated, for a day to come: it goes in reserve, or changes places with one that's there.
+      const [log, out] = to === RESERVE ? [moved, undefined] : to.startsWith('r:') ? [moved, keptIn(to)] : k ? [ahead.get(day!), k] : [];
+      if (log) {
+        holdLog(log, out);
+        toast(out ? `Swapped with ${fmtDay(log.date)}` : 'In reserve', undo);
+        return k ? { mine: to, theirs: `r:${log.albumId}` } : { mine: `r:${log.albumId}`, theirs: out && from };
+      }
       if (k && day) {
         const other = plannedOn(day);
         logKept(k, day);
         return { mine: to, theirs: other && `a:${other}` };
       }
       if (!day) {
-        removeFromDay(id);
+        if (was) removeFromDay(id);
+        else toggleLater(id);
         return { mine: `a:${id}` };
       }
       const other = plannedOn(day) ?? ahead.get(day)?.albumId;
@@ -146,7 +170,7 @@ function MyLater() {
     toast(`Removed ${fmtDay(day)}`, () => setSkipped(was));
   };
 
-  const title = drag ? (overDay ? fmtLong(overDay) : over === NONE ? 'No day' : over === ANY ? 'Pick a day' : 'Listen later') : 'Listen later';
+  const title = drag ? (overDay ? fmtLong(overDay) : over === NONE ? 'No day' : over === RESERVE || over?.startsWith('r:') ? 'Reserve' : over === ANY ? 'Pick a day' : 'Listen later') : 'Listen later';
   const some = planned.size + ahead.size + undated.length + kept.length > 0;
   const bar = (
     <TitleBar title={title}>
@@ -202,14 +226,14 @@ function MyLater() {
   const spot = fiveGrid(bp, half).cell;
   const five = starsUnder(spot, wide ? 15 : 14);
   const reserve = (reserving(today) || kept.length > 0) && (
-    <section aria-label="Reserve">
+    <section aria-label="Reserve" data-drag-id={RESERVE} className={`reserve${over === RESERVE ? ' over' : ''}`}>
       <div className="sec" style={{ paddingInline: pad }}><h2 className="h-24">Reserve</h2></div>
       <div className="covers five" style={{ '--n': RESERVED, gap: grid.gap, padding: `0 ${pad}px` } as CSSProperties}>
         {kept.map((k) => {
           const a = album(k.albumId);
           const place = `r:${a.id}`;
           return (
-            <div key={k.id} data-drag-id={place} className={`later-cell${drag?.id === place ? ' src' : ''}`}>
+            <div key={k.id} data-drag-id={place} className={`later-cell${drag?.id === place ? ' src' : ''}${over === place ? ' over' : ''}`}>
               <button type="button" className="flat" aria-label={`${a.title}, ${a.artist}`} title={`${a.title}\n${a.artist}`} onPointerDown={press(place)} onClick={() => !editing && openSheet({ kind: 'log', albumId: a.id })}><Cover album={a} px={Math.max(90, spot)} slot="kept" /><Stars rating={k.rating} size={five} /></button>
               {(editing || (mouse && !drag)) && <button type="button" className={`x-box${editing ? '' : ' on-hover'}`} aria-label={`Remove ${a.title}`} title="Remove" onClick={() => removeKept(k)}><span><Icon name="x" size={18} stroke={2.6} /></span></button>}
             </div>
@@ -242,7 +266,7 @@ function MyLater() {
 
   return (
     <Page bar={bar} className={wide ? 'later wide' : 'later'} left={left}>
-      <Picks recs={picks} w={w} left={wide ? left : 0}>{(r, width) => <Pick key={r.id} rec={r} w={width} big={bp !== 'phone'} />}</Picks>
+      <Picks recs={picks} w={w} left={wide ? left : 0}>{(r, width) => <Pick key={r.id} rec={r} w={width} big={bp !== 'phone'} src={drag?.id === `p:${r.albumId}`} onPointerDown={press(`p:${r.albumId}`)} />}</Picks>
       {wide ? <div className="later-cols">{coming}<div className="later-side">{reserve}{waiting}</div>{line}</div> : <>{coming}{reserve}{waiting}</>}
       <Settles what=".sec, .day-row, .no-days, .later-cell, .add-tile, .pick-block" of={[...picks.map((r) => r.id), ...days.map((d) => `${d} ${ahead.get(d)?.id ?? planned.get(d)}`), ...kept.map((k) => k.id), ...undated.map((i) => i.id)].join()} />
       {drag && <div className={`any-day${over === ANY ? ' over' : ''}`} data-drag-id={ANY} data-drag-dock=""><Icon name="plus" size={26} stroke={2.4} />Pick a day</div>}
@@ -251,7 +275,7 @@ function MyLater() {
 }
 
 /** Something your friend picked for you, to save, log or pass on. */
-function Pick({ rec, w, big }: { rec: Rec; w: number; big: boolean }) {
+function Pick({ rec, w, big, src, onPointerDown }: { rec: Rec; w: number; big: boolean; src: boolean; onPointerDown?: (e: PointerEvent<HTMLElement>) => void }) {
   const { state } = useData();
   const a = album(rec.albumId);
   const friend = userName(friendOf(state.me));
@@ -260,5 +284,5 @@ function Pick({ rec, w, big }: { rec: Rec; w: number; big: boolean }) {
     passRec(a.id);
     toast(`Passed on ${shortTitle(a.title)}`, undo);
   };
-  return <PickBlock rec={rec} who={friend} label={`${friend} picked ${a.title}`} w={w} big={big} end={<IconButton icon="x" size={20} label={`Pass on ${a.title}`} onClick={pass} />} />;
+  return <PickBlock rec={rec} who={friend} label={`${friend} picked ${a.title}`} w={w} big={big} place={`p:${a.id}`} src={src} onPointerDown={onPointerDown} end={<IconButton icon="x" size={20} label={`Pass on ${a.title}`} onClick={pass} />} />;
 }

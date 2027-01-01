@@ -6,7 +6,7 @@ import { setPrefs, usePref } from '../data/prefs';
 import { counting } from '../data/stats';
 import { friendJoined, friendOf, isHidden, openSheet, todayKey, useData, userName } from '../data/store';
 import type { Log } from '../data/types';
-import { back } from '../router';
+import { back, toTop } from '../router';
 import { FavRow } from '../components/FavRow';
 import { PlayIcon } from '../components/Icon';
 import { BackBar, Page } from '../components/Page';
@@ -43,7 +43,7 @@ export function Tracks() {
 
   const bar = (
     <BackBar title={phone ? 'Tracks' : 'Favourite tracks'} onBack={() => back('/stats')}>
-      {friendJoined() && <Words label="Whose tracks" value={who === me ? 'me' : 'friend'} onChange={(v) => { setPrefs({ statsFriend: v === 'friend', libraryWho: v, librarySort: '', libraryRating: null, libraryMood: null }); window.scrollTo(0, 0); }} options={[{ id: 'me', text: 'You' }, { id: 'friend', text: userName(friend) }]} />}
+      {friendJoined() && <Words label="Whose tracks" value={who === me ? 'me' : 'friend'} onChange={(v) => { setPrefs({ statsFriend: v === 'friend', libraryWho: v, librarySort: '', libraryRating: null, libraryMood: null }); toTop(); }} options={[{ id: 'me', text: 'You' }, { id: 'friend', text: userName(friend) }]} />}
     </BackBar>
   );
   const size = phone ? Math.min(124, w * 0.318) : 150;

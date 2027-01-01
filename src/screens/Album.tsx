@@ -5,6 +5,7 @@ import { useSaw } from '../data/front';
 import { lineWidth } from '../data/fit';
 import { yearAndGenres } from '../data/genres';
 import { albumLyrics } from '../data/lyrics';
+import { usePanel } from '../data/inPanel';
 import { useSize } from '../data/media';
 import { dayName, pickDay, removeFromDay, toggleLater } from '../data/actions';
 import { openTalk } from '../data/draft';
@@ -28,6 +29,7 @@ import { BackBox } from './Post';
 export function AlbumScreen({ id }: { id: string }) {
   const { state } = useData();
   const { bp, w, h } = useSize();
+  const panel = usePanel();
   const [left, line] = useSplit('album', w, 'How wide the cover is');
   useSaw(id);
   const a = album(id);
@@ -60,7 +62,7 @@ export function AlbumScreen({ id }: { id: string }) {
           {about}
         </div>
         <div className="split-half talk">
-          <div className="album-head">{title(w - left - 56, 150, 72, 48)}<div className="album-by">{by}</div><Actions a={a} known={known} size={22} room={w - left} /></div>
+          <div className="album-head">{title(w - left - 56 - (panel?.many ? 40 : 0), 150, 72, 48)}<div className="album-by">{by}</div><Actions a={a} known={known} size={22} room={w - left} /></div>
           <div className="talk-scroll">{known && <AlbumTracks album={a} />}</div>
           {log}
         </div>
@@ -71,12 +73,14 @@ export function AlbumScreen({ id }: { id: string }) {
   }
   if (bp === 'tablet') {
     const cover = Math.round(Math.min(400, w * 0.55));
+    const under = w < 760; // too narrow for all four beside it
     return (
       <Page noTabs color={a.cover.bg} over past={cover - 90} bar={<BackBar title={a.title} late onBack={goBack} />} foot={log}>
         <div className="album-top">
           <Cover album={a} size={cover} slot="post" />
-          <div className="album-side">{title(w - cover - 40, Math.max(80, cover - 282), 56, 40)}<div className="album-by stacked">{by}</div><div className="to-end"><Actions a={a} known={known} size={22} /></div></div>
+          <div className="album-side">{title(w - cover - 40, under ? cover - 190 : Math.max(80, cover - 282), 56, 40)}<div className="album-by stacked">{by}</div>{!under && <div className="to-end"><Actions a={a} known={known} size={22} /></div>}</div>
         </div>
+        {under && <Actions a={a} known={known} size={20} />}
         {about}
         {known && <AlbumTracks album={a} />}
         {settles}

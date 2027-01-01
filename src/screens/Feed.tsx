@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { usePref } from '../data/prefs';
 import { logWhen } from '../data/dates';
 import { fitText, fitTitle } from '../data/fit';
+import { usePanel } from '../data/inPanel';
 import { useSize } from '../data/media';
 import { friendOf, openSheet, todayKey, useData, userName } from '../data/store';
 import { Cover } from '../components/Cover';
@@ -20,6 +21,8 @@ export function Feed() {
   const friend = friendOf(me);
   const [filter, setFilter] = usePref('feedFilter');
   const phone = bp === 'phone';
+  const panel = usePanel();
+  const alone = phone && !panel; // in a panel there's a menu beside it
 
   const logs = useMemo(() => state.logs
     .filter((l) => filter === 'both' || (filter === 'me' ? l.userId === me : l.userId === friend))
@@ -30,7 +33,7 @@ export function Feed() {
   const bar = (
     <TitleBar title="Feed">
       <Words label="Whose logs" value={filter} onChange={setFilter} options={[{ id: 'both', text: 'Both' }, { id: 'friend', text: userName(friend) }, { id: 'me', text: 'You' }]} />
-      {phone && <><TalkButton /><BellButton /></>}
+      {alone && <><TalkButton /><BellButton /></>}
     </TitleBar>
   );
 

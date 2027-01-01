@@ -5,8 +5,9 @@
 // - Pages opened from a tab (comments, search, settings) are a frame that ends where the keyboard starts, with the
 //   scrolling inside it. The page behind has nowhere to go, so the bars stay put (holdFrame).
 
+import { byTouch as touch } from './pointer';
+
 const root = document.documentElement;
-const touch = () => window.matchMedia('(pointer: coarse)').matches;
 /** A phone or tablet, where a field brings up a keyboard on the screen. A computer with a touchscreen can pass for one, but has real keys. */
 export const typesOnScreen = /iPhone|iPad|iPod|Android/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
