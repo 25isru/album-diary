@@ -3,8 +3,9 @@ import { shortTitle } from './titles';
 import { knownAlbum } from './albums';
 import { madeAt } from './inbox';
 import type { Reaction } from './reactions';
+import { stickerSays } from './stickers';
 import type { Attach } from './store';
-import type { State, UserId } from './types';
+import type { State, Stuck, UserId } from './types';
 
 export interface Line {
   id: string;
@@ -12,7 +13,7 @@ export interface Line {
   at: string;
   text: string;
   /** What came with it. */
-  send?: Attach;
+  send?: Attach | Stuck;
   /** The log it was said about. */
   about?: string;
   re?: string;
@@ -49,12 +50,27 @@ export function timeline(s: State, older: boolean): Line[] {
   return lines;
 }
 
-const titleOf = (albumId: string | undefined) => shortTitle((albumId && knownAlbum(albumId)?.title) || 'an album');
+export const titleOf = (albumId: string | undefined) => shortTitle((albumId && knownAlbum(albumId)?.title) || 'an album');
+/** The album a message is about, or came with. */
+export const albumOf = (s: State, l: Line): string | undefined => (l.send && 'albumId' in l.send ? l.send.albumId : s.logs.find((x) => x.id === l.about)?.albumId);
+
+/** What you two had to do with last, the newest first: what you logged, and what you talked about. */
+export function lastAlbums(s: State): string[] {
+  const logs = new Map(s.logs.map((l) => [l.id, l.albumId]));
+  const at: [string, string | undefined][] = [
+    ...s.logs.map((l): [string, string] => [l.createdAt, l.albumId]), ...s.recs.map((r): [string, string] => [r.createdAt, r.albumId]),
+    ...s.comments.map((c): [string, string | undefined] => [c.createdAt, logs.get(c.logId)]),
+    ...s.messages.map((m): [string, string | undefined] => [m.createdAt, m.send && 'albumId' in m.send ? m.send.albumId : undefined])
+  ];
+  return [...new Set(at.filter((x): x is [string, string] => !!x[1]).sort((a, b) => (a[0] < b[0] ? 1 : -1)).map((x) => x[1]))];
+}
+
 /** What it says in a few words: what was written, or else what was sent. */
 export function gist(s: State, { text, send }: Pick<Line, 'text' | 'send'>): string {
   if (text) return text.replace(/\s+/g, ' ');
   if (send?.kind === 'song') return send.track;
   if (send?.kind === 'photo') return 'Photo';
+  if (send?.kind === 'sticker') return stickerSays(send.name, titleOf(send.albumId));
   return titleOf(send?.kind === 'album' ? send.albumId : s.logs.find((l) => send?.kind === 'log' && l.id === send.logId)?.albumId);
 }
 

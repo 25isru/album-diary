@@ -6,7 +6,7 @@ import { focusSay, getDraft, setDraft } from '../data/draft';
 import { inFront, onFront } from '../data/front';
 import { ALL_REACTIONS, REACTIONS } from '../data/reactions';
 import { dismissToast, friendJoined, friendOf, heardAll, newTalk, olderMessages, react, toast, toastHas, todayKey, undoPoint, unsay, useData, useOlder, userName } from '../data/store';
-import { gist, timeline, type Line } from '../data/talk';
+import { albumOf, gist, timeline, type Line } from '../data/talk';
 import { norm } from '../data/titles';
 import type { Album, Log, State } from '../data/types';
 import { useTyping } from '../data/typing';
@@ -157,9 +157,9 @@ function Find({ lines, state, leaving, onPick, onClose }: { lines: Line[]; state
   if (term) {
     for (let i = lines.length - 1; i >= 0 && found.length < 100; i--) {
       const l = lines[i];
-      const id = l.send?.kind === 'album' || l.send?.kind === 'song' ? l.send.albumId : state.logs.find((x) => x.id === l.about)?.albumId;
+      const id = albumOf(state, l);
       const a = id && album(id);
-      if (norm([l.text, l.send?.kind === 'song' && l.send.track, a && `${a.title} ${a.artist}`].filter(Boolean).join(' ')).includes(term)) found.push(l);
+      if (norm([l.text, l.send?.kind === 'song' && l.send.track, l.send?.kind === 'sticker' && gist(state, { text: '', send: l.send }), a && `${a.title} ${a.artist}`].filter(Boolean).join(' ')).includes(term)) found.push(l);
     }
   }
   const today = todayKey();
@@ -168,7 +168,7 @@ function Find({ lines, state, leaving, onPick, onClose }: { lines: Line[]; state
       <div className="dm-over-top"><Field value={q} onChange={setQ} placeholder="Search messages" autoFocus /><IconButton icon="x" label="Close search" onClick={onClose} /></div>
       <div className="dm-over-scroll scrolls">
         {found.map((l) => {
-          const id = l.send?.kind === 'album' || l.send?.kind === 'song' ? l.send.albumId : state.logs.find((x) => x.id === l.about)?.albumId;
+          const id = albumOf(state, l);
           return (
             <button key={l.id} type="button" className="dm-hit" onClick={() => onPick(l.id)}>
               {id && <Cover album={album(id)} size={48} />}

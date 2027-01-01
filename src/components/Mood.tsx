@@ -4,6 +4,7 @@ import { useSize } from '../data/media';
 import { todayKey } from '../data/store';
 import { tone, toneVars } from '../data/tone';
 import type { Album, Log, Mood } from '../data/types';
+import { sized } from './drawn';
 import { Icon } from './Icon';
 import { Sheet } from './Sheet';
 import { Title } from './Title';
@@ -29,16 +30,6 @@ export const lineOn = (c: string) => {
   const t = tone(c);
   return t.ink === '#ffffff' ? t.soft : c;
 };
-
-/** Makes a canvas `w` by `h`, sharp. */
-export function sized(v: HTMLCanvasElement, w: number, h: number) {
-  const k = Math.min(3, window.devicePixelRatio || 1);
-  v.width = Math.round(w * k);
-  v.height = Math.round(h * k);
-  const c = v.getContext('2d')!;
-  c.setTransform(k, 0, 0, k, 0, 0);
-  return c;
-}
 
 /** The room her head needs, whatever face she pulls. Her ears go up to 37 from the middle. */
 const W = 67;

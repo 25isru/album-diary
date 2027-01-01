@@ -5,6 +5,7 @@ import { clock } from './demo';
 import albums from './demoAlbums.json';
 import { tidy } from './mood';
 import type { Reaction } from './reactions';
+import { hasAlbum, type StickerName } from './stickers';
 import { TONE_VERSION } from './tone';
 import type { Album, Comment, Kept, LaterItem, Log, Message, Mood, Rec, Sign, State, UserId } from './types';
 
@@ -191,9 +192,9 @@ const NOTES = ['you’ll love the drums on this', 'trust me on this one', 'for a
  */
 const CHATS = [
   ['a: what are you on today', 'b: haven’t picked yet', 'b: something short', 'a: * this and then the rest of it', 'b: ok that’s the plan{heart}'],
-  ['a: *', 'a: on repeat since 9', 'b: you’re going to ruin it for yourself', 'a: already ruined. still going{laugh}'],
+  ['a: *', 'a: on repeat since 9', 'b: you’re going to ruin it for yourself', 'a: already ruined. still going{laugh}', 'a: <dance>'],
   ['a: i just realised neither of us has done any country', 'b: neither of us has done any country on purpose{laugh}', 'a: tomorrow. both of us', 'b: ugh fine'],
-  ['a: train’s late so that’s a double album then', 'b: silver lining', 'a: disc two is all demos', 'b: [2] nooo{cry}'],
+  ['a: train’s late so that’s a double album then', 'b: silver lining', 'a: disc two is all demos', 'b: [2] nooo{cry}', 'b: <sleep>'],
   ['a: how do you have time for 70 minutes on a monday', 'b: dishes', 'b: so many dishes{laugh}'],
   ['a: *', 'b: WHAT', 'b: how have you never sent me this{gasp}', 'a: i sent you this in march', 'b: i’m sending it back to you now as a new thing'],
   ['a: you awake', 'b: no', 'a: good. the last song. headphones. lights off', 'b: ok', 'b: ok wow{heart}'],
@@ -201,28 +202,28 @@ const CHATS = [
   ['a: we should do one the same night sometime', 'b: like at the same time?', 'a: press play at nine', 'b: i’m in{heart}'],
   ['a: my neighbour is learning the trumpet', 'b: log it', 'a: 2½{laugh}'],
   ['a: is it weird to skip the hit', 'b: very', 'a: i’ve heard it four hundred times', 'b: so has everyone. that’s the deal{side}'],
-  ['a: *', 'a: the drums at the end!!', 'b: i just put it on', 'b: ok the drums at the end{heart}'],
-  ['a: i’m going to be so behind this week', 'b: just do eps', 'a: that’s cheating', 'b: it’s in the rules', 'a: we don’t have rules', 'b: [4] exactly{laugh}'],
-  ['b: did you fall asleep to it', 'a: it’s ambient. that’s a compliment{sleep}'],
-  ['a: who gave you the right to give that a 3', 'b: my ears', 'a: take them back to the shop{rage}'],
-  ['a: 😭😭', 'b: what', 'a: they’re not touring here', 'b: nooo', 'b: road trip then'],
+  ['a: *', 'a: the drums at the end!!', 'b: i just put it on', 'b: ok the drums at the end{heart}', 'b: <listen>'],
+  ['a: i’m going to be so behind this week', 'b: just do eps', 'a: that’s cheating', 'b: it’s in the rules', 'a: we don’t have rules', 'b: [4] exactly{laugh}', 'b: <hungry>'],
+  ['b: did you fall asleep to it', 'a: it’s ambient. that’s a compliment{sleep}', 'a: <sleep>'],
+  ['a: who gave you the right to give that a 3', 'b: my ears', 'a: take them back to the shop{rage}', 'a: <shred>'],
+  ['a: 😭😭', 'b: what', 'a: they’re not touring here', 'b: nooo', 'b: road trip then', 'a: <run>{heart}'],
   ['a: ok best album cover so far this year', 'b: easily the one with the dog', 'a: there’s no dog on it', 'b: [1] look again', 'a: oh my god{gasp}'],
-  ['a: i can’t do another live album', 'b: nobody’s making you', 'a: you sent me two', 'b: gently suggested{side}'],
-  ['a: * for the walk home', 'b: perfect timing, just got my coat{heart}'],
+  ['a: i can’t do another live album', 'b: nobody’s making you', 'a: you sent me two', 'b: gently suggested{side}', 'a: <push>{laugh}'],
+  ['a: * for the walk home', 'b: perfect timing, just got my coat{heart}', 'b: <run>'],
   ['a: my mum asked what a noise rock is', 'b: what did you say', 'a: i played her nine seconds', 'b: brave{laugh}'],
-  ['a: we’re going to miss this when it’s over', 'b: we can just keep going', 'a: true. nobody’s stopping us{heart}'],
+  ['a: we’re going to miss this when it’s over', 'b: we can just keep going', 'a: true. nobody’s stopping us{heart}', 'b: <hug>'],
   ['a: name one album from before 1960', 'b: don’t test me', 'b: * there', 'a: respect{gasp}'],
-  ['a: i put it on at the party', 'b: and', 'a: someone asked if the speaker was broken{laugh}', 'b: that means it’s good'],
+  ['a: i put it on at the party', 'b: and', 'a: someone asked if the speaker was broken{laugh}', 'b: that means it’s good', 'b: <show>'],
   ['a: have you noticed you only give 5s on sundays', 'b: i’m in a better mood on sundays', 'a: scientific', 'b: very{laugh}'],
   ['a: what was that one you played me in the car', 'b: which car', 'a: the blue one. it rained. there was a flute', 'b: * ?', 'a: YES{heart}'],
   ['a: it’s snowing', 'b: then you know what to put on', 'a: already on'],
   ['a: do you ever just want silence', 'b: that’s an album too', 'a: don’t you dare{rage}'],
   ['a: 14 songs and every one of them is about the same guy', 'b: must be some guy', 'a: he sounds awful{laugh}'],
-  ['a: ok i was wrong about the last one you sent', 'b: say it again', 'a: no', 'b: screenshotted{laugh}'],
+  ['a: ok i was wrong about the last one you sent', 'b: say it again', 'a: no', 'b: screenshotted{laugh}', 'a: <sulk>{laugh}'],
   ['a: when’s your exam', 'b: thursday', 'a: then nothing with words until friday', 'b: * studying to this', 'a: perfect{heart}'],
   ['a: i need something loud', 'b: how loud', 'a: neighbours loud', 'b: *', 'a: thank you. sorry to the neighbours{rage}'],
   ['b: i dreamt you gave a 5 to a christmas album', 'a: that’s a nightmare', 'b: you were so happy{gasp}'],
-  ['a: 👀', 'b: what', 'a: nothing. log yours first{side}'],
+  ['a: 👀', 'b: what', 'a: nothing. log yours first{side}', 'a: <hungry>'],
   ['a: is there a word for when the second half is better', 'b: revenge{laugh}'],
   ['a: *', 'b: this sounds like a supermarket in the future', 'a: i know. isn’t it great{heart}'],
   ['a: half of my list is just things you said once in passing', 'b: that’s the nicest thing you’ve said to me', 'a: don’t get used to it{heart}'],
@@ -470,11 +471,21 @@ export function demoYear(me: UserId, friend: UserId): Year {
     }
     let t = `${day}T${pad(n ? c.int(9, 22) : 9)}:${pad(c.int(0, 40))}:${pad(c.int(0, 59))}`;
     const ids: string[] = [];
+    let had: string | undefined;
     for (const line of chat()) {
+      const [, sender, name, liked] = /^([ab]): <(\w+)>(?:\{(\w+)\})?$/.exec(line) ?? [];
+      if (sender) {
+        // What they were talking about, or else the last one the other logged.
+        const [by, them] = sender === 'a' ? [x, y] : [y, x];
+        const albumId = hasAlbum(name as StickerName) ? had ?? told.filter((q) => q.log.userId === them && q.log.date < day).at(-1)?.log.albumId : undefined;
+        if (albumId || !hasAlbum(name as StickerName)) talk.push({ id: `demo-stick-${n}`, userId: by, text: '', createdAt: t, send: { kind: 'sticker', name: name as StickerName, ...(albumId && { albumId }) }, ...(liked && { reacts: { [them]: liked as Reaction } }) });
+        continue;
+      }
       const [, who, to, song, words, face] = /^([ab]): (?:\[(\d)\] )?(\*)?\s?(.*?)(?:\{(\w+)\})?$/.exec(line)!;
       const by = who === 'a' ? x : y;
       const theirs = song ? loved(by, day) : [];
       const it = theirs.length ? c.of(theirs).log : null;
+      if (it) had = it.albumId;
       const id = `demo-talk-${n}-${ids.length}`;
       if (it || words) {
         talk.push({

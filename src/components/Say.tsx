@@ -1,25 +1,29 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { album } from '../data/albums';
 import { attachPhoto, focusSay, photoIn, setDraft, useDraft } from '../data/draft';
 import { keyboardHeight, swapKeyboard, typesOnScreen } from '../data/keyboard';
 import { useTracks } from '../data/music';
 import { TEXT_MAX, photoUrl, reword, say, useData, userName, type Attach } from '../data/store';
 import { searchSongs, type Song } from '../data/songs';
-import { gist, timeline } from '../data/talk';
+import { ALL_STICKERS, hasAlbum, type StickerName } from '../data/stickers';
+import { albumOf, gist, lastAlbums, timeline, type Line } from '../data/talk';
 import { AMBER, toneVars } from '../data/tone';
 import type { Album, State } from '../data/types';
 import { sayTyping } from '../data/typing';
 import { AlbumRow, byLine, Field, useAlbumSearch } from './AlbumPicker';
 import { Cover } from './Cover';
 import { Icon } from './Icon';
-import { Around, calm, EASE, lands, leave, move, takesOff, useLeaving } from './moves';
+import { Around, calm, EASE, lands, leave, move, Moves, takesOff, useLeaving } from './moves';
+import { STUCK } from './Said';
 import { Title } from './Title';
 import { useCloses } from './Sheet';
+import { HerFace, Sticker, throwIt } from './Sticker';
 import { PlayButton } from './Tracks';
 import { Bone, BoneRow, Empty, IconButton, Stars } from './ui';
 import { flyTo } from './useDragSwap';
 
-// Writing a message, and choosing what goes with it: a whole album, one of its songs, your log of it, or a photo.
+// Writing a message, and choosing what goes with it: a whole album, one of its songs, your log of it, or a photo. Or sending
+// a sticker of Fiona instead.
 
 /** What you've had in your hands lately, both of you: the newest first. */
 function lately(s: State): string[] {
@@ -30,6 +34,8 @@ function lately(s: State): string[] {
   return [...new Set(at.map((x) => x[1]))].slice(0, 49);
 }
 
+/** Between the tiles. */
+const GAP = 4;
 /** How large the cover is on top of what you choose from. */
 const TOP = 124;
 const coverIn = (e: { currentTarget: Element }) => {
@@ -47,12 +53,13 @@ function take(attach: Attach, e?: { currentTarget: Element }) {
   focusSay();
 }
 
-/** Under the field, in the place of the keyboard. */
-function Tray({ h }: { h: number }) {
+/** Under the field, in the place of the keyboard. `swapped`: the other one was there just before. */
+function Tray({ h, swapped }: { h: number; swapped: boolean }) {
   const { state } = useData();
   const albums = useMemo(() => lately(state), [state.logs, state.recs, state.later]);
+  const [fades] = useState(swapped);
   return (
-    <div className="dm-tray scrolls" style={{ height: h }}>
+    <div className={`dm-tray scrolls${fades ? ' fades' : ''}`} style={{ height: h }}>
       <button type="button" className="field" onClick={() => setDraft({ pick: 'find' })}><Icon name="search" size={20} stroke={2.1} /><span>Any album or song</span></button>
       <div className="dm-tiles">
         <label className="dm-photo-tile"><Icon name="photo" size={26} stroke={1.9} /><b>Photo</b><input type="file" accept="image/*" aria-label="Photo" onChange={(e) => {
@@ -66,36 +73,93 @@ function Tray({ h }: { h: number }) {
   );
 }
 
-/** Any album or song there is. */
-function Find({ leaving }: { leaving: boolean }) {
+/** Her stickers, in the same place. On top, which album she gets. One tap sends one. */
+function Stickers({ h, swapped, re, onSend }: { h: number; swapped: boolean; re?: Line; onSend: (name: StickerName, albumId?: string) => void }) {
+  const { state } = useData();
+  const { hers } = useDraft();
+  const box = useRef<HTMLDivElement>(null);
+  const [fades] = useState(swapped);
+  const [w, setW] = useState(0);
+  useLayoutEffect(() => {
+    const look = () => setW(box.current!.clientWidth - 32);
+    look();
+    const watch = new ResizeObserver(look);
+    watch.observe(box.current!);
+    return () => watch.disconnect();
+  }, []);
+  // As it was when you opened it: they don't change places while you're choosing. What you're answering goes first.
+  const [covers, setCovers] = useState(() => [...new Set([re && albumOf(state, re), ...lastAlbums(state)].filter((x) => x !== undefined))].slice(0, 30));
+  const across = w > 560 ? Math.floor((w + GAP) / (116 + GAP)) : w < 300 ? 3 : 4;
+  const fits = across * 2 - 1;
+  const on = hers ?? covers[0];
+  if (hers && !covers.slice(0, fits).includes(hers)) setCovers([hers, ...covers.filter((x) => x !== hers)]);
+  // One you looked for comes from where you found it.
+  useLayoutEffect(() => {
+    const g = lands();
+    if (g) flyTo(g, box.current!.querySelector('.dm-hers [aria-pressed="true"] .cover'));
+  }, [hers]);
+  const size = Math.floor((w - GAP * (across - 1)) / across);
+  return (
+    <div ref={box} className={`dm-tray hers scrolls${fades ? ' fades' : ''}`} style={{ height: h, '--n': across } as CSSProperties}>
+      {w > 0 && (
+        <>
+          <Moves className="dm-hers" of={covers.slice(0, fits).join()}>
+            {covers.slice(0, fits).map((id) => <button key={id} type="button" className="flat" aria-label={album(id).title} title={album(id).title} aria-pressed={id === on} onClick={() => setDraft({ hers: id })}><Cover album={album(id)} px={48} /></button>)}
+            <button key="any" type="button" className="dm-hers-any" aria-label="Any album" title="Any album" onClick={() => setDraft({ pick: 'fiona-find' })}><Icon name="search" size={20} stroke={2.2} /></button>
+          </Moves>
+          <div className="dm-stick-tiles">
+            {ALL_STICKERS.filter((x) => on || !hasAlbum(x)).map((name) => {
+              const albumId = hasAlbum(name) ? on : undefined;
+              return (
+                <button key={name} type="button" className="dm-stick" onClick={(e) => {
+                  throwIt(e.currentTarget.querySelector('canvas'), name, albumId, STUCK);
+                  onSend(name, albumId);
+                }}><Sticker name={name} albumId={albumId} w={size} /></button>
+              );
+            })}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Any album or song there is. `hers`: only albums, for her to have in a sticker. */
+function Find({ leaving, hers }: { leaving: boolean; hers: boolean }) {
   const s = useAlbumSearch();
-  const back = () => setDraft({ pick: 'any' });
+  const what = hers ? 'Any album' : 'Any album or song';
+  const back = () => setDraft({ pick: hers ? 'fiona' : 'any' });
+  const tap = (a: Album) => (e: { currentTarget: Element }) => {
+    if (!hers) return choose(a.id, e);
+    takesOff(coverIn(e), 60);
+    setDraft({ pick: 'fiona', hers: a.id });
+  };
   useCloses(back, !leaving);
   const [songs, setSongs] = useState<Song[]>([]);
   const term = s.q.trim();
   useEffect(() => {
-    if (!term) return setSongs([]);
+    if (!term || hers) return setSongs([]);
     const ctl = new AbortController();
     const t = window.setTimeout(() => searchSongs(term, ctl.signal).then(setSongs, () => {}), 350);
     return () => {
       window.clearTimeout(t);
       ctl.abort();
     };
-  }, [term]);
+  }, [term, hers]);
   return (
-    <div className={`dm-over${leaving ? ' leaving' : ''}`} role="dialog" aria-label="Any album or song">
-      <div className="dm-over-top"><Field value={s.q} onChange={s.setQ} placeholder="Any album or song" autoFocus /><IconButton icon="x" label="Close" onClick={back} /></div>
+    <div className={`dm-over${leaving ? ' leaving' : ''}`} role="dialog" aria-label={what}>
+      <div className="dm-over-top"><Field value={s.q} onChange={s.setQ} placeholder={what} autoFocus /><IconButton icon="x" label="Close" onClick={back} /></div>
       <div className="dm-over-scroll scrolls" aria-busy={s.busy || undefined}>
         {term && s.busy && !s.results.length && [170, 130, 190, 240].map((w) => <BoneRow key={w} w={w} />)}
         {term && !s.busy && !s.asking && !s.results.length && !songs.length && <Empty title={s.failed ? 'Couldn’t search' : `Nothing called “${term}”`} top={80}>{s.failed && <button type="button" className="btn" onClick={s.retry}>Try again</button>}</Empty>}
-        {term && s.results.slice(0, 5).map((a) => <AlbumRow key={a.id} a={a} sub={byLine(a)} onClick={(e) => choose(a.id, e)} />)}
+        {term && s.results.slice(0, 5).map((a) => <AlbumRow key={a.id} a={a} sub={byLine(a)} onClick={tap(a)} />)}
         {term && songs.length > 0 && (
           <>
             <h2 className="list-head">Songs</h2>
             {songs.map((x) => <AlbumRow key={x.albumId + x.track} a={{ ...album(x.albumId), title: x.track }} sub={album(x.albumId).artist} onClick={(e) => take({ kind: 'song', ...x }, e)}><PlayButton albumId={x.albumId} name={x.track} /></AlbumRow>)}
           </>
         )}
-        {term && s.results.slice(5).map((a) => <AlbumRow key={a.id} a={a} sub={byLine(a)} onClick={(e) => choose(a.id, e)} />)}
+        {term && s.results.slice(5).map((a) => <AlbumRow key={a.id} a={a} sub={byLine(a)} onClick={tap(a)} />)}
       </div>
     </div>
   );
@@ -207,11 +271,15 @@ export function Say({ dropping, onSaid, children }: { dropping?: 'far' | 'near';
   const d = useDraft();
   const field = useRef<HTMLTextAreaElement>(null);
   const foot = useRef<HTMLDivElement>(null);
-  const [tray, setTray] = useState(320);
+  const [high, setHigh] = useState(320);
   const to = d.re ?? d.edit;
   const line = to ? timeline(state, false).find((l) => l.id === to) : undefined;
   const ready = !d.busy && (!!d.text.trim() || !!d.attach || (!!d.edit && !!line?.send));
-  const up = d.pick === 'any' || d.pick === 'find';
+  /** What's in the place of the keyboard. */
+  const tray = d.pick === 'any' || d.pick === 'find' ? 'any' : d.pick === 'fiona' || d.pick === 'fiona-find' ? 'fiona' : undefined;
+  const up = !!tray;
+  const before = useRef(tray);
+  useEffect(() => { before.current = tray; }, [tray]);
   const sends = useLeaving(ready, 120);
   /** The keyboard is taking the place of what's going, or the other way around: then nothing moves. */
   const still = useRef(false);
@@ -230,9 +298,16 @@ export function Say({ dropping, onSaid, children }: { dropping?: 'far' | 'near';
     setDraft(null);
     if (!d.edit) onSaid();
   };
+  const stick = (name: StickerName, albumId?: string) => {
+    say('', { kind: 'sticker', name, ...(albumId && { albumId }) }, d.re);
+    setDraft(null);
+    onSaid();
+    if (!typesOnScreen) focusSay();
+  };
   /** The keyboard and the tray are as tall as each other, so one takes the place of the other and nothing moves. */
-  const swap = (e: { preventDefault: () => void }) => {
+  const swap = (to: 'any' | 'fiona') => (e: { preventDefault: () => void }) => {
     e.preventDefault();
+    if (up && tray !== to) return setDraft({ pick: to, hers: undefined });
     const frame = foot.current!.closest<HTMLElement>('.frame');
     if (frame) swapKeyboard(frame);
     still.current = typesOnScreen && (up || !!frame?.classList.contains('typing'));
@@ -243,11 +318,11 @@ export function Say({ dropping, onSaid, children }: { dropping?: 'far' | 'near';
       return;
     }
     // The demo's bar is under it, and the keyboard covers that one too.
-    setTray(frame ? keyboardHeight(window.innerHeight) - (document.querySelector<HTMLElement>('.strip')?.offsetHeight ?? 0) : 320);
+    setHigh(frame ? keyboardHeight(window.innerHeight) - (document.querySelector<HTMLElement>('.strip')?.offsetHeight ?? 0) : 320);
     // At the very moment the keyboard lets go of the page (keyboard.ts), or the field is at the bottom in between.
-    const tray = () => setDraft({ pick: 'any' });
-    if (frame?.classList.contains('typing') && document.activeElement === field.current) frame.addEventListener('letgo', tray, { once: true });
-    else window.setTimeout(tray, 0);
+    const open = () => setDraft({ pick: to, hers: undefined });
+    if (frame?.classList.contains('typing') && document.activeElement === field.current) frame.addEventListener('letgo', open, { once: true });
+    else window.setTimeout(open, 0);
     field.current?.blur();
   };
 
@@ -272,11 +347,11 @@ export function Say({ dropping, onSaid, children }: { dropping?: 'far' | 'near';
       {d.busy && <div className="dm-with"><span className="dm-wait"><span className="spin" style={{ width: 22, height: 22 }} /></span><b>Photo</b></div>}
       {d.attach && <Goes attach={d.attach} />}
       <form className="dm-say" onSubmit={(e) => { e.preventDefault(); send(); }}>
-        <button type="button" className="ib dm-plus" aria-label={up ? 'Close' : 'Send an album, a song or a photo'} title={up ? 'Close' : 'Send an album, a song or a photo'} aria-expanded={up} disabled={!!d.edit} onMouseDown={(e) => e.preventDefault()} onClick={swap}><Icon name="plus" size={26} stroke={2.3} /></button>
+        <button type="button" className="ib dm-plus" aria-label={tray === 'any' ? 'Close' : 'Send an album, a song or a photo'} title={tray === 'any' ? 'Close' : 'Send an album, a song or a photo'} aria-expanded={tray === 'any'} disabled={!!d.edit} onMouseDown={(e) => e.preventDefault()} onClick={swap('any')}><Icon name="plus" size={26} stroke={2.3} /></button>
         <span className="grow" data-text={`${d.text || 'Message'}\u200b`}>
           <textarea ref={field} rows={1} aria-label="Message" placeholder="Message" value={d.text} maxLength={TEXT_MAX} enterKeyHint={typesOnScreen ? undefined : 'send'} autoComplete="off"
             onFocus={() => {
-              if (d.pick !== 'any') return;
+              if (d.pick !== 'any' && d.pick !== 'fiona') return;
               const frame = foot.current!.closest<HTMLElement>('.frame');
               if (frame) swapKeyboard(frame);
               still.current = typesOnScreen;
@@ -299,10 +374,14 @@ export function Say({ dropping, onSaid, children }: { dropping?: 'far' | 'near';
               if (!e.repeat) send();
             }} />
         </span>
-        {/* Tapping it keeps the field in use, so the keyboard stays for the next one. */}
-        {sends.it && <button type="submit" className={`dm-send${sends.leaving ? ' leaving' : ''}`} disabled={sends.leaving} aria-label={d.edit ? 'Save' : 'Send'} onMouseDown={(e) => e.preventDefault()}><span><Icon name={d.edit ? 'check' : 'up'} size={22} stroke={2.7} /></span></button>}
+        {/* Her stickers, or sending what you wrote. Tapping that keeps the field in use, so the keyboard stays for the next one. */}
+        <span className="dm-last">
+          <button type="button" className={`dm-fiona${ready || d.edit ? ' away' : ''}`} aria-label={tray === 'fiona' ? 'Close' : 'Stickers'} title={tray === 'fiona' ? 'Close' : 'Stickers'} aria-expanded={tray === 'fiona'} disabled={ready || !!d.edit} onMouseDown={(e) => e.preventDefault()} onClick={swap('fiona')}><HerFace open={tray === 'fiona'} /></button>
+          {sends.it && <button type="submit" className={`dm-send${sends.leaving ? ' leaving' : ''}`} disabled={sends.leaving} aria-label={d.edit ? 'Save' : 'Send'} onMouseDown={(e) => e.preventDefault()}><span><Icon name={d.edit ? 'check' : 'up'} size={22} stroke={2.7} /></span></button>}
+        </span>
       </form>
-      {up && <Tray h={tray} />}
+      {tray === 'any' && <Tray h={high} swapped={!!before.current} />}
+      {tray === 'fiona' && <Stickers h={high} swapped={!!before.current} re={d.re ? line : undefined} onSend={stick} />}
       {dropping && <div className={`dm-drop${dropping === 'near' ? ' on' : ''}`} style={toneVars(AMBER)}>Drop to send</div>}
     </div>
   );
@@ -311,7 +390,7 @@ export function Say({ dropping, onSaid, children }: { dropping?: 'far' | 'near';
 /** What covers the conversation while you choose. `w`: how wide that is. */
 export function Choosing({ w }: { w: number }) {
   const d = useDraft();
-  const find = useLeaving(d.pick === 'find', 220);
+  const find = useLeaving((d.pick === 'find' || d.pick === 'fiona-find') && d.pick, 220);
   const of = useLeaving(d.pick === 'album' && d.of, 220);
-  return <>{find.it && <Find leaving={find.leaving} />}{of.it && <Choose key={of.it} a={album(of.it)} w={w} leaving={of.leaving} />}</>;
+  return <>{find.it && <Find key={find.it} hers={find.it === 'fiona-find'} leaving={find.leaving} />}{of.it && <Choose key={of.it} a={album(of.it)} w={w} leaving={of.leaving} />}</>;
 }

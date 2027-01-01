@@ -101,7 +101,7 @@ service cloud.firestore {
     match /messages/{id} {
       function validMessage() {
         return data().userId == me() && text(data().text, 4000) && text(data().createdAt, 30)
-          && (!('send' in data()) || (data().send is map && data().send.kind in ['song', 'photo']));
+          && (!('send' in data()) || (data().send is map && data().send.kind in ['song', 'photo', 'sticker']));
       }
       allow read: if member();
       allow create: if member() && validMessage();

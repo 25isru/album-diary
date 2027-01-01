@@ -1,4 +1,5 @@
 import type { Reaction } from './reactions';
+import type { StickerName } from './stickers';
 
 /** Firebase Auth uid. */
 export type UserId = string;
@@ -86,13 +87,16 @@ export interface Comment {
   edited?: boolean;
 }
 
+/** A sticker, and the album she has in it, if it's one of those. */
+export interface Stuck { kind: 'sticker'; name: StickerName; albumId?: string }
+
 /** Something you wrote in Messages. Comments and albums you send show up there too, but are kept as what they are. */
 export interface Message {
   id: string;
   userId: UserId;
   text: string;
   createdAt: string;
-  send?: { kind: 'song'; albumId: string; track: string } | { kind: 'photo'; id: string; w: number; h: number };
+  send?: { kind: 'song'; albumId: string; track: string } | { kind: 'photo'; id: string; w: number; h: number } | Stuck;
   /** What it answers: another message, a comment or an album you sent. */
   re?: string;
   /** What each of you thought of it. */

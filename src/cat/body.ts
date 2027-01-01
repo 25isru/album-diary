@@ -221,6 +221,8 @@ export class Body {
     for (const k of KEYS) this.v[k] = 0;
     this.whirling = 0;
     this.yaw = this.headYaw = this.yawTo;
+    // Drawn at once. Where nothing moves no time goes by, and her turn would never come.
+    this.drawnAt = this.t - 1;
   }
   private get aside() {
     return this.rounds * Math.PI * 2 + (this.dir < 0 ? Math.PI : 0);

@@ -9,6 +9,7 @@ import type { Log } from '../data/types';
 import { byLine, MarkButton } from './AlbumPicker';
 import { Cover } from './Cover';
 import { openAlbum, openLog, Rating, viewOf } from './Log';
+import { Sticker } from './Sticker';
 import { Glyph } from './Tracks';
 
 // What one message looks like: what was sent with it, and under that what was written.
@@ -83,11 +84,15 @@ function Song({ albumId, track }: { albumId: string; track: string }) {
   );
 }
 
+/** How wide a sticker is. */
+export const STUCK = 168;
+
 function Sent({ line, log, onPhoto }: { line: Line; log?: Log; onPhoto: (photo: Opened) => void }) {
   const { state } = useData();
   const x = line.send!;
   if (x.kind === 'photo') return <Photo id={x.id} w={x.w} h={x.h} onOpen={onPhoto} />;
   if (x.kind === 'song') return <Song albumId={x.albumId} track={x.track} />;
+  if (x.kind === 'sticker') return <Sticker name={x.name} albumId={x.albumId} w={STUCK} of={line.id} />;
   if (x.kind === 'album') {
     const a = album(x.albumId);
     return (

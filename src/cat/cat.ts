@@ -1,7 +1,8 @@
 import { demo } from '../data/demo';
 import type { Mood } from '../data/types';
 import { Body, chance, clamp, pick, rnd, type Act, type Ledge, type Pace } from './body';
-import { Bowl, REST, type Supper } from './bowl';
+import { Bowl, type Supper } from './bowl';
+import { REST } from './dish';
 import { GROWN, INKS, type Build, type Pose } from './draw';
 import { BORN, buildAt, FITS, JUMPS, SEES, WALKS } from './ages';
 import { Copy, east, glass, Room, west, type Thing } from './room';

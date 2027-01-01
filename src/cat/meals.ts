@@ -1,6 +1,7 @@
 import { chance, clamp, pick, rnd, type Act, type Ledge, type Prop } from './body';
 import { glass } from './room';
-import { REST, type Side } from './bowl';
+import type { Side } from './bowl';
+import { REST } from './dish';
 import type { Cat } from './cat';
 import { RED, type Pose } from './draw';
 import { BLACK, CREAM, Pen, ring, type V } from './pen';

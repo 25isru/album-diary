@@ -2,6 +2,7 @@
 // Rotation is open on their computer, that's where they'll see it.
 import { logger } from 'firebase-functions';
 import type { Said } from '../../src/data/inbox';
+import { stickerSays } from '../../src/data/stickers';
 import { around, db, people, pushTo, titleOf, unheardBy, type Unheard } from './push';
 
 /** Nobody pauses this long in the middle of something. What comes after it is new again. */
@@ -91,7 +92,11 @@ async function ring(uid: string, name: string, said: Unheard, from: string) {
 async function wordsOf(said: Unheard, { id }: Said): Promise<{ what: string; text: string } | null> {
   const is = (x: { id: string }) => `n-${x.id}` === id;
   const m = said.messages.find(is);
-  if (m) return { what: !m.send ? '' : m.send.kind === 'photo' ? 'sent a photo' : `sent ${m.send.track}`, text: m.text.trim() };
+  if (m) {
+    const x = m.send;
+    const what = !x ? '' : x.kind === 'photo' ? 'sent a photo' : x.kind === 'song' ? `sent ${x.track}` : `sent ${stickerSays(x.name, x.albumId && await titleOf(x.albumId))}`;
+    return { what, text: m.text.trim() };
+  }
   const r = said.recs.find(is);
   if (r) return { what: `sent ${await titleOf(r.albumId)}`, text: r.note.trim() };
   const c = said.comments.find(is);

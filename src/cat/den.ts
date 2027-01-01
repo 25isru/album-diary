@@ -1,6 +1,6 @@
 import { buildAt } from './ages';
 import { Body, chance, pick, rnd, type Act, type Area, type Prop } from './body';
-import { drawBowl, REST, type Food } from './bowl';
+import { drawBowl, REST, type Food } from './dish';
 import { built, drawCat, INKS, STAND, STANCES, type Build, type Pose, type StanceName } from './draw';
 import { Pen } from './pen';
 import { balloon, board, carton, fishing, umbrella } from './props';

@@ -13,9 +13,11 @@ export interface Draft {
   re?: string;
   /** The one you're changing. */
   edit?: string;
-  /** Choosing something to send: from the latest covers, from all there is, or what of the album in `of`. */
-  pick?: 'any' | 'find' | 'album';
+  /** Choosing something to send: from the latest covers, from all there is, or what of the album in `of`. Or a sticker of Fiona, and the album she has in it. */
+  pick?: 'any' | 'find' | 'album' | 'fiona' | 'fiona-find';
   of?: string;
+  /** That album, if you chose one. */
+  hers?: string;
   /** A photo is being made smaller. */
   busy?: boolean;
 }

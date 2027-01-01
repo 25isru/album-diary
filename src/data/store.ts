@@ -11,7 +11,7 @@ import type { Reaction } from './reactions';
 import { cleanTrack } from './titles';
 import { writeSaved, type Saved } from './saved';
 import { used } from './usage';
-import type { Album, Comment, Kept, LaterItem, LaterSource, Log, Message, Mood, Notification, Profile, Rec, Settings, Sign, State, UserId } from './types';
+import type { Album, Comment, Kept, LaterItem, LaterSource, Log, Message, Mood, Notification, Profile, Rec, Settings, Sign, State, Stuck, UserId } from './types';
 
 // ---------------------------------------------------------------------------
 // The app's data, kept in sync with Firestore.
@@ -232,7 +232,7 @@ function failed(e: unknown) {
 function albumWrites(batch: WriteBatch, s: State): string[] {
   const keys: string[] = [];
   const ids = new Set<string>([...s.logs, ...s.later, ...s.recs, ...s.reserve].map((x) => x.albumId));
-  for (const { send } of s.messages) if (send?.kind === 'song') ids.add(send.albumId);
+  for (const { send } of s.messages) if (send && 'albumId' in send && send.albumId) ids.add(send.albumId);
   for (const id of ids) {
     const a = knownAlbum(id);
     const have = stored.get(id);
@@ -1151,7 +1151,7 @@ export const TEXT_MAX = 4000;
  * Says something. An album is sent the way it always was, so it's in their Listen later. A log, and an answer to what was
  * said about one, is a comment on it. Everything else is a message.
  */
-export function say(words: string, attach?: Attach, re?: string) {
+export function say(words: string, attach?: Attach | Stuck, re?: string) {
   const me = state.me;
   const text = wholeText(words).slice(0, TEXT_MAX);
   if (!text && !attach) return;
