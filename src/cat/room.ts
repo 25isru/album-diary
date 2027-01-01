@@ -155,7 +155,7 @@ export class Room {
     const now = performance.now();
     if (now - this.looked > 100 || this.lows.some((e) => !e.isConnected)) {
       this.looked = now;
-      this.lows = [...document.querySelectorAll<HTMLElement>('.tabbar, .strip, .toast, .frame > .mainbar, .frame > .composer, .page-in > .mainbar, .page-in > .composer, .deck-foot > .mainbar')];
+      this.lows = [...document.querySelectorAll<HTMLElement>('.tabbar, .strip, .toast, .frame > .mainbar, .frame > .composer, .page-in > .mainbar, .page-in > .composer, .deck-foot > .mainbar, .split-half > .mainbar, .split-half > .composer')];
     }
     return this.lows.filter((e) => !e.matches('.toast:is(.leaving, [data-drag])'));
   }
@@ -229,8 +229,8 @@ export class Room {
       const r = deck.getBoundingClientRect();
       rows.push({ el: strip, els: [], host: page, kind: 'spot', l: r.left - o.left, r: r.right - o.left, y: strip.getBoundingClientRect().top - o.top });
     }
-    // Under the menu on the left, the floor is the edge of the window.
-    if (floor.l > 30) rows.push({ el: null, els: [], host: this.air, kind: 'corner', l: 0, r: Math.min(floor.l, this.left()), y: this.bottom() });
+    // Under the menu on the left, the floor is the edge of the window. So it is under the half of a page that has no button.
+    if (floor.l > 30) rows.push({ el: null, els: [], host: this.air, kind: 'corner', l: 0, r: floor.el?.closest('.split-half') ? floor.l : Math.min(floor.l, this.left()), y: this.bottom() });
     return [...rows, floor];
   }
 

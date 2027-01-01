@@ -81,6 +81,8 @@ export class Body {
   private want = 0;
   /** Runs on the spot at this speed, on something that turns under it. */
   tread = 0;
+  /** How much faster than usual it walks. */
+  hurry = 1;
   /** Rolls along with its legs still. */
   glide = false;
   private phase = 0;
@@ -372,7 +374,7 @@ export class Body {
       ...(pace === 'trot' ? { ny: -11, nx: 10.5, tail: 236, wag: 8, beat: 4 } : run ? { hy: -16.5, sy: -17.5, nx: 11.5, ny: -8.5, tail: 188, curl: 7, wag: 7, beat: 8, earL: 26, earR: 26, open: 1.12 } : {}), ...keep
     });
     this.pace = pace;
-    this.want = GAITS[pace].v * this.size * way;
+    this.want = GAITS[pace].v * this.size * this.hurry * way;
     const brake = run ? 46 * this.size : pace === 'trot' ? 7 : 1.5;
     let stuck = 0;
     yield () => {

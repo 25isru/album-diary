@@ -12,7 +12,6 @@ Very creative, very unique, extremely polished: what a small team makes when it 
 
 These are agreed on and drawn. They're also the measure for anything new:
 
-- **Guess the rating** before the other's is shown, but only on an album you've both logged. On one you don't know there's nothing to guess with.
 - **Your own words for each rating**, on the bars of how many there are. They stand where the number would.
 - **Choosing**: covers to flick through in random order, each one playing. Flat and square like every other cover, no wheel.
 - **The album page** knows who made it and where, and what else they've both heard by the same hands or from the same year.
@@ -33,7 +32,7 @@ These are agreed on and drawn. They're also the measure for anything new:
 - `src/screens` are pages, `src/sheets` popups, `src/components` everything they're made of, `src/data` everything that isn't drawn. `src/cat` is Fiona: she runs outside React and only knows what `components/Cat.tsx` tells her.
 - Nothing just disappears. What comes, goes or makes room does it through `components/moves.tsx`: `Moves` for a list, `Settles` for a page. Fiona walks or leaps to where she's going, she's never suddenly somewhere else.
 - On a computer every line between two parts can be pulled: `components/Edge.tsx`, and `useSplit` for a page in two. Sizes are kept per device in `data/sizes.ts`. So nothing may count on the menu's width or on half a page: ask `useSize()` or `useSplit`. Every change of size goes through `didStep`, so Ctrl+Z takes it back.
-- In the demo on a computer there are panels instead of one page: `data/panels.ts` and `components/Panels.tsx`. A page in one gets its own answer from `useSize()` and `useRoute()`, and scrolls in itself: `toTop()`, never `window.scrollTo`. A panel can have any shape: `usePane()` says which, and `src/panels` has every page for the ones a whole page doesn't fit in. Pulled small it folds into a strip or a rail that still works.
+- In the demo on a computer there are panels instead of one page: `data/panels.ts` and `components/Panels.tsx`. A page in one gets its own answer from `useSize()` and `useRoute()`, and scrolls in itself: `toTop()`, never `window.scrollTo`. A panel can have any shape: `usePane()` says which, and `src/panels` has every page for the ones a whole page doesn't fit in. Pulled small it folds into a strip or a rail that still works, or it stops: `FOLDS` and `LEAST_H` in `data/panels.ts` say which.
 - The four tabs stay loaded behind each other. Entrance animations therefore have to be in `ONCE` in `App.tsx`.
 - `functions/` sends pushes and reminders and looks up genres. It imports a few files from `src/data`.
 - Comments say why, in plain words. Match how the files are written.

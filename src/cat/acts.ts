@@ -267,9 +267,10 @@ export function* arrive(c: Cat): Act {
   const L = !c.owes && others.length && chance(0.6) ? pick(others) : floor;
   const x = somewhere(c, L);
   if (c.blind) {
-    // Found asleep.
+    // Found asleep, next to her bowl where that is.
     c.extras = { ...c.extras, behind: true };
-    c.place(floor, clamp(x, c.room.left() + 60, east() - 60));
+    const near = c.bowl.wanted ? c.bowl.x - rnd(70, 110) * c.base - c.on(floor).x : x;
+    c.place(floor, clamp(near, c.room.left() + 60, east() - 60));
     c.snap('curl', { sink: 44 });
     c.root.style.removeProperty('visibility');
     c.hold('curl');

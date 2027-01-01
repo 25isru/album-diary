@@ -17,6 +17,8 @@ export interface Supper {
   gone: boolean;
 }
 export type Side = 0 | 1;
+/** What she's had already, and how much is left of the one she's at. */
+export interface Eaten { ate: string[]; begun: { id: string; left: number } | null }
 
 const W = 132;
 const H = 84;
@@ -119,8 +121,20 @@ export class Bowl {
   }
 
   /** This is in it now. `eaten`: what she's had already. `quietly`: it was there when you opened the app. */
-  fill(plates: [Plate | null, Plate | null], eaten: string[], quietly: boolean) {
+  fill(plates: [Plate | null, Plate | null], eaten: Eaten, quietly: boolean) {
+    // You may both have had the same one. Then it's in there twice, and she's had it once or twice.
+    const ate = [...eaten.ate];
+    let { begun } = eaten;
     plates.forEach((p, i) => {
+      let left = 1;
+      const n = p ? ate.indexOf(p.id) : -1;
+      if (n >= 0) {
+        ate.splice(n, 1);
+        left = REST;
+      } else if (p && begun?.id === p.id) {
+        left = begun.left;
+        begun = null;
+      }
       const was = this.food[i];
       if (was?.id === p?.id) return;
       if (!p) {
@@ -130,7 +144,7 @@ export class Bowl {
       }
       const img = new Image();
       img.decoding = 'async';
-      const f: Food = { id: p.id, img, left: eaten.includes(p.id) ? REST : 1, low: 0, there: quietly };
+      const f: Food = { id: p.id, img, left, low: 0, there: quietly };
       img.onload = () => this.draw();
       if (p.src) img.src = p.src;
       this.food[i] = f;

@@ -11,7 +11,7 @@ import { findTrack, lengthOf, loadMany, loadTracks, useTracks, type Track } from
 import { isIn, logIn } from '../data/panels';
 import { usePane } from '../data/shape';
 import { playPreview, stopPreview, togglePreview, usePreview, warm } from '../data/player';
-import { dismissToast, friendOf, getState, isHidden, logOn, logsOf, scheduledOn, sheetOpen, todayKey, useData, userName } from '../data/store';
+import { dismissToast, friendOf, getState, isHidden, logOn, logsOf, scheduledOn, sheetOpen, todayKey, undoPoint, useData, userName } from '../data/store';
 import { toneVars } from '../data/tone';
 import type { Album, State } from '../data/types';
 import { used } from '../data/usage';
@@ -308,11 +308,12 @@ function Deck() {
   const day = freeDay(state, a.id);
   const save = () => {
     if (!day) return;
+    const undo = undoPoint();
     saveForDay(a.id, day);
-    // In a panel it's there to write about, from the first song on.
+    // In a panel it's there to write about, from the first song on. Its × is for choosing again: then it has no day yet.
     if (panel && day === todayKey()) {
       dismissToast(); // it would lie across where you save it
-      return logIn(panel.id, { albumId: a.id, date: day });
+      return logIn(panel.id, { albumId: a.id, date: day }, undo);
     }
     if (day === todayKey()) (from === '/today' ? back : replace)('/today');
     else if (n > 1) move(1);

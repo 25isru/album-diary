@@ -7,12 +7,12 @@ import { addComment, openSheet, todayKey, useData, wordFor } from '../data/store
 import { back } from '../router';
 import { Composer } from '../components/Composer';
 import { Cover } from '../components/Cover';
-import { Ask, Called, Verdict } from '../components/Guess';
+import { Called, Verdict } from '../components/Verdict';
 import { By, Heart, openAlbum, Opens, Said, show, viewOf, Who, type LogView } from '../components/Log';
 import { BackOn, Pane, Shut } from '../components/Pane';
 import { Title } from '../components/Title';
 import { Icon } from '../components/Icon';
-import { Empty, Star, Stars } from '../components/ui';
+import { Empty, Stars } from '../components/ui';
 import { Comments, Picked } from '../screens/Post';
 
 /** How large what someone wrote is set, in a column this wide. */
@@ -80,13 +80,8 @@ export function PostPane({ logId }: { logId: string }) {
   );
   const by = (px: number, width: number) => <By a={a} year={fitsLine(`${a.artist}, ${a.year}`, px, width)} style={{ fontSize: px, lineHeight: `${Math.round(px * 1.35)}px` }} />;
 
-  /** What the other gave it, or the question, `W` wide. `room`: how high it may be. `more`: the heart goes at the end of its last line. */
+  /** What the other gave it, or the button for it, `W` wide. `room`: how high it may be. `more`: the heart goes at the end of its last line. */
   const mark = (W: number, room: number, more = false) => {
-    if (v.hidden && v.known) {
-      const star = Math.round(clamp(Math.min((W - 24) / 5, room - 98), 30, 96));
-      const q = clamp(room - star - 24 - 44, 26, 120);
-      return <div data-part="mark"><Ask v={v} w={W} h={q} max={Math.min(58, q * 0.98)} star={star} end={more && ends} before={() => {}} /></div>;
-    }
     const at = more && ends;
     if (v.hidden) {
       const size = clamp(Math.min(room * 0.5, (W - (at ? endsW : 0)) / 7.4), 20, 58);
@@ -97,7 +92,7 @@ export function PostPane({ logId }: { logId: string }) {
     if (spread) return <div className="pn-mark" data-part="mark"><Verdict v={v} w={W} star={star} size={Math.round(clamp(room - star - 20 - 8, 90, Math.min(330, W * (word ? 1.15 : 0.66))))} fresh={asked.current} />{at}</div>;
     return <div className="pn-mark" data-part="mark"><Verdict v={v} w={W} row star={word ? Math.min(28, star) : star} size={Math.round(clamp(Math.min(room, W * 0.3), 44, 110))} line={word ? clamp(room - 40, 24, 110) : undefined} fresh={asked.current} />{at}</div>;
   };
-  const markNeeds = (W: number) => (v.hidden && v.known ? 100 + Math.min(62, (W - 24) / 5) : v.hidden ? 48 : word ? 92 : 64);
+  const markNeeds = v.hidden ? 48 : word ? 92 : 64;
   const rest = (W: number) => (
     <>
       <div data-part="said"><Said v={v} mood="all" size={reading(W, log.review.length)} className="pn-said" /></div>
@@ -120,7 +115,7 @@ export function PostPane({ logId }: { logId: string }) {
     const px = R < 420 ? 16 : 18;
     const who = (room: number) => <div className="pn-who" data-part="who"><Who v={v} when={when} size={px - 1} room={room} page /></div>;
     if (under) {
-      const room = quiet ? H - 54 - 24 : clamp(H - 54 - 24 - lengthOf(W), markNeeds(W), H * 0.52);
+      const room = quiet ? H - 54 - 24 : clamp(H - 54 - 24 - lengthOf(W), markNeeds, H * 0.52);
       const p = under < 130 ? 12 : 20;
       return pane('beside', 'bare', (
         <>
@@ -173,8 +168,8 @@ export function PostPane({ logId }: { logId: string }) {
   const left = H - w;
   if (left >= 190) {
     const fixed = 14 + 44 + 24 + 20 + lengthOf(W);
-    const free = Math.max(left - fixed, 34 + markNeeds(W));
-    const title = clamp(Math.min(free * 0.42, free - markNeeds(W)), 34, 130);
+    const free = Math.max(left - fixed, 34 + markNeeds);
+    const title = clamp(Math.min(free * 0.42, free - markNeeds), 34, 130);
     return pane('stack', 'cover', (
       <div className="pn-col" data-scroll="">
         {art(w)}
@@ -185,7 +180,7 @@ export function PostPane({ logId }: { logId: string }) {
             {by(16, W)}
           </div>
           <div className="pn-push" />
-          {mark(W, clamp(free - title, markNeeds(W), 260))}
+          {mark(W, clamp(free - title, markNeeds, 260))}
           {rest(W)}
         </div>
       </div>
@@ -193,10 +188,10 @@ export function PostPane({ logId }: { logId: string }) {
   }
 
   // As wide as it's high: the title beside it, everything else under it.
-  const needs = 22 + markNeeds(W) + Math.min(lengthOf(W), H * 0.42);
+  const needs = 22 + markNeeds + Math.min(lengthOf(W), H * 0.42);
   const c = Math.round(clamp(H - needs, Math.max(110, w * (quiet ? 0.34 : 0.4)), w - (w < 420 ? 166 : 196)));
   const R = w - c - 32;
-  const room = quiet ? H - c - 26 : clamp(H - c - 22 - lengthOf(W), markNeeds(W), 150);
+  const room = quiet ? H - c - 26 : clamp(H - c - 22 - lengthOf(W), markNeeds, 150);
   return pane('block', 'bare', (
     <div className="pn-col" data-scroll="">
       <div className="pn-row" style={{ height: c }}>
@@ -222,7 +217,7 @@ function Small({ v, shape, w, h }: { v: LogView; shape: 'strip' | 'rail'; w: num
   const { log, a } = v;
   const word = wordFor(state, log.userId, log.rating);
   const art = <button type="button" className="flat" aria-label={`${a.title}, the album`} onClick={() => openAlbum(a.id)}><Cover album={a} size={shape === 'strip' ? h : w} slot="post" /></button>;
-  const ask = <button type="button" className="show" onClick={() => (v.known ? undefined : show(log.id))}>{v.known ? <Star part={-1} size={20} /> : <Icon name="eye" size={19} />}{shape === 'rail' ? (v.known ? 'Guess' : 'Show') : v.known ? 'Guess rating' : 'Show rating'}</button>;
+  const ask = <button type="button" className="show" onClick={() => show(log.id)}><Icon name="eye" size={19} />{shape === 'rail' ? 'Show' : 'Show rating'}</button>;
   if (shape === 'rail') {
     return (
       <Shut color={a.cover.bg} label={a.title} shape="rail">

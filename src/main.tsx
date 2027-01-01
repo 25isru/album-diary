@@ -1,7 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
-import { fillScreen, followKeyboard } from './data/keyboard';
+import { fillScreen, followKeyboard, typesOnScreen } from './data/keyboard';
 import { startServiceWorker } from './data/push';
 import './fonts.css';
 import './styles.css';
@@ -17,6 +17,8 @@ if (import.meta.env.PROD && home && location.hostname.endsWith('.web.app') && !l
 startServiceWorker();
 followKeyboard();
 fillScreen();
+// A computer checks what you write against its own language: every word in another one gets a red line.
+if (!typesOnScreen) document.documentElement.spellcheck = false;
 
 // Titles are measured to fill their place (fit.ts), so the title font comes first. It's kept on the device after the first
 // visit. On a slow connection the app doesn't wait for it, and measures again once it's here.

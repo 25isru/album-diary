@@ -9,14 +9,14 @@ import { Composer } from '../components/Composer';
 import { Cover } from '../components/Cover';
 import { useSplit } from '../components/Edge';
 import { Icon } from '../components/Icon';
-import { Ask, Verdict } from '../components/Guess';
+import { Show, Verdict } from '../components/Verdict';
 import { By, Heart, LogBlock, openAlbum, Opens, Said, viewOf, Who } from '../components/Log';
 import { BackBar, Page } from '../components/Page';
 import { Title } from '../components/Title';
 import { Moves } from '../components/moves';
 import { Empty, IconButton } from '../components/ui';
 
-/** One log and its comments, in the album's colour. Theirs says what they gave it when you ask, or asks you first (see Guess.tsx). */
+/** One log and its comments, in the album's colour. Theirs says what they gave it when you ask. */
 export function Post({ logId }: { logId: string }) {
   const { state, ready } = useData();
   const { bp, w, h } = useSize();
@@ -86,10 +86,10 @@ export function Post({ logId }: { logId: string }) {
   const goBack = () => back('/feed');
 
   const when = logWhen(log.createdAt, log.date, todayKey());
-  /** The question, or the answer and what goes with it, `room` wide. */
+  /** What they gave it and what goes with it, `room` wide, or the button for it, `show` large. */
   const inRow = !asked.current && !!talked.current;
-  const rating = (room: number, [q, max]: [number, number], star: number, number: number, said: number, head?: ReactNode) => (v.hidden
-    ? <Ask v={v} w={room} h={q} max={max} star={star} head={head} end={head && <Heart v={v} size={24} />} before={before} />
+  const rating = (room: number, show: number, star: number, number: number, said: number, head?: ReactNode) => (v.hidden
+    ? <Show v={v} size={show} head={head} end={head && <Heart v={v} size={24} />} before={before} />
     : <Verdict v={v} w={room} star={inRow ? (bp === 'phone' ? 28 : 38) : star} size={inRow ? (bp === 'phone' ? 72 : 100) : number} row={inRow} fresh={asked.current} after={<Said v={v} mood="all" size={said} className="talk-said" />} />);
 
   if (bp === 'phone') {
@@ -98,15 +98,15 @@ export function Post({ logId }: { logId: string }) {
     // What's left under the small cover for the number, with the stars and some of what was said still in view.
     const number = Math.round(Math.max(96, Math.min(214, w * 0.55, h - 504)));
     const said = log.review.length > 200 ? 17 : 21;
-    // The whole cover, where the question fits under it.
+    // The whole cover, where the rest fits under it.
     if (v.hidden && h - w >= 370) {
       return (
         <Page noTabs color={a.cover.bg} over past={w - 60} bar={<BackBar title={a.title} late onBack={goBack} />} foot={write}>
-          <button type="button" className="flat ask-cover" aria-label={`${a.title}, the album`} style={{ height: w }} onClick={() => openAlbum(a.id)}><Cover album={a} px={w} slot="post" /></button>
-          {rating(room, [31, 28], star, number, said, (
-            <div className="ask-head">
+          <button type="button" className="flat show-cover" aria-label={`${a.title}, the album`} style={{ height: w }} onClick={() => openAlbum(a.id)}><Cover album={a} px={w} slot="post" /></button>
+          {rating(room, 28, star, number, said, (
+            <div className="show-head">
               <Who v={v} when={when} size={15} room={room} page />
-              <Opens className="ask-name" label={`${a.title}, the album`} onClick={() => openAlbum(a.id)}><Title text={a.title} as="h1" w={room} h={40} max={34} min={20} track={-0.03} /></Opens>
+              <Opens label={`${a.title}, the album`} onClick={() => openAlbum(a.id)}><Title text={a.title} as="h1" w={room} h={40} max={34} min={20} track={-0.03} /></Opens>
             </div>
           ))}
           {talk}
@@ -115,7 +115,7 @@ export function Post({ logId }: { logId: string }) {
     }
     return (
       <Page noTabs color={a.cover.bg} past={64} bar={<BackBar title={a.title} late onBack={goBack}>{edit}</BackBar>} foot={write}>
-        <LogBlock log={log} slot="post" w={w} page>{rating(room, [86, 40], star, number, said)}</LogBlock>
+        <LogBlock log={log} slot="post" w={w} page>{rating(room, 40, star, number, said)}</LogBlock>
         {talk}
       </Page>
     );
@@ -143,7 +143,7 @@ export function Post({ logId }: { logId: string }) {
         </div>
         <div className="split-half talk">
           <div className="talk-top">{edit}</div>
-          <div className="talk-scroll">{rating(room, [124, 58], Math.min(104, Math.floor((room - 48) / 5)), Math.round(Math.min(300, side * 0.42, h * 0.32)), reading(log))}{talk}</div>
+          <div className="talk-scroll">{rating(room, 58, Math.min(104, Math.floor((room - 48) / 5)), Math.round(Math.min(300, side * 0.42, h * 0.32)), reading(log))}{talk}</div>
           {write}
         </div>
         {line}
@@ -162,7 +162,7 @@ export function Post({ logId }: { logId: string }) {
           <div className="to-end talk-who">{edit || <span />}<Heart v={v} size={26} /></div>
         </div>
       </div>
-      {rating(Math.min(560, w - 56), [116, 54], 92, 240, reading(log) - 2)}
+      {rating(Math.min(560, w - 56), 54, 92, 240, reading(log) - 2)}
       {talk}
     </Page>
   );

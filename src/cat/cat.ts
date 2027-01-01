@@ -1,8 +1,8 @@
 import { demo } from '../data/demo';
 import type { Mood } from '../data/types';
 import { Body, chance, clamp, pick, rnd, type Act, type Ledge, type Pace } from './body';
-import { Bowl, type Supper } from './bowl';
-import { REST } from './dish';
+import { Bowl, type Eaten, type Supper } from './bowl';
+import { REST, type Food } from './dish';
 import { GROWN, INKS, type Build, type Pose } from './draw';
 import { BORN, buildAt, FITS, JUMPS, SEES, WALKS } from './ages';
 import { Copy, east, glass, Room, west, type Thing } from './room';
@@ -18,8 +18,8 @@ export const EVERYTHING = ['carton', 'balloon', 'umbrella', 'fishing', 'board', 
 /** How often each trick has been seen, and when, so there's always something new. */
 type Diary = Record<string, { n: number; at: number }>;
 const DIARY = 'rotation-cat-diary';
-/** What this device has seen of her dinner: what she's eaten, and whether she was gone, and which way. */
-interface Seen { date: string; ate: string[]; gone: boolean; way: -1 | 1 }
+/** What this device has seen of her dinner: what she's eaten and how much is left of what she's at, whether she was gone, and which way. */
+interface Seen { date: string; ate: string[]; begun: { id: string; left: number } | null; gone: boolean; way: -1 | 1 }
 const SEEN = demo ? 'rotation-cat-dinner-demo' : 'rotation-cat-dinner';
 /** How often the album you heard comes back to her, in seconds. */
 const HUMS = 60;
@@ -247,7 +247,7 @@ export class Cat extends Body {
 
   /** What the app says about it. `null`: there isn't any, or not known yet. */
   supper: Supper | null = null;
-  private seen: Seen = { date: '', ate: [], gone: false, way: -1 };
+  private seen: Seen = { date: '', ate: [], begun: null, gone: false, way: -1 };
   /** How far she is with leaving: packed (1), and stopped halfway for a last look (2). */
   packed: 0 | 1 | 2 = 0;
   /** She's on her way back in, with her things. */
@@ -302,7 +302,7 @@ export class Cat extends Body {
     this.supper = next;
     if (!was || was.gone) {
       // As it was when you got here, or something for her to come back to.
-      this.bowl.fill(next.bowl, was && had ? this.whole(next) : this.seen.date === next.date ? this.seen.ate : [], !was || was.date !== next.date);
+      this.bowl.fill(next.bowl, was && had ? this.whole(next) : this.had(next), !was || was.date !== next.date);
       if (next.gone) this.vanish();
       else if (this.gone || this.seen.gone) this.home();
     } else if (was.date !== next.date && !midnight) {
@@ -311,7 +311,7 @@ export class Cat extends Body {
       if (this.ledge?.kind === 'bowl') this.start(out(this), 'rest');
       else if (this.doing === 'dinner') this.start(this.breather(), 'rest');
       this.bowl.empty();
-      this.bowl.fill(next.bowl, had ? this.whole(next) : this.seen.date === next.date ? this.seen.ate : [], true);
+      this.bowl.fill(next.bowl, had ? this.whole(next) : this.had(next), true);
       if (next.gone) this.vanish();
     } else if (was.date !== next.date) {
       const half = this.bowl.food.filter((f) => f && f.left > REST).length === 1;
@@ -319,7 +319,7 @@ export class Cat extends Body {
       else this.changing = true;
     } else if (!this.finishing && !this.changing) {
       const before = this.bowl.food.map((f) => f?.id);
-      this.bowl.fill(next.bowl, this.seen.date === next.date ? this.seen.ate : [], false);
+      this.bowl.fill(next.bowl, this.had(next), false);
       if (this.bowl.food.some((f, i) => f && f.id !== before[i])) {
         this.visit = this.now() + 7;
         if (this.free) this.notice(this.bowl.x, this.bowl.y - 200, 1.6);
@@ -328,15 +328,29 @@ export class Cat extends Body {
     this.feel();
   }
   /** All of a dinner, if there was one: half of it she leaves until the other half is there. */
-  private whole(s: Supper) {
-    return s.bowl.every(Boolean) ? s.bowl.map((p) => p!.id) : [];
+  private whole(s: Supper): Eaten {
+    return { ate: s.bowl.every(Boolean) ? s.bowl.map((p) => p!.id) : [], begun: null };
   }
-  /** She's had it all. */
-  fed() {
-    if (!this.supper) return;
-    this.remember({ date: this.supper.date, ate: this.bowl.food.flatMap((f) => (f ? [f.id] : [])) });
-    this.visit = this.now() + 3;
-    this.feel();
+  /** What she's had of it here already. */
+  private had(s: Supper): Eaten {
+    return this.seen.date === s.date ? this.seen : { ate: [], begun: null };
+  }
+  /** Every bite counts, also when you close the app in the middle of one. */
+  swallowed({ id, left }: Food) {
+    // What's left at midnight is yesterday's.
+    if (!this.supper || this.finishing) return;
+    const { ate } = this.had(this.supper);
+    const done = left <= REST + 0.01;
+    this.remember({ date: this.supper.date, ate: done ? [...ate, id] : ate, begun: done ? null : { id, left } });
+    if (this.bowl.full && !this.bowl.due) {
+      this.visit = this.now() + 3;
+      this.feel();
+    }
+  }
+  /** At her bowl, or on her way there. Then nothing but your hand takes her away from it: it's what you gave her. */
+  eating = false;
+  private get atBowl() {
+    return this.eating && this.ledge?.kind === 'bowl';
   }
   /** There's something it won't put off: dinner, or leaving. */
   private get called() {
@@ -370,7 +384,7 @@ export class Cat extends Body {
   }
   private dinnerTime(dt: number) {
     const { bowl, supper } = this;
-    if (bowl.expecting || (bowl.due && this.visit > this.now())) this.visit = Math.max(this.visit, this.now() + 4);
+    if (bowl.expecting || this.eating || (bowl.due && this.visit > this.now())) this.visit = Math.max(this.visit, this.now() + 4);
     bowl.wanted = !!supper && !this.changing && !this.indoors && (bowl.home || this.visit > this.now());
     if (this.finishing && !bowl.up) {
       this.finishing = false;
@@ -379,7 +393,7 @@ export class Cat extends Body {
     if (this.changing && !bowl.up) {
       this.changing = false;
       bowl.empty();
-      if (supper) bowl.fill(supper.bowl, this.seen.date === supper.date ? this.seen.ate : [], true);
+      if (supper) bowl.fill(supper.bowl, this.had(supper), true);
       this.feel();
     }
     // It can smell that in its sleep.
@@ -465,6 +479,8 @@ export class Cat extends Body {
     this.look = null;
     this.tread = 0;
     this.glide = false;
+    this.eating = false;
+    this.hurry = 1;
     this.over = {};
     if (this.echo) this.canvas.style.filter = '';
     this.echo = 0;
@@ -1061,7 +1077,7 @@ export class Cat extends Body {
         // Stroked with the mouse.
         if (e.pointerType === 'mouse' && this.free) {
           this.strokes += Math.hypot(e.movementX, e.movementY);
-          if (this.strokes > 260 && this.doing !== 'petted') {
+          if (this.strokes > 260 && this.doing !== 'petted' && !this.eating) {
             this.strokes = 0;
             const till = () => this.now() - this.user.moved < 0.5 && this.strokes >= 0;
             if (this.mood < 3) this.start(petted(this, till), 'petted');
@@ -1114,7 +1130,7 @@ export class Cat extends Body {
     const b = on?.closest<HTMLElement>('button, a, input, textarea, label, [role="button"]');
     // In the page only the ones so small that it hides them.
     if (!b?.closest('.sheet, .menu, .toast, .strip, .mainbar, .tabbar, .nav, .side, .rail, .text-btn, .ib')) return false;
-    if (this.mode === 'ground') this.start(aboard(this, (x < east() / 2 ? 1 : -1) * rnd(190, 300), -rnd(360, 430)), 'hop');
+    if (this.mode === 'ground' && !this.atBowl) this.start(aboard(this, (x < east() / 2 ? 1 : -1) * rnd(190, 300), -rnd(360, 430)), 'hop');
     if (b.matches('input, textarea')) b.focus();
     else b.click();
     return true;
@@ -1138,6 +1154,13 @@ export class Cat extends Body {
     this.user.tapped = this.now();
     if (this.doing === 'balloon' || this.doing === 'giant' || (this.doing === 'sign' && this.prop)) {
       this.poked = true;
+      return;
+    }
+    if (this.eating) {
+      // She heard you. She's eating.
+      this.bump(0.2);
+      this.flick(this.left ? 'earL' : 'earR', 260);
+      this.left = !this.left;
       return;
     }
     if (this.mode === 'air') {
@@ -1179,7 +1202,7 @@ export class Cat extends Body {
   }
   /** You tapped the page. `blank`: where there's nothing to press. */
   touched(x: number, y: number, blank = false) {
-    if (!this.easy || this.moving()) return;
+    if (!this.easy || this.moving() || this.eating) return;
     if (this.blind) {
       if (this.doing !== 'nap' || Math.hypot(this.screen().x - x, this.screen().y - y) < 150) this.start(hears(this, x), 'hears');
       return;
@@ -1232,7 +1255,7 @@ export class Cat extends Body {
   /** You put your finger on some stars, or took them away (0): then it never said anything. */
   rated(stars: number) {
     if (stars) {
-      if (this.easy) this.start(!this.blind ? judge(this, stars) : stars >= 3 ? warm(this, 2) : hears(this, this.user.x), 'judge');
+      if (this.easy && !this.eating) this.start(!this.blind ? judge(this, stars) : stars >= 3 ? warm(this, 2) : hears(this, this.user.x), 'judge');
     } else if (this.doing === 'judge') this.start(huh(this), 'huh');
   }
   /** Another page opened, just now: the old one isn't there any more, and the new one hasn't been seen yet. */
@@ -1241,6 +1264,9 @@ export class Cat extends Body {
     this.wind = 0;
     this.gust = {};
     if (!this.free) return;
+    // The bowl goes with you until she's done.
+    if (this.eating) this.visit = this.now() + 7;
+    if (this.atBowl) return;
     const { vx, vy } = this;
     const up = this.mode === 'air';
     this.lift();
@@ -1249,7 +1275,7 @@ export class Cat extends Body {
   }
   /** A popup opened, or another one, or it's on its way out. */
   private popped(p: HTMLElement | null) {
-    if (!this.free) return;
+    if (!this.free || this.atBowl) return;
     this.gust = {};
     this.moveTo(this.room.over, this.was);
     // Off a popup it stays up in the air until that's gone.
@@ -1276,7 +1302,7 @@ export class Cat extends Body {
     if (!this.free || this.supper?.gone) return;
     this.debt = { ...(this.owes ? this.debt : null), ...what, till: this.now() + 9 };
     // On her way somewhere she gets to it when she's there. Anything else can wait.
-    if (this.mode === 'ground' && this.here() && !['hop', 'arrive', 'tumble', 'new', 'sign'].includes(this.doing)) this.start(this.breather(), 'rest');
+    if (this.mode === 'ground' && this.here() && !this.eating && !['hop', 'arrive', 'tumble', 'new', 'sign'].includes(this.doing)) this.start(this.breather(), 'rest');
   }
   private *pays(): Act {
     const d = this.debt!;
@@ -1312,7 +1338,7 @@ export class Cat extends Body {
   }
   /** Something else happened in the app. */
   heard(what: string, value?: number) {
-    if (this.doing === 'new' || this.owes) return;
+    if (this.doing === 'new' || this.owes || this.eating) return;
     if (this.mode !== 'ground' || !this.here()) return;
     const act = feels(this, what, value);
     if (act) this.start(act, what);

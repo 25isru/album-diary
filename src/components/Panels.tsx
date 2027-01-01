@@ -3,11 +3,11 @@ import { album, knownAlbum } from '../data/albums';
 import { PanelIn, PanelRoute, PanelSize, usePanel } from '../data/inPanel';
 import { useNavWidth, useSize } from '../data/media';
 import {
-  areaIs, closePanel, enter, evenLine, fillPanel, kindOf, laidOut, movePanel, openIn, openUp, pullLine, scrollerIn, usePanels, wouldBe, type Box, type Line, type Place
+  areaIs, closePanel, enter, evenLine, fillPanel, kindOf, laidOut, leavePanel, lent, movePanel, openIn, openUp, pullLine, scrollerIn, usePanels, wouldBe, type Box, type Line, type Place
 } from '../data/panels';
 import { shapeOf } from '../data/shape';
 import { getState, userName } from '../data/store';
-import { routeOf } from '../router';
+import { routeOf, useRoute } from '../router';
 import { Edge } from './Edge';
 import { IconButton, TABS, useStrip } from './ui';
 import { takers, type Takes } from './takes';
@@ -15,7 +15,8 @@ import { copyOf, flyTo } from './useDragSwap';
 
 /** What a page is called while you carry it. */
 export function called(path: string): string {
-  const [, page, id = ''] = path.split('?')[0].split('/');
+  const [at, asks] = path.split('?');
+  const [, page, id = ''] = at.split('/');
   const tab = TABS.find((t) => t.path === `/${page}`);
   if (tab) return tab.label;
   const title = (albumId: string | undefined) => (albumId && knownAlbum(albumId)?.title) || 'Album';
@@ -26,7 +27,10 @@ export function called(path: string): string {
     case 'post': return title(getState().logs.find((l) => l.id === decodeURIComponent(id))?.albumId);
     case 'artist': return decodeURIComponent(path.split('/').slice(2).join('/'));
     case 'year': return '2027';
-    case 'log': return 'Log an album';
+    case 'log': {
+      const one = new URLSearchParams(asks).get('album');
+      return one ? `Log ${title(one)}` : 'Log an album';
+    }
     default: return page.charAt(0).toUpperCase() + page.slice(1);
   }
 }
@@ -42,7 +46,7 @@ export function Panels({ pageFor }: { pageFor: (path: string) => ReactNode }) {
   const low = useStrip() ? 44 : 0;
   const box = useMemo<Box>(() => ({ x: 0, y: 0, w, h: h - low }), [w, h, low]);
   areaIs(box);
-  const { boxes, lines } = useMemo(() => laidOut(tree, box), [tree, box]);
+  const { boxes, lines } = useMemo(() => laidOut(tree, box, paths), [tree, box, paths]);
   const area = useRef<HTMLDivElement>(null);
   const [drop, setDrop] = useState<Drop | null>(null);
   useLift(area, boxes, full, setDrop);
@@ -67,7 +71,7 @@ export function Panels({ pageFor }: { pageFor: (path: string) => ReactNode }) {
       {/* Always in the same order: one that's taken out of the page for a moment would forget where it was scrolled. */}
       {[...boxes].sort(([a], [b]) => a - b).map(([id, b]) => {
         const at = full === id ? box : b;
-        return <One key={id} id={id} x={at.x} y={at.y} w={at.w} h={at.h} path={paths[id]} many={many} full={full === id} away={full !== null && full !== id} carried={drop?.from === id} pageFor={pageFor} />;
+        return <One key={id} id={id} x={at.x} y={at.y} w={at.w} h={at.h} path={paths[id]} many={many || paths[id].startsWith('/log')} full={full === id} away={full !== null && full !== id} carried={drop?.from === id} pageFor={pageFor} />;
       })}
       {full === null && lines.map((l) => <PullLine key={l.split.id} line={l} />)}
       {drop?.at && <div className="panel-drop" style={{ left: drop.at.x, top: drop.at.y, width: drop.at.w, height: drop.at.h }} />}
@@ -104,13 +108,16 @@ const One = memo(function One({ id, x, y, w, h, path, many, full, away, carried,
 export function PanelTop() {
   const p = usePanel();
   const { w, h } = useSize();
+  const { path } = useRoute();
   if (!p?.many) return null;
+  const page = lent(p.id);
+  const away = path === '/log' ? leavePanel : closePanel;
   const shut = ['strip', 'rail'].includes(shapeOf(w, h));
   return (
     <div className={`panel-top${shut ? ' shut' : ''}`}>
       {shut && <IconButton icon="grow" size={20} label="Open it up" className="panel-open" onClick={() => openUp(p.id)} />}
       <i className="panel-grip" title={p.full ? undefined : 'Move'} onDoubleClick={() => fillPanel(p.id)} />
-      {p.full ? <IconButton icon="shrink" size={22} label="Back to its place" onClick={() => fillPanel(p.id)} /> : <IconButton icon="x" size={shut ? 20 : 22} label="Close this panel" onClick={() => closePanel(p.id)} />}
+      {p.full && !page ? <IconButton icon="shrink" size={22} label="Back to its place" onClick={() => fillPanel(p.id)} /> : <IconButton icon="x" size={shut ? 20 : 22} label={page ? `Back to ${called(page)}` : 'Close this panel'} onClick={() => away(p.id)} />}
     </div>
   );
 }
@@ -236,7 +243,7 @@ function useLift(area: { current: HTMLDivElement | null }, boxes: Map<number, Bo
     const down = (e: PointerEvent) => {
       if (e.button !== 0 || !e.isPrimary || e.ctrlKey || document.documentElement.classList.contains('locked')) return;
       const held = heldBy(e.target as Element, e.clientX, e.clientY);
-      if (!held || ('id' in held.what && (live.current.full !== null || live.current.boxes.size < 2))) return;
+      if (!held || ('id' in held.what && (live.current.full !== null || (live.current.boxes.size < 2 && !lent(held.what.id))))) return;
       const el = e.target as HTMLElement;
       const from = 'id' in held.what ? held.what.id : undefined;
       // A finger on a list scrolls it: hold it still to pick something up. Not for what's only there to be taken by.

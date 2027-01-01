@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import {
-  arrayRemove, arrayUnion, Bytes, collection, deleteField, doc, getDoc, limitToLast, onSnapshot, orderBy, query, setDoc, writeBatch, type Unsubscribe, type WriteBatch
+  arrayUnion, Bytes, collection, deleteField, doc, getDoc, limitToLast, onSnapshot, orderBy, query, setDoc, writeBatch, type Unsubscribe, type WriteBatch
 } from 'firebase/firestore';
 import { db } from '../firebase';
 import { cleanTitle, freshTone, knownAlbum, NEUTRAL, onAlbumsChange, rememberAlbums } from './albums';
@@ -69,7 +69,7 @@ export interface Snapshot {
   ui: UI;
 }
 
-const emptyState = (me: UserId = ''): State => ({ me, users: {}, logs: [], comments: [], messages: [], recs: [], later: [], signs: [], reserve: [], revealed: [], guesses: {}, words: {}, lastSeen: {}, read: {}, talkSeen: {}, settings: {} });
+const emptyState = (me: UserId = ''): State => ({ me, users: {}, logs: [], comments: [], messages: [], recs: [], later: [], signs: [], reserve: [], revealed: [], words: {}, lastSeen: {}, read: {}, talkSeen: {}, settings: {} });
 
 let state: State = emptyState();
 export const getState = (): State => state;
@@ -268,7 +268,6 @@ const mineOf = (s: State, me: UserId) => ({
   read: s.read[me],
   talkSeen: s.talkSeen[me],
   revealed: s.revealed.filter((k) => k.startsWith(`${me}:`)).map((k) => k.slice(me.length + 1)),
-  guesses: Object.fromEntries(Object.entries(s.guesses).filter(([k]) => k.startsWith(`${me}:`)).map(([k, r]) => [k.slice(me.length + 1), r])),
   words: s.words[me]
 });
 
@@ -347,9 +346,9 @@ function push(prev: State, next: State) {
   const mine = Object.fromEntries(Object.keys(b).filter((k) => !same(a[k], b[k])).map((k) => [k, b[k]]));
   if (Object.keys(mine).length) {
     if (mine.revealed) {
+      // Nothing you've seen is ever hidden again, so there's only adding to it.
       const [was, is] = [a.revealed, b.revealed] as string[][];
-      const gone = was.filter((id) => !is.includes(id));
-      mine.revealed = gone.length ? arrayRemove(...gone) : arrayUnion(...is.filter((id) => !was.includes(id)));
+      mine.revealed = arrayUnion(...is.filter((id) => !was.includes(id)));
     }
     batch.set(doc(db, 'users', me), mine, { merge: true });
     n++;
@@ -568,7 +567,6 @@ export function startSession(user: SessionUser) {
     const read: Record<UserId, string[]> = {};
     const talkSeen: Record<UserId, string> = {};
     const revealed: string[] = [];
-    const guesses: Record<string, number> = {};
     const words: Record<UserId, string[]> = {};
     const raw: Record<UserId, Record<string, unknown>> = {};
     for (const d of snap.docs) {
@@ -582,7 +580,6 @@ export function startSession(user: SessionUser) {
       if (Array.isArray(x.read)) read[d.id] = x.read as string[];
       if (typeof x.talkSeen === 'string') talkSeen[d.id] = x.talkSeen;
       for (const logId of (x.revealed ?? []) as string[]) revealed.push(`${d.id}:${logId}`);
-      for (const [logId, r] of Object.entries((x.guesses ?? {}) as Record<string, number>)) guesses[`${d.id}:${logId}`] = r;
       if (Array.isArray(x.words)) words[d.id] = x.words.map(String);
     }
     if (!snap.metadata.fromCache) {
@@ -590,7 +587,8 @@ export function startSession(user: SessionUser) {
       setOffline(false);
     }
     if (keep && !live && snap.metadata.fromCache && !snap.size) return;
-    // What you've read stays read. Another device may have woken up with an older idea of it: that one is told.
+    // What you've read stays read, and a rating you've been shown stays shown. Another device may have woken up with an older
+    // idea of it, or this one closed before it was saved: then it's told.
     const me = user.uid;
     const ahead: Record<string, unknown> = {};
     if ((state.lastSeen[me] ?? '') > (lastSeen[me] ?? '')) {
@@ -598,9 +596,14 @@ export function startSession(user: SessionUser) {
       ahead.read = read[me] = [...new Set([...(read[me] ?? []), ...(state.read[me] ?? [])])];
     }
     if ((state.talkSeen[me] ?? '') > (talkSeen[me] ?? '')) ahead.talkSeen = talkSeen[me] = state.talkSeen[me];
+    const shown = state.revealed.filter((k) => k.startsWith(`${me}:`) && !revealed.includes(k));
+    if (shown.length) {
+      revealed.push(...shown);
+      ahead.revealed = arrayUnion(...shown.map((k) => k.slice(me.length + 1)));
+    }
     if (users[me] && !snap.metadata.fromCache && !snap.metadata.hasPendingWrites && Object.keys(ahead).length) setDoc(doc(db, 'users', me), ahead, { merge: true }).catch(console.error);
-    if (!same([state.users, state.settings, state.lastSeen, state.read, state.talkSeen, state.revealed, state.guesses, state.words], [users, settings, lastSeen, read, talkSeen, revealed, guesses, words])) {
-      state = { ...state, users, settings, lastSeen, read, talkSeen, revealed, guesses, words };
+    if (!same([state.users, state.settings, state.lastSeen, state.read, state.talkSeen, state.revealed, state.words], [users, settings, lastSeen, read, talkSeen, revealed, words])) {
+      state = { ...state, users, settings, lastSeen, read, talkSeen, revealed, words };
       emit();
     }
     const mine = users[user.uid];
@@ -833,7 +836,6 @@ export function isHidden(s: State, log: Log, viewer: UserId): boolean {
   // Seen while it was in the reserve: it stays seen.
   return !(log.heard && s.revealed.includes(`${viewer}:${keptId(log.albumId)}`));
 }
-/** A guess only means something about an album you know yourself. Any other rating is simply shown when you ask. */
 export const hasLogged = (s: State, u: UserId, albumId: string): boolean => loggedAlbums(s.logs).has(`${u}|${albumId}`);
 
 // Streaks and stats count rated days only: a planned album isn't a listen until it's rated.
@@ -963,14 +965,6 @@ export function reveal(logId: string) {
   const key = `${state.me}:${logId}`;
   if (!state.revealed.includes(key)) commit({ ...state, revealed: [...state.revealed, key] });
 }
-
-/** What you think they gave it. Then you see what it was. */
-export function guess(logId: string, rating: number) {
-  const key = `${state.me}:${logId}`;
-  if (state.revealed.includes(key)) return;
-  commit({ ...state, revealed: [...state.revealed, key], guesses: { ...state.guesses, [key]: rating } });
-}
-export const guessOn = (s: State, u: UserId, log: Log): number | undefined => s.guesses[`${u}:${log.id}`];
 
 /** Every rating there is, the best first. */
 export const RATINGS = [5, 4.5, 4, 3.5, 3, 2.5, 2, 1.5, 1, 0.5];

@@ -35,7 +35,6 @@ export function readSaved(): Saved | null {
     for (const l of s.state.logs) l.mood ??= [];
     s.state.read ??= {};
     s.state.reserve ??= [];
-    s.state.guesses ??= {};
     s.state.words ??= {};
     s.state.messages ??= [];
     s.state.talkSeen ??= {};

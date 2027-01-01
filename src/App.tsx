@@ -13,8 +13,7 @@ import { Strip, TabBar, Toast, useStrip } from './components/ui';
 import { Cat } from './components/Cat';
 import { News } from './components/News';
 import { Dock } from './components/Dock';
-import type { IconName } from './components/Icon';
-import { called, Panels } from './components/Panels';
+import { Panels } from './components/Panels';
 import { SideNav } from './components/Nav';
 import { SheetHost } from './sheets/Sheets';
 import { AlbumScreen } from './screens/Album';
@@ -41,8 +40,6 @@ import { FeedPane } from './panels/Feed';
 import { AlbumsPane, StatsPane } from './panels/Library';
 import { LogPane } from './panels/Log';
 import { PostPane } from './panels/Post';
-import { Rest } from './panels/Rest';
-import { TalkPane } from './panels/Talk';
 import { TodayPane } from './panels/Today';
 import { openedFromSaved, useAuth } from './data/auth';
 
@@ -78,8 +75,7 @@ function pageFor(path: string): ReactNode {
     default: return null;
   }
 }
-const ICONS: Record<string, IconName> = { artist: 'mic', year: 'today', month: 'today', tracks: 'heart', search: 'search', mic: 'mic', fiona: 'cat' };
-/** In a panel, the tabs are pages like any other. Some pages are drawn for a panel of any shape (src/panels). */
+/** In a panel, the tabs are pages like any other. Some are drawn for a panel of any shape (src/panels). */
 function inPanel(path: string): ReactNode {
   const [, page, ...rest] = path.split('/');
   const id = decodeURIComponent(rest.join('/'));
@@ -90,12 +86,10 @@ function inPanel(path: string): ReactNode {
     case 'feed': return <FeedPane />;
     case 'library': return <AlbumsPane />;
     case 'stats': return <StatsPane />;
-    case 'messages': return <TalkPane />;
     case 'later': return <Later />;
     case 'pick': return <Pick />;
   }
-  const any = pageFor(path);
-  return any ? <Rest name={called(path)} icon={ICONS[page]}>{any}</Rest> : <TodayPane />;
+  return pageFor(path) ?? <TodayPane />;
 }
 /** These send you on to another page as soon as they open. */
 const passing = (path: string, id: string | null) => path === '/notifications' || path === '/log' || (path === '/album' && !!id);

@@ -50,11 +50,11 @@ function* into(c: Cat, x: number): Act {
   if (c.day < 40) {
     // Paws on the rim, and then the rest of her.
     c.hold('beg', { ax: 15, ay: -20, bx: 12, by: -19, lookY: -0.4 });
-    yield c.blind ? 0.7 : 0.35;
+    yield c.blind ? 0.5 : 0.35;
     bowl.taken = true;
     const from = { x: c.x, y: c.y };
     c.mode = 'float';
-    const n = c.blind ? 14 : 9;
+    const n = c.blind ? 11 : 9;
     for (let i = 1; i <= n; i++) {
       const k = i / n;
       c.x = from.x + (to - from.x) * k;
@@ -88,6 +88,7 @@ function bite(c: Cat, side: Side, by: number) {
   const f = c.bowl.food[side];
   if (!f) return;
   f.left = Math.max(0, f.left - by);
+  c.swallowed(f);
   c.bowl.draw();
   c.bowl.rattle(0.25);
   const { x, y, z } = { x: c.bowl.half(side), y: c.bowl.y, z: c.bowl.z };
@@ -99,6 +100,9 @@ function* eats(c: Cat, till = REST): Act {
   const { bowl } = c;
   const sides = ([0, 1] as Side[]).filter((s) => (bowl.food[s]?.left ?? 0) > till + 0.01);
   if (!sides.length) return;
+  c.eating = true;
+  // On four legs that don't carry her yet it would take her half a minute.
+  c.hurry = c.day < 0 || c.day >= 24 ? 1 : 2.2;
   c.notice(bowl.x, bowl.y - 30, 1);
   c.hold('sit', { open: 1.2, pupil: 1, pout: 0 });
   yield 0.4;
@@ -124,6 +128,8 @@ function* eats(c: Cat, till = REST): Act {
     if (c.ledge?.kind !== 'bowl') return;
     c.hold('sit', { smile: 1, blep: 0.8 });
     yield 0.9;
+    // With something open in front of it she stays in there.
+    if (c.room.popup()) yield () => !c.room.popup();
     yield* out(c);
     // What's left of them comes up again without her on top.
     while (bowl.food.some((f) => f && f.low > 0)) {
@@ -162,8 +168,6 @@ function* nibble(c: Cat, side: Side, till: number, stance: 'sit' | 'beg', up: Pa
     yield 0.12;
     bite(c, side, by);
     c.hold(stance, { ...up, smile: 1, mouth: i % 2 ? 0 : 0.3 });
-    // That was the last of it, whatever happens before she's licked the bowl.
-    if (bowl.full && !bowl.due) c.fed();
     yield 0.28;
   }
 }

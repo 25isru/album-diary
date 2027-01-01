@@ -1321,6 +1321,7 @@ html[data-cut][data-nav='back']::view-transition-old(cover-active) { z-index: 1;
 .her.wide .her-side { position: sticky; top: var(--bar-h); align-self: start; }
 .her-room { position: relative; height: 372px; overflow: hidden; transition: background-color 0.28s; }
 .wide .her-room { height: min(470px, var(--screen, 100vh) - var(--bar-h) - var(--strip) - 176px); min-height: 330px; }
+.panel.flat .her-room { height: 330px; }
 .her-marks { position: absolute; left: 0; bottom: 0; width: 100px; height: 100%; }
 .her-room .den-cat { z-index: 1; }
 .her-label { position: relative; padding: 6px 16px 0; font-size: 15px; line-height: 20px; }
@@ -1489,50 +1490,30 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; touch-action: man
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 
-/* ---------- guessing what the other gave it ---------- */
-.ask-cover { display: block; width: 100%; }
-.ask-cover > .cover { width: 100%; height: 100%; aspect-ratio: auto; }
+/* ---------- what someone gave it, on the log's own page ---------- */
+.show-cover { display: block; width: 100%; }
+.show-cover > .cover { width: 100%; height: 100%; aspect-ratio: auto; }
 [data-making-room] > .bar { background: none; }
 [data-making-room] .cover[data-slot='post'] { z-index: 2; transform-origin: 0 0; }
 [data-making-room] .block-body { animation: fade 0.3s 0.14s both; }
-.ask-head { margin-bottom: 26px; display: flex; flex-direction: column; }
-.ask-them > .ask-head { margin-bottom: 10px; }
-.ask-them { padding: 14px 16px 6px; }
-.ask-up { position: relative; }
-.ask-q { display: flex; flex-direction: column; justify-content: flex-end; }
-.ask-q .title { text-wrap: balance; }
-.ask-show { height: auto; padding: 10px 0; display: flex; gap: 0.26em; line-height: 1.1; letter-spacing: -0.03em; }
-.ask-word { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; }
-.ask-word > b { font-size: 17px; line-height: 22px; }
-.ask-up.over > :not(.ask-word) { visibility: hidden; }
-/* A swipe up or down still scrolls. Sideways is a guess. */
-.guess-stars { display: flex; justify-content: space-between; padding: 12px 0; border-radius: 4px; cursor: pointer; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-.ask-foot { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
-.ask-foot .show { font-size: 16px; }
-.ask-foot .act { margin-right: -8px; }
+.show-head { margin-bottom: 26px; display: flex; flex-direction: column; }
+.show-it > .show-head { margin-bottom: 10px; }
+.show-it { padding: 14px 16px 6px; }
+.show-big { height: auto; padding: 10px 0; display: flex; gap: 0.26em; line-height: 1.1; letter-spacing: -0.03em; }
+.show-foot { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
+.show-foot .show { font-size: 16px; }
+.show-foot .act { margin-right: -8px; }
 .verdict { padding: 26px 16px 0; }
 .verdict-n { display: block; overflow: visible; letter-spacing: -0.06em; margin-left: -0.045em; font-variant-numeric: tabular-nums; }
 /* Letters reach over the lines when they're this close. */
 .called { display: block; overflow: visible; margin-left: -0.03em; padding: 0; letter-spacing: -0.05em; white-space: nowrap; }
 .called > span { display: block; }
 .verdict-stars { display: flex; justify-content: space-between; }
-.verdict-stars.right > .star { animation: pop 0.42s cubic-bezier(.2, .8, .2, 1); }
-.verdict-stars.right > .star:nth-child(2) { animation-delay: 0.04s; }
-.verdict-stars.right > .star:nth-child(3) { animation-delay: 0.08s; }
-.verdict-stars.right > .star:nth-child(4) { animation-delay: 0.12s; }
-.verdict-stars.right > .star:nth-child(5) { animation-delay: 0.16s; }
-.verdict-g { position: relative; height: 38px; font-size: 16px; line-height: 22px; font-weight: 600; white-space: nowrap; }
-.verdict-g > i { position: absolute; top: 5px; margin-left: -7px; border: 7px solid transparent; border-top: 0; border-bottom: 8px solid var(--ink); }
-.verdict-g > span { position: absolute; top: 16px; }
 .verdict.in-row { display: flex; align-items: center; gap: 16px; padding-top: 18px; }
-.verdict.in-row p { margin-top: 4px; font-size: 15px; line-height: 20px; }
 .verdict.in-row.worded { display: block; }
 .verdict.in-row.worded > :last-child { margin-top: 10px; display: flex; align-items: center; gap: 14px; }
-.verdict.in-row.worded p { margin: 0; }
-.not-yet { visibility: hidden; }
-:is(.tablet, .desktop) :is(.ask-them, .verdict) { padding-left: 28px; padding-right: 28px; }
-:is(.tablet, .desktop) .ask-foot .show { font-size: 18px; }
-:is(.tablet, .desktop) .ask-word > b { font-size: 20px; line-height: 26px; }
+:is(.tablet, .desktop) :is(.show-it, .verdict) { padding-left: 28px; padding-right: 28px; }
+:is(.tablet, .desktop) .show-foot .show { font-size: 18px; }
 
 /* ---------- ratings, in your own words ---------- */
 .rate-row { position: relative; width: 100%; margin-bottom: 2px; padding: 0 16px; display: flex; align-items: center; overflow: hidden; }
@@ -1691,7 +1672,7 @@ html.in-panels { overflow: hidden; scrollbar-width: none; scrollbar-gutter: auto
 .pn-ends .text-btn { font-size: 16px; }
 .pn-name > .title { margin-top: 2px; }
 .pn-show { height: auto; padding: 8px 0; display: flex; gap: 0.26em; line-height: 1.1; letter-spacing: -0.03em; white-space: nowrap; }
-.pane :is(.ask-them, .verdict) { padding: 0; }
+.pane :is(.show-it, .verdict) { padding: 0; }
 .pane .verdict.in-row { padding: 6px 0 2px; gap: 18px; }
 .pane .verdict.in-row.worded > :last-child { margin-top: 8px; }
 .pane .pn-said { padding: 12px 0 4px; }
@@ -1783,12 +1764,7 @@ html.in-panels { overflow: hidden; scrollbar-width: none; scrollbar-gutter: auto
 .panel.flat:is(.tablet, .desktop) :is(.page-title, .two-titles) { font-size: 28px; }
 .panel.flat:is(.tablet, .desktop) .bar { padding-top: 0; padding-bottom: 0; }
 .panel.flat:is(.tablet, .desktop) .panel-top > .ib { top: 6px; }
-.dm.close .dm-list { padding-top: 14px; }
-/* The × beside them, and not on them. */
-.many .frame .dm.close .dm-list { padding-right: 54px; }
 .tl .star-input { margin-left: -4px; }
-.many .frame:has(.dm.close) > .dm-foot > .dm-down { right: 5px; }
-.many .frame:has(.dm.close) > .dm-foot.up > .dm-down { display: none; }
 .lib-top > .field:last-child { margin-bottom: 14px; }
 /* Albums and Stats. */
 .wl-head { padding: 0 20px; display: flex; flex-direction: column; font-size: 20px; line-height: 26px; }
@@ -1853,24 +1829,6 @@ html.in-panels { overflow: hidden; scrollbar-width: none; scrollbar-gutter: auto
 .is-strip .lt-group + .lt-group { margin-left: 12px; }
 .is-rail .lt-group + .lt-group { margin-top: 12px; }
 /* Messages. */
-.tk-last { padding: 0 16px 0 20px; min-width: 0; }
-.tk-who { display: flex; align-items: center; gap: 6px; font-size: 14px; line-height: 20px; color: var(--soft); white-space: nowrap; }
-.tk-who > b { color: var(--text); }
-.tk-new { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: #e8341c; color: #fff; font-size: 13px; line-height: 20px; font-weight: 700; text-align: center; }
-.tk-text { margin: 2px 0 0; font-weight: 500; overflow-wrap: anywhere; }
-.tk-say { flex: 1 1 0 !important; min-width: 0; align-self: stretch; display: flex; flex-direction: column; justify-content: center; background: var(--up); cursor: auto; }
-.tk.is-rail > .pane-in > * { margin-inline: 10px; }
-.tk-head { padding: 14px 0 8px; display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 17px; line-height: 24px; }
-.tk-end { flex: 1 1 0 !important; min-height: 0; padding-bottom: 10px; display: flex; flex-direction: column-reverse; gap: 4px; overflow: hidden; }
-.tk-end > * { flex: none; max-width: 100%; align-self: flex-start; background: var(--up); font-size: 14px; line-height: 19px; font-weight: 500; overflow-wrap: anywhere; }
-.tk-end > .mine { align-self: flex-end; background: var(--amber); color: var(--on-amber); }
-.tk-end p { margin: 0; padding: 7px 9px; }
-.tk-end .cover { margin: 8px; }
-.tk-end .cover + p { padding-top: 0; }
-.tk.is-rail > .pane-in > .tk-write { height: 52px; margin: 0; display: flex; align-items: center; justify-content: center; gap: 8px; background: var(--up); font-size: 16px; font-weight: 700; }
-.pane.shut.rest > .pane-in { padding: 0 24px; gap: 16px; }
-.pane.shut.rest.is-rail > .pane-in { padding: 20px 10px; gap: 12px; }
-.pane.shut.rest > .pane-in > svg { flex: none; }
 /* Writing a log in one (src/panels/Log.tsx). */
 .lg-body { flex: none; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .lg-body > * { flex: none; }
@@ -2021,9 +1979,14 @@ html.in-panels { overflow: hidden; scrollbar-width: none; scrollbar-gutter: auto
 .dm-foot.up, .frame.typing .dm-foot { padding-bottom: 0; }
 .frame:is(.typing, .gliding) .dm-foot::after { content: ''; position: absolute; left: 0; right: 0; top: calc(100% - 1px); height: 70vh; background: var(--up); pointer-events: none; }
 .dm-say { position: relative; z-index: 2; display: flex; align-items: flex-end; background: var(--up); }
-.dm-say .grow { display: grid; max-height: 146px; overflow: hidden; }
+/* As many lines as there's room for, and then it scrolls. What's above and below the text is its border: that doesn't scroll,
+   so there's never half a line. */
+.dm-say { --lines: 5; }
+:is(.tablet, .desktop, .dock, .panel) .dm-say { --lines: 9; }
+.panel.flat .dm-say { --lines: 4; }
+.dm-say .grow { display: grid; max-height: calc(var(--lines) * 22px + 34px); overflow: hidden; }
 .dm-say .grow::before { content: attr(data-text); visibility: hidden; pointer-events: none; }
-.dm-say textarea, .dm-say .grow::before { grid-area: 1 / 1; box-sizing: border-box; min-width: 0; max-height: 146px; margin: 0; padding: 17px 8px 17px 0; border: 0; font-size: 17px; line-height: 22px; font-weight: 500; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dm-say textarea, .dm-say .grow::before { grid-area: 1 / 1; box-sizing: border-box; min-width: 0; max-height: inherit; margin: 0; padding: 0 8px 0 0; border: solid transparent; border-width: 17px 0; font-size: 17px; line-height: 22px; font-weight: 500; white-space: pre-wrap; overflow-wrap: anywhere; }
 .dm-say textarea { display: block; width: 100%; height: 100%; background: none; color: inherit; outline: none; resize: none; overflow: hidden auto; overscroll-behavior: contain; }
 .dm-say ::placeholder { color: var(--soft); opacity: 1; }
 .gliding .dm-say .grow::before { visibility: visible; }

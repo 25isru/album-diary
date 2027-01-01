@@ -7,7 +7,6 @@ import { Cover } from '../components/Cover';
 import { Icon } from '../components/Icon';
 import { Heart, openAlbum, openLog, Opens, Rating, show, Who, By, type LogView } from '../components/Log';
 import { Title } from '../components/Title';
-import { Star } from '../components/ui';
 import { calm } from '../components/moves';
 
 // What the pages in a panel of any shape are made of (Feed, Today): one album, in a block of any size.
@@ -55,7 +54,7 @@ export function Tile({ a, v, top, short, end, w, h, x = false, slot, part }: {
       {by > 0 && <By a={a} year={!tiny && W > 200} style={{ fontSize: px, lineHeight: `${line}px` }} />}
     </Opens>
   );
-  const got = end ?? (v && <>{v.hidden && W < 110 ? <button type="button" className="show" style={{ fontSize: 14 }} aria-label={`Show ${v.who}’s rating of ${a.title}`} onClick={() => (v.known ? open() : show(v.log.id))}>{v.known ? <Star part={-1} size={18} /> : <Icon name="eye" size={18} />}{v.known ? 'Guess' : 'Show'}</button> : v.hidden && tiny ? <Rating v={v} size={stars} text={13} /> : <Rating v={v} size={stars} text={px} />}{!tiny && W >= (v.hidden ? 176 : 150) && <Heart v={v} size={22} bare />}</>);
+  const got = end ?? (v && <>{v.hidden && W < 110 ? <button type="button" className="show" style={{ fontSize: 14 }} aria-label={`Show ${v.who}’s rating of ${a.title}`} onClick={() => show(v.log.id)}><Icon name="eye" size={18} />Show</button> : v.hidden && tiny ? <Rating v={v} size={stars} text={13} /> : <Rating v={v} size={stars} text={px} />}{!tiny && W >= (v.hidden ? 176 : 150) && <Heart v={v} size={22} bare />}</>);
   const cover = <button type="button" className="flat" aria-label={`${a.title}, the album`} style={{ width: c, height: c }} onClick={() => (v ? openLog(v.log.id) : openAlbum(a.id))}><Cover album={a} size={c} slot={slot} /></button>;
   const style = { ...toneVars(a.cover.bg), width: w, height: h } as CSSProperties;
   if (!beside && !above) {

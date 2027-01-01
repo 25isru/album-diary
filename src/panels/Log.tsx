@@ -4,7 +4,7 @@ import { knownAlbum } from '../data/albums';
 import { fmtDay } from '../data/dates';
 import { PanelIn, PanelRoute, PanelSize, usePanel } from '../data/inPanel';
 import { words } from '../data/mood';
-import { isIn, leavePanel, logPath, turnInto, writingIn, type Writing } from '../data/panels';
+import { canGoBack, isIn, leavePanel, lent, logIn, logPath, turnInto, writing, writingIn, type Writing } from '../data/panels';
 import { usePane } from '../data/shape';
 import { RESERVE, sheetOpen, toast, todayKey } from '../data/store';
 import { dropUnfinished, keepUnfinished, unfinished, useUnfinished } from '../data/unfinished';
@@ -33,10 +33,16 @@ export function LogPane() {
 function Write({ spec }: { spec: Writing }) {
   const panel = usePanel()!;
   const { w, h, shape } = usePane();
+  /** In a panel of its own it becomes what you wrote. After choosing too: that's done. */
+  const alone = useRef(false);
   const log = useLog({ kind: 'log', ...spec }, {
     drafts: true,
     close: () => leavePanel(panel.id),
-    saved: (id) => (spec.editId ? leavePanel(panel.id) : turnInto(panel.id, `/post/${id}`)),
+    saved: (id) => {
+      alone.current = !spec.editId && (!canGoBack(panel.id) || lent(panel.id) === '/pick');
+      if (alone.current) turnInto(panel.id, `/post/${id}`);
+      else leavePanel(panel.id);
+    },
     deleted: (remove) => {
       remove();
       leavePanel(panel.id, `/post/${spec.editId}`);
@@ -45,7 +51,8 @@ function Write({ spec }: { spec: Writing }) {
     undone: (was) => {
       if (was.editId) return;
       keepUnfinished(was);
-      turnInto(panel.id, logPath({ albumId: was.albumId }));
+      if (alone.current) turnInto(panel.id, logPath({ albumId: was.albumId }));
+      else logIn(panel.id, { albumId: was.albumId });
     }
   });
   const { a, editing, inReserve, rating, setRating, review, setReview, fav, mood, relisten, setRelisten, save, canSave } = log;
@@ -54,6 +61,9 @@ function Write({ spec }: { spec: Writing }) {
   const left = useEffectEvent(() => {
     if (!log.changed || !a) return;
     const [id, edit] = [a.id, editing?.id];
+    // It only went to another place.
+    const on = writing();
+    if (on.open && on.editId === edit && (edit || on.albumId === id)) return;
     if (unfinished(id, edit)) toast('Draft saved', { label: 'Discard', run: () => dropUnfinished(id, edit) });
   });
   const going = useRef(0);
@@ -234,7 +244,7 @@ function Write({ spec }: { spec: Writing }) {
       </div>
     ));
   }
-  const c = Math.round(clamp(h * 0.25, 96, Math.min(w * 0.42, 190)));
+  const c = Math.round(clamp(h * 0.25, 116, Math.min(w * 0.42, 190)));
   const R = w - c - 32;
   return pane('block', 'bare', (
     <div className="pn-col">
