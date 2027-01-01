@@ -8,10 +8,11 @@ import { onDocumentCreated, onDocumentUpdated, onDocumentWritten } from 'firebas
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { fmtShort } from '../../src/data/dates';
 import { pickOf } from '../../src/data/picks';
-import type { Log, Message, Rec } from '../../src/data/types';
+import type { Log, Rec } from '../../src/data/types';
 import { findDetails } from './genres';
 import { db, once, people, pushTo, titleOf, VAPID_PRIVATE_KEY } from './push';
 import { sendReminders } from './reminders';
+import { tell, tellLater } from './tell';
 
 initializeApp();
 
@@ -20,8 +21,6 @@ const DB_REGION = 'europe-north1';
 const CLOCK_REGION = 'europe-west1';
 /** Where tapping a push about your friend leads: the notifications in the app. */
 const BELL = '#/notifications';
-/** And where one about what they said does. */
-const TALK = '#/messages';
 const opts = { region: DB_REGION, secrets: [VAPID_PRIVATE_KEY], maxInstances: 2, memory: '256MiB' as const };
 
 /** Your friend logged: "Alex logged Abbey Road", or "logged your pick Abbey Road", and under it "For Thu 24 Dec" when it's for another day. */
@@ -35,7 +34,7 @@ export const onLog = onDocumentCreated({ ...opts, document: 'logs/{id}' }, async
   const body = typeof log.createdAt === 'string' && log.createdAt.slice(0, 10) !== log.date ? `For ${fmtShort(log.date)}` : '';
   await Promise.all(everyone
     .filter((p) => p.id !== log.userId && p.settings.notifyLogs)
-    .map((p) => pushTo(p.id, { title, body, url: BELL, tag: `log-${event.params.id}` })));
+    .map((p) => pushTo(p.id, { title, body, url: BELL, tag: `log-${event.params.id}`, shown: true })));
 });
 
 /** Your friend liked your log. Once per log and person, however often it's unliked and liked again. */
@@ -53,50 +52,35 @@ export const onLike = onDocumentUpdated({ ...opts, document: 'logs/{id}' }, asyn
   for (const like of added) {
     if (!(await once(`like-${event.params.id}-${like.userId}`))) continue;
     const by = everyone.find((p) => p.id === like.userId);
-    await pushTo(owner.id, { title: `${by?.name ?? 'Your friend'} liked ${title}`, url: BELL, tag: `like-${event.params.id}` });
+    await pushTo(owner.id, { title: `${by?.name ?? 'Your friend'} liked ${title}`, url: BELL, tag: `like-${event.params.id}`, shown: true });
   }
 });
 
-/** Your friend said something. Every one is a push of its own, so none takes the one before it away. */
-async function said(id: string, from: string, to: string | null, title: (name: string) => string, text: unknown) {
-  if (!(await once(id))) return;
+/** Your friend said something (tell.ts). */
+async function said(kind: string, id: string, from: string, to?: string) {
+  if (!(await once(`${kind}-${id}`))) return;
   const everyone = await people();
   const name = everyone.find((p) => p.id === from)?.name ?? 'Your friend';
-  const body = String(text ?? '').trim();
-  await Promise.all(everyone
-    .filter((p) => p.id !== from && (!to || p.id === to) && p.settings.notifyTalk)
-    .map((p) => pushTo(p.id, { title: title(name), body: body.length > 300 ? `${body.slice(0, 299)}…` : body, url: TALK, tag: id })));
+  await Promise.all(everyone.filter((p) => p.id !== from && (!to || p.id === to) && p.settings.notifyTalk).map((p) => tell(p.id, name, id)));
 }
 
 /** In Messages: "Alex" and what it says, or "Alex sent Come Together". */
 export const onMessage = onDocumentCreated({ ...opts, document: 'messages/{id}' }, async (event) => {
-  const m = event.data?.data() as Message | undefined;
-  if (!m) return;
-  const s = m.send;
-  const what = !s ? '' : s.kind === 'photo' ? 'a photo' : s.track;
-  await said(`message-${event.params.id}`, m.userId, null, (name) => (what ? `${name} sent ${what}` : name), m.text);
+  const m = event.data?.data();
+  if (m) await said('message', event.params.id, m.userId);
 });
 
 /** Under a log, yours or their own: "Alex on Abbey Road". A log can be brought up again from Messages too. */
 export const onComment = onDocumentCreated({ ...opts, document: 'comments/{id}' }, async (event) => {
   const c = event.data?.data();
-  const what = c && (await logged(c.logId));
-  if (what) await said(`comment-${event.params.id}`, c.userId, null, (name) => `${name} ${c.card ? 'sent' : 'on'} ${what}`, c.text);
+  if (c) await said('comment', event.params.id, c.userId);
 });
 
 /** An album, for you. */
 export const onPick = onDocumentCreated({ ...opts, document: 'recs/{id}' }, async (event) => {
   const rec = event.data?.data();
-  if (!rec) return;
-  const what = await titleOf(rec.albumId);
-  await said(`pick-${event.params.id}`, rec.from, rec.to || null, (name) => `${name} sent ${what}`, rec.note);
+  if (rec) await said('pick', event.params.id, rec.from, rec.to);
 });
-
-/** What the log is of. Nothing if it's gone. */
-async function logged(id: string): Promise<string> {
-  const log = (await db().collection('logs').doc(id).get()).data();
-  return log ? titleOf(log.albumId) : '';
-}
 
 /** Your friend gave Fiona a sign. What's on it is hers to show: she brings it once the app is open. */
 export const onSign = onDocumentCreated({ ...opts, document: 'signs/{id}' }, async (event) => {
@@ -108,12 +92,12 @@ export const onSign = onDocumentCreated({ ...opts, document: 'signs/{id}' }, asy
     .map((p) => pushTo(p.id, { title: 'Fiona has something for you', url: '#/today', tag: 'sign' })));
 });
 
-/** Morning and evening reminders, checked every minute against everyone's times. */
+/** Morning and evening reminders, checked every minute against everyone's times, and what was said while they were at their computer. */
 export const reminders = onSchedule(
   { schedule: 'every 1 minutes', region: CLOCK_REGION, secrets: [VAPID_PRIVATE_KEY], maxInstances: 1, memory: '256MiB', retryCount: 0 },
   async (event) => {
-    const sent = await sendReminders(new Date(event.scheduleTime || Date.now()));
-    if (sent.length) logger.info('reminders', { sent });
+    const [sent, told] = await Promise.all([sendReminders(new Date(event.scheduleTime || Date.now())), tellLater()]);
+    if (sent.length || told.length) logger.info('reminders', { sent, told });
   }
 );
 

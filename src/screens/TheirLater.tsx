@@ -1,7 +1,7 @@
 import { album } from '../data/albums';
 import { fmtLong, parseKey, weekdayShort } from '../data/dates';
 import { useSize } from '../data/media';
-import { asLog, friendOf, hasNoDay, isHidden, reserveOf, todayKey, useData } from '../data/store';
+import { asLog, friendOf, hasNoDay, isHidden, RESERVED, reserveOf, reserving, todayKey, useData } from '../data/store';
 import type { Log } from '../data/types';
 import { MarkButton } from '../components/AlbumPicker';
 import { Cover } from '../components/Cover';
@@ -28,6 +28,7 @@ export function TheirLater() {
     ...state.logs.filter((l) => l.userId === friend && l.date > today).map((log) => ({ id: log.id, albumId: log.albumId, day: log.date, log }))
   ].sort((a, b) => (a.day < b.day ? -1 : 1));
   const kept = reserveOf(state, friend);
+  const free = reserving(today) && friend ? Math.max(0, RESERVED - kept.length) : 0;
   const undated = theirs.filter((i) => hasNoDay(i, today)).sort((a, b) => (a.addedAt < b.addedAt ? 1 : -1));
   const picks = state.recs.filter((r) => r.from === state.me && r.status === 'pending' && !theirs.some((i) => i.albumId === r.albumId)).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
   const [left, line] = useSplit('later', w, 'How wide the days are');
@@ -38,7 +39,7 @@ export function TheirLater() {
 
   const bar = <TitleBar title="Listen later"><WhoseLater /></TitleBar>;
   if (!ready) return <Page bar={bar} busy label="Loading the list"><LaterBones pad={pad} grid={grid} /></Page>;
-  if (!theirs.length && !picks.length && !coming.length && !kept.length) return <Page bar={bar}><Empty title="Nothing saved yet" top={bp === 'phone' ? 210 : 260} /></Page>;
+  if (!theirs.length && !picks.length && !coming.length && !kept.length && !free) return <Page bar={bar}><Empty title="Nothing saved yet" top={bp === 'phone' ? 210 : 260} /></Page>;
 
   const days = (
     <section aria-label="Coming up">
@@ -62,10 +63,10 @@ export function TheirLater() {
   );
   // In the order they were heard, so nothing says which one was liked best.
   const five = fiveGrid(bp, half);
-  const reserve = kept.length > 0 && (
+  const reserve = kept.length + free > 0 && (
     <section aria-label="Reserve">
-      <h2 className="h-24 sec" style={{ paddingInline: pad }}>Reserve</h2>
-      <Covers grid={five} slot="kept" items={kept.map((k) => ({
+      <h2 className="h-24 sec" aria-label={`Reserve, ${kept.length} of ${RESERVED}`} style={{ paddingInline: pad }}>Reserve</h2>
+      <Covers grid={five} slot="kept" free={free} items={kept.map((k) => ({
         key: k.id, a: album(k.albumId), label: `${album(k.albumId).title}, ${album(k.albumId).artist}`,
         under: isHidden(state, asLog(k), state.me) ? <span className="hid"><Icon name="eye" size={18} /></span> : <Stars rating={k.rating} size={starsUnder(five.cell, wide ? 15 : 14)} />
       }))} />

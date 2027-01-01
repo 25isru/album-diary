@@ -163,8 +163,8 @@ export function fiveGrid(bp: Breakpoint, w: number) {
 /** How large the stars under a cover can be. */
 export const starsUnder = (cell: number, max: number) => Math.min(max, Math.floor(cell / 5 - 2));
 
-/** Many albums: only their covers, with a line under each. Tapping one opens the album. */
-export function Covers({ items, grid, slot, rowGap = 15, onOpen }: { items: CoverItem[]; grid: Grid; slot: string; rowGap?: number; onOpen?: (x: CoverItem) => void }) {
+/** Many albums: only their covers, with a line under each. Tapping one opens the album. `free`: places after them that nothing's in yet. */
+export function Covers({ items, grid, slot, rowGap = 15, free = 0, onOpen }: { items: CoverItem[]; grid: Grid; slot: string; rowGap?: number; free?: number; onOpen?: (x: CoverItem) => void }) {
   return (
     <CoverGrid grid={grid} rowGap={rowGap}>
       {items.map((x) => (
@@ -173,6 +173,7 @@ export function Covers({ items, grid, slot, rowGap = 15, onOpen }: { items: Cove
           {x.under}
         </button>
       ))}
+      {Array.from({ length: free }, (_, i) => <span key={i} className="free-tile" />)}
     </CoverGrid>
   );
 }

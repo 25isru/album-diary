@@ -33,3 +33,6 @@ export function unheard(s: Pick<State, 'messages' | 'comments' | 'recs'>, me: Us
   ];
   return all.filter((x) => x.at > seen && !read.includes(x.id));
 }
+
+/** When something was said, to the thousandth: `at` is only to the second. It's in the id (see uid in store.ts). */
+export const madeAt = (id: string) => parseInt(id.split('-').at(-2) ?? '', 36) || 0;

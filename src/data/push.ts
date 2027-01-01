@@ -1,11 +1,12 @@
 // Push notifications on this device. Each phone or browser that turns them on saves its push address
 // under users/{you}/devices; the Cloud Functions in functions/ send to every device you've turned on.
 import { useEffect, useState } from 'react';
-import { deleteDoc, doc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { deleteDoc, doc, serverTimestamp, setDoc, Timestamp } from 'firebase/firestore';
 import { db } from '../firebase';
 import { go, replace } from '../router';
 import { demo, setDemo } from './demo';
 import { inFront, onFront } from './front';
+import { typesOnScreen } from './keyboard';
 import { VAPID_PUBLIC_KEY } from './pushKey';
 import { inboxReady, openInbox, sheetOpen } from './store';
 import { used } from './usage';
@@ -32,9 +33,10 @@ async function clearSeen() {
 }
 
 let shownUnread: number | null = null;
-/** The number on the app's icon: what's new under the bell. Pushes bring it along for when the app is closed. */
+/** The number on the app's icon: what's new under the bell. Pushes bring it along for when the app is closed. A page in a browser has it in its tab. */
 export async function showUnread(n: number) {
   shownUnread = n;
+  if (!typesOnScreen && !standalone()) document.title = n ? `(${n}) Rotation` : 'Rotation';
   try {
     if (n && 'setAppBadge' in navigator) await navigator.setAppBadge(n);
     else if ('clearAppBadge' in navigator) await navigator.clearAppBadge();
@@ -68,28 +70,44 @@ async function openTapped() {
 
 /**
  * Tells the server the app is open in front of you, so it doesn't push what you can already see. Said again every
- * 20 seconds; when that stops, pushes come as usual.
+ * 20 seconds; when that stops, pushes come as usual. A computer's app goes on behind other windows: it says so once a
+ * minute, with when you left it. Then only your phone gets what there is, and what was said not before you've been gone
+ * a while (functions/src/tell.ts).
  */
 export function stayQuiet(uid: string): () => void {
   const here = doc(db, 'users', uid, 'open', Math.random().toString(36).slice(2, 12));
   let said = false;
+  /** When you left it, and when that was last said. 0: you're here. */
+  let left = 0;
+  let last = 0;
+  const gone = () => {
+    if (said) deleteDoc(here).catch(() => {});
+    said = false;
+    left = 0;
+  };
   const say = () => {
     if (inFront()) {
       if (!navigator.onLine) return;
       said = true;
+      left = 0;
       setDoc(here, { at: serverTimestamp() }).catch(() => {});
-    } else if (said) {
-      said = false;
-      deleteDoc(here).catch(() => {});
+    } else if (typesOnScreen) gone();
+    else if (navigator.onLine && (!left || Date.now() - last > 55_000)) {
+      said = true;
+      last = Date.now();
+      left ||= last;
+      setDoc(here, { at: serverTimestamp(), left: Timestamp.fromMillis(left) }).catch(() => {});
     }
   };
   const timer = window.setInterval(say, 20_000);
   const off = onFront(say);
+  window.addEventListener('pagehide', gone);
   say();
   return () => {
     window.clearInterval(timer);
     off();
-    if (said) deleteDoc(here).catch(() => {});
+    window.removeEventListener('pagehide', gone);
+    gone();
   };
 }
 

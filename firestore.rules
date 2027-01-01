@@ -47,10 +47,12 @@ service cloud.firestore {
       allow create, update: if member() && uid == me() && text(data().endpoint, 1000) && data().endpoint.matches('^https://.*');
     }
 
-    // Says the app is open in front of you, so the server doesn't push what you can already see.
+    // Says the app is open in front of you, so the server doesn't push what you can already see. On a computer also that
+    // it's open behind something else, and since when.
     match /users/{uid}/open/{id} {
       allow read, delete: if member() && uid == me();
-      allow create, update: if member() && uid == me() && data().keys().hasOnly(['at']) && data().at == request.time;
+      allow create, update: if member() && uid == me() && data().keys().hasOnly(['at', 'left']) && data().at == request.time
+        && data().get('left', request.time) is timestamp;
     }
 
     match /albums/{id} {

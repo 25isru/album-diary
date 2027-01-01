@@ -860,6 +860,8 @@ section.half { position: static; width: auto; display: flex; flex-direction: col
 /* Small covers need most of themselves to be picked up by. */
 @media (hover: hover) { .desktop .five .x-box, .desktop .five .x-box span { width: 28px; height: 28px; } }
 .add-tile { width: 100%; aspect-ratio: 1; display: flex; align-items: center; justify-content: center; background: var(--up); color: var(--soft); }
+/* Theirs: nothing to tap. Filled in, it would look like a cover that's still loading. */
+.free-tile { width: 100%; aspect-ratio: 1; box-shadow: inset 0 0 0 1px var(--up3); }
 .day-main > .stars { margin-left: auto; padding-left: 10px; flex: none; color: var(--amber); }
 .later-side { display: flex; flex-direction: column; }
 .later-side > .waiting { flex: 1; }

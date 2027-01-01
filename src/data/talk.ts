@@ -1,6 +1,7 @@
 // The conversation: messages, comments on logs and the albums you've sent each other, all in one line.
 import { shortTitle } from './titles';
 import { knownAlbum } from './albums';
+import { madeAt } from './inbox';
 import type { Reaction } from './reactions';
 import type { Attach } from './store';
 import type { State, UserId } from './types';
@@ -18,9 +19,6 @@ export interface Line {
   reacts?: Record<UserId, Reaction>;
   edited?: boolean;
 }
-
-/** When it was made, to the thousandth: `at` is only to the second. It's in the id (see uid in store.ts). */
-const madeAt = (id: string) => parseInt(id.split('-').at(-2) ?? '', 36) || 0;
 
 /** The same message is the same line for as long as nothing about it changes, so it isn't drawn again for every new one. */
 const made = new WeakMap<object, Line>();
