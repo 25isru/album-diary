@@ -655,7 +655,14 @@ function setOffline(on: boolean) {
 window.addEventListener('offline', () => setOffline(true));
 window.addEventListener('online', () => setOffline(false));
 
+/** With panels, a log is written in one of those (data/panels.ts). */
+let logsIn: ((log: Extract<Sheet, { kind: 'log' }>) => void) | null = null;
+export const openLogsIn = (f: typeof logsIn) => { logsIn = f; };
 export function openSheet(sheet: Sheet) {
+  if (sheet.kind === 'log' && logsIn) {
+    if (ui.sheet) closeSheet();
+    return logsIn(sheet);
+  }
   setUI({ sheet });
 }
 export const inboxReady = (): boolean => ui.ready && !!state.me;

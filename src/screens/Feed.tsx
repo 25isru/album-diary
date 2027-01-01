@@ -6,6 +6,7 @@ import { useSeen } from '../data/front';
 import { usePanel } from '../data/inPanel';
 import { useSize } from '../data/media';
 import { friendOf, openSheet, todayKey, useData, userName } from '../data/store';
+import type { State } from '../data/types';
 import { Cover } from '../components/Cover';
 import { Acts, By, colour, LogBlock, openLog, Opens, Rating, shownNow, viewOf, Who, type LogView } from '../components/Log';
 import { LogFace, MoodLine } from '../components/Mood';
@@ -14,6 +15,11 @@ import { Title } from '../components/Title';
 import { TrackLine } from '../components/Tracks';
 import { BellButton, Bone, Empty, TalkButton, Words } from '../components/ui';
 import { useGrow } from '../components/useGrow';
+
+/** Whose logs you chose to see, the newest first. */
+export const feedOf = (s: State, filter: 'both' | 'me' | 'friend') => s.logs
+  .filter((l) => filter === 'both' || (l.userId === s.me) === (filter === 'me'))
+  .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
 
 export function Feed() {
   const { state, ready } = useData();
@@ -25,9 +31,7 @@ export function Feed() {
   const panel = usePanel();
   const alone = phone && !panel; // in a panel there's a menu beside it
 
-  const logs = useMemo(() => state.logs
-    .filter((l) => filter === 'both' || (filter === 'me' ? l.userId === me : l.userId === friend))
-    .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)), [state.logs, filter, me, friend]);
+  const logs = useMemo(() => feedOf(state, filter), [state.logs, filter, me]);
   const rows = useMemo(() => (phone ? [] : flow(logs.map((l) => viewOf(state, l)), w)), [phone, logs, state, w]);
   const { count, end } = useGrow(phone ? logs.length : rows.length, 7);
 

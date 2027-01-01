@@ -1,5 +1,6 @@
 import { album } from '../data/albums';
 import { fmtLong, parseKey, weekdayShort } from '../data/dates';
+import { usePanel } from '../data/inPanel';
 import { useSize } from '../data/media';
 import { asLog, friendOf, hasNoDay, isHidden, RESERVED, reserveOf, reserving, todayKey, useData } from '../data/store';
 import type { Log } from '../data/types';
@@ -13,11 +14,14 @@ import { By, openAlbum, openLog, Opens } from '../components/Log';
 import { Page, TitleBar } from '../components/Page';
 import { Empty, Stars } from '../components/ui';
 import { useGrow } from '../components/useGrow';
+import { LaterRow, lowShape } from '../panels/Later';
 
 /** Your friend's list, to look at and to save from: your picks that are still waiting there, what's coming up, the reserve, and what has no day yet. */
 export function TheirLater() {
   const { state, ready } = useData();
-  const { bp, w } = useSize();
+  const { bp, w, h } = useSize();
+  const inPanel = usePanel();
+  const low = inPanel && lowShape(w, h);
   const friend = friendOf(state.me);
   const today = todayKey();
   const wide = bp === 'desktop';
@@ -37,6 +41,14 @@ export function TheirLater() {
   const { pad } = grid;
   const { count, end } = useGrow(undated.length, grid.n * 8, grid.n * 6);
 
+  if (low) {
+    const loose = (albumId: string) => ({ key: albumId, a: album(albumId), label: `${album(albumId).title}, ${album(albumId).artist}`, open: () => openAlbum(albumId) });
+    return <LaterRow shape={low} over={null} groups={[
+      { title: 'Coming up', spots: coming.map((i) => ({ ...loose(i.albumId), key: i.id, day: i.day, open: () => (i.log ? openLog(i.log.id) : openAlbum(i.albumId)) })) },
+      { title: 'Reserve', spots: kept.map((k) => loose(k.albumId)) },
+      { title: 'No day yet', spots: undated.slice(0, 60).map((i) => loose(i.albumId)) }
+    ]} />;
+  }
   const bar = <TitleBar title="Listen later"><WhoseLater /></TitleBar>;
   if (!ready) return <Page bar={bar} busy label="Loading the list"><LaterBones pad={pad} grid={grid} /></Page>;
   if (!theirs.length && !picks.length && !coming.length && !kept.length && !free) return <Page bar={bar}><Empty title="Nothing saved yet" top={bp === 'phone' ? 210 : 260} /></Page>;

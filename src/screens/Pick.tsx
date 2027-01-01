@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type RefObject } from 'react';
+import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode, type RefObject } from 'react';
 import { album } from '../data/albums';
 import { saveForDay, scheduledFor } from '../data/actions';
 import { addDays, fmtDay, YEAR_END, YEAR_START } from '../data/dates';
@@ -8,9 +8,10 @@ import { yearAndGenres } from '../data/genres';
 import { usePanel } from '../data/inPanel';
 import { useSize } from '../data/media';
 import { findTrack, lengthOf, loadMany, loadTracks, useTracks, type Track } from '../data/music';
-import { isIn } from '../data/panels';
+import { isIn, logIn } from '../data/panels';
+import { usePane } from '../data/shape';
 import { playPreview, stopPreview, togglePreview, usePreview, warm } from '../data/player';
-import { friendOf, getState, isHidden, logOn, logsOf, scheduledOn, sheetOpen, todayKey, useData, userName } from '../data/store';
+import { dismissToast, friendOf, getState, isHidden, logOn, logsOf, scheduledOn, sheetOpen, todayKey, useData, userName } from '../data/store';
 import { toneVars } from '../data/tone';
 import type { Album, State } from '../data/types';
 import { used } from '../data/usage';
@@ -18,9 +19,10 @@ import { back, currentPath, go, replace } from '../router';
 import { Cover } from '../components/Cover';
 import { openAlbum, openArtist } from '../components/Log';
 import { BackBar, Page } from '../components/Page';
+import { BackOn, Pane, Shut } from '../components/Pane';
 import { Title } from '../components/Title';
 import { fmtLength, Glyph, HowLong } from '../components/Tracks';
-import { Bone, Empty, useStrip, Words } from '../components/ui';
+import { Bone, Empty, IconButton, useStrip, Words } from '../components/ui';
 import { addAlbums } from '../sheets/Sheets';
 
 let from = '';
@@ -75,8 +77,15 @@ export function Pick() {
 
 function Deck() {
   const { state } = useData();
-  const { bp, w, h } = useSize();
+  const { bp } = useSize();
+  const pane = usePane();
+  const { w, h } = pane;
   const phone = bp === 'phone';
+  // In a small panel the covers have the room of the bar too. In a low one they're as high as it is.
+  const panel = usePanel();
+  const shape = panel && pane.shape;
+  const [low, small] = [shape === 'low', shape === 'small'];
+  const shut = shape === 'strip' || shape === 'rail' ? shape : null;
   const me = state.me;
   const friend = friendOf(me);
   const [only, setOnly] = useState(false);
@@ -92,8 +101,10 @@ function Deck() {
   // On a low window the title needs the room more than the cover does.
   const tall = h - (useStrip() ? 44 : 0);
   const n = ids.length;
-  const side = phone ? null : beside(w, tall - BAR[bp], n > 1);
-  const size = side?.cover ?? Math.round(phone ? Math.min(w - 70, tall * 0.42) : Math.min(w - 160, tall * 0.48, tall - 430));
+  const side = low ? { cover: h, cell: 0 } : phone || small ? null : beside(w, tall - BAR[bp], n > 1);
+  const size = side?.cover ?? Math.round(small ? Math.min(w - 90, h * (h < 330 ? 0.46 : 0.52)) : phone ? Math.min(w - 70, tall * 0.42) : Math.min(w - 160, tall * 0.48, tall - 430));
+  /** How wide the part with the covers is. With room, you see the ones beside it too. */
+  const view = side && low && n > 1 ? Math.round(Math.max(size, Math.min(size * 2.5, w - 340))) : size;
   const step = size + (side ? 0 : phone ? 7 : 8);
   // It goes round: after the last comes the first one again, so there's always one on either side.
   const rounds = n > 1 ? Math.ceil(80 / n) : 0;
@@ -115,7 +126,7 @@ function Deck() {
   const under = useRef<HTMLElement>(null);
   const over = useRef<HTMLElement>(null);
   const text = useRef<HTMLDivElement>(null);
-  const small = useRef<Follow | null>(null);
+  const others = useRef<Follow | null>(null);
   const live = useRef({ ids, step, at, aim: at, timer: 0, x: at, t: 0, by: 1, moving: false, lit: [] as HTMLElement[] });
   live.current.ids = ids;
   live.current.step = step;
@@ -138,7 +149,7 @@ function Deck() {
     for (const e of L.lit) if (!lit.includes(e)) e.style.removeProperty('--on');
     lit.forEach((e, k) => e.style.setProperty('--on', String(Math.max(0, 1 - Math.abs(x - (i - 1 + k + (i ? 0 : 1)))))));
     L.lit = lit;
-    small.current?.(x, L.aim);
+    others.current?.(x, L.aim);
     return x;
   }, []);
 
@@ -183,7 +194,17 @@ function Deck() {
 
   const move = useCallback((by: number) => {
     const L = live.current;
-    const last = (row.current?.children.length ?? 1) - 1;
+    if (!row.current) {
+      // Shut, there's only the one you're at.
+      const k = (((L.at + by) % L.ids.length) + L.ids.length) % L.ids.length + Math.floor(L.at / L.ids.length) * L.ids.length;
+      L.by = Math.sign(by);
+      L.at = L.aim = L.x = k;
+      stopPreview();
+      stopAt(L.ids[k % L.ids.length]);
+      setPos({ ids: L.ids, at: k });
+      return setRest(k);
+    }
+    const last = row.current.children.length - 1;
     L.aim = Math.max(0, Math.min(last, L.aim + by));
     L.moving = true;
     // Far away, it doesn't go past all the ones in between.
@@ -268,7 +289,7 @@ function Deck() {
   }, [move, here]);
 
   // A few hundred of them, so not again for every other thing that changes. Only those nearby have their picture.
-  const reach = phone || side ? 4 : Math.ceil(w / step / 2) + 3;
+  const reach = (phone || side) && view === size ? 4 : Math.ceil(w / step / 2) + 3;
   const looks = ids.map((x) => album(x).cover.bg).join();
   const slots = useMemo(() => Array.from({ length: count }, (_, k) => {
     const x = album(ids[k % n]);
@@ -280,6 +301,7 @@ function Deck() {
   useLayoutEffect(() => setRoom(box.current?.clientHeight ?? 0), [w, h, size]);
 
   const bar = <BackBar title="Pick" onBack={() => back('/later')}>{some && <Words label="Which ones" value={only ? 'friend' : 'all'} onChange={(v) => setOnly(v === 'friend')} options={[{ id: 'all', text: 'All' }, { id: 'friend', text: `From ${userName(friend)}` }]} />}</BackBar>;
+  if (!a && shut) return <Shut label="Pick" shape={shut}><div className="pn-head pn-empty"><Title text="Pick" w={w - 20} h={40} max={28} min={16} /></div></Shut>;
   if (!a) return <Page noTabs bar={bar}><Empty title="Nothing to pick from" top={phone ? 210 : 260}><button type="button" className="btn" onClick={addAlbums}>Find an album</button></Empty></Page>;
 
   const planned = scheduledFor(a.id);
@@ -287,6 +309,11 @@ function Deck() {
   const save = () => {
     if (!day) return;
     saveForDay(a.id, day);
+    // In a panel it's there to write about, from the first song on.
+    if (panel && day === todayKey()) {
+      dismissToast(); // it would lie across where you save it
+      return logIn(panel.id, { albumId: a.id, date: day });
+    }
     if (day === todayKey()) (from === '/today' ? back : replace)('/today');
     else if (n > 1) move(1);
   };
@@ -308,6 +335,34 @@ function Deck() {
     return <span className="ellipsis">{a.artist && all[0] ? ', ' : ''}{all.join(', ')}</span>;
   };
 
+  if (shut) {
+    const turn = n > 1 && <div className="deck-turn"><IconButton icon="left" size={22} stroke={2.3} label="The one before" onClick={() => move(-1)} /><IconButton icon="right" size={22} stroke={2.3} label="The next one" onClick={() => move(1)} /></div>;
+    const cover = <div data-part="cover" style={{ flex: 'none' }}><button type="button" className="flat" aria-label={`${a.title}, the album`} onClick={() => openAlbum(a.id)}><Cover key={a.id} album={a} size={shut === 'rail' ? w : h} slot="deck" /></button></div>;
+    const button = (planned || day) && <button type="button" className="mainbar" disabled={!!planned} onClick={save}>{planned ? 'Saved' : 'Listen'}</button>;
+    if (shut === 'rail') {
+      return (
+        <Shut color={a.cover.bg} label="Pick" shape="rail">
+          {cover}
+          <div className="pn-head" style={{ padding: '12px 10px' }}><Title text={a.title} w={w - 20} h={Math.min(150, h - w - 210)} max={24} min={13} /><span className="by ellipsis">{a.artist}</span></div>
+          <div className="pn-push" />
+          {turn}
+          <div className="deck-go">{button}</div>
+        </Shut>
+      );
+    }
+    const words = w - h - 140 - (n > 1 ? 92 : 0) - 36;
+    return (
+      <Shut color={a.cover.bg} label="Pick" shape="strip" className="deck-shut">
+        {cover}
+        <div className="pn-head pn-grow" style={{ padding: '0 18px' }}><Title text={a.title} w={words > 620 ? words - 400 : words} h={46} max={34} min={15} /><span className="by ellipsis">{a.artist}{words > 620 && about(15, words - 400)}</span></div>
+        {words > 620 && <div className="deck-time" style={{ fontSize: 17 }}><Time album={a} size={44} w={150} /></div>}
+        {words > 620 && hear}
+        {turn}
+        <div className="lg-go">{button}</div>
+      </Shut>
+    );
+  }
+
   if (side) {
     const big = size > 700;
     const pad = big ? 40 : 28;
@@ -316,41 +371,44 @@ function Deck() {
     const mins = Math.round(Math.max(30, Math.min(96, size * 0.115)));
     const gap = Math.round(Math.max(6, Math.min(30, size * 0.04)));
     const button = foot ? (big ? 88 : size < 340 ? 56 : 72) : 0;
-    const wide = w - size - pad * 2;
+    const frame = (children: ReactNode) => (low
+      ? <Pane label="Pick" shape="low" className="picks">{children}</Pane>
+      : <Page noTabs className="picks" bar={bar}>{children}</Page>);
+    const wide = w - view - pad * 2;
     const free = size - button - top - (8 + Math.round(px * 1.35)) - (gap + mins) - (note ? 34 : 0) - 16;
     // On a low window the song goes beside the length.
-    const low = free - gap - 44 < (wide < 420 ? 50 : Math.min(120, size * 0.3));
-    return (
-      <Page noTabs className="picks" bar={bar}>
+    const flat = free - gap - 44 < (wide < 420 ? 50 : Math.min(120, size * 0.3));
+    return frame(
         <div className="deck-side">
           <div className="deck-main" style={{ height: size }}>
-            <div ref={row} className="deck" role="group" aria-label="Albums" onScroll={onScroll} style={{ width: size, height: size }}>{slots}</div>
+            <div ref={row} className={`deck${view > size ? ' wide' : ''}`} role="group" aria-label="Albums" onScroll={onScroll} style={{ width: view, height: size, paddingInline: (view - size) / 2 }}>{slots}</div>
+            {low && <BackOn to="/later" />}
             <div className="deck-beside" style={colour}>
               <section className="deck-block" aria-live="polite">
                 <i ref={under} /><i ref={over} />
                 <div ref={text} className="deck-text" style={{ ...colour, padding: `${top}px ${pad}px 0` }}>
-                  <Title as="h2" text={a.title} w={wide} h={Math.min(low ? free : free - gap - 44, size * 0.45)} max={Math.round(Math.min(210, size * 0.25))} min={20} lh={0.98} track={-0.04} />
+                  <Title as="h2" text={a.title} w={wide} h={Math.min(low ? 400 : 1e4, flat ? free : free - gap - 44, size * 0.45)} max={Math.round(Math.min(210, size * 0.25))} min={20} lh={0.98} track={-0.04} />
                   <div className="deck-by" style={{ marginTop: 8, fontSize: px, lineHeight: `${Math.round(px * 1.35)}px` }}>{who}{about(px, wide)}</div>
-                  <div className="deck-time" style={{ marginTop: gap, height: mins, fontSize: px }}><Time album={a} size={mins} w={(low ? wide * 0.6 : wide) - px * 5.5} />{low && hear}</div>
+                  <div className="deck-time" style={{ marginTop: gap, height: mins, fontSize: px }}><Time album={a} size={mins} w={(flat ? wide * 0.6 : wide) - px * 5.5} />{flat && hear}</div>
                   {said}
-                  {!low && <div style={{ marginTop: gap - 4, fontSize: px }}>{hear}</div>}
+                  {!flat && <div style={{ marginTop: gap - 4, fontSize: px }}>{hear}</div>}
                   {along}
                 </div>
               </section>
               {foot && <div className="deck-foot" style={{ height: button }}>{foot}</div>}
             </div>
           </div>
-          {n > 1 && <Strip ids={ids} count={count} at={at} cell={side.cell} w={w} follow={small} onMove={move} aim={() => live.current.aim} />}
+          {n > 1 && side.cell > 0 && <Strip ids={ids} count={count} at={at} cell={side.cell} w={w} follow={others} onMove={move} aim={() => live.current.aim} />}
         </div>
-      </Page>
     );
   }
 
   const pad = phone ? 16 : bp === 'desktop' ? 28 : 24;
   const px = phone ? 17 : 20;
-  const left = room - (phone ? (room < 230 ? 158 : 178) : 190) - (note ? 28 : 0);
-  return (
-    <Page noTabs className="picks" bar={bar} foot={foot}>
+  const less = small && room < 150;
+  const left = room - (less ? 14 + 31 : phone ? (room < 230 ? 158 : 178) : 190) - (note && !less ? 28 : 0);
+  const inside = (
+    <>
       <div ref={row} className={`deck${phone ? '' : ' wide'}`} role="group" aria-label="Albums" onScroll={onScroll} style={{ height: size, gap: step - size, paddingInline: (w - size) / 2 }}>
         {slots}
       </div>
@@ -358,15 +416,18 @@ function Deck() {
         <i ref={under} /><i ref={over} />
         <div ref={text} className="deck-text" style={{ ...colour, padding: phone ? '14px 16px 0' : `18px ${pad}px 0` }}>
           {room > 0 && <Title as="h2" text={a.title} w={w - pad * 2} h={left} max={phone ? 104 : 150} min={20} lh={0.95} track={-0.04} />}
-          <div className="deck-by">{who}{about(px, w - pad * 2 - (phone ? 0 : 190))}{!phone && <HowLong album={a} />}</div>
-          {phone && <HowLong album={a} />}
-          {said}
-          {hear}
+          <div className="deck-by">{who}{about(px, w - pad * 2 - (less ? 110 : phone ? 0 : 190))}{(!phone || less) && <HowLong album={a} />}</div>
+          {phone && !less && <HowLong album={a} />}
+          {!less && said}
+          {!less && hear}
           {along}
         </div>
       </section>
-    </Page>
+    </>
   );
+  return small
+    ? <Pane label="Pick" shape="small" className="picks" x="cover" foot={foot}>{inside}<BackOn to="/later" /></Pane>
+    : <Page noTabs className="picks" bar={bar} foot={foot}>{inside}</Page>;
 }
 
 /** How long it takes, in letters you can't miss: that's what you decide by. */
@@ -541,7 +602,7 @@ const Small = memo(function Small({ id, k, left, cell, on, again, onPick }: { id
 
 const Slot = memo(function Slot({ art, bg, size, near, on, k, onOpen }: { art: Album; bg: string; size: number; near: boolean; on: boolean; k: number; onOpen: (k: number, id: string) => void }) {
   return (
-    <div className="deck-slot" style={{ width: size, backgroundColor: near ? undefined : bg }} aria-hidden={!on || undefined}>
+    <div className="deck-slot" style={{ width: size, backgroundColor: near ? undefined : bg }} aria-hidden={!on || undefined} data-part={on ? 'cover' : undefined}>
       {near && <button type="button" className="flat" style={{ backgroundColor: bg }} tabIndex={on ? 0 : -1} aria-label={`${art.title}, ${art.artist}`} onClick={() => onOpen(k, art.id)}><Cover album={art} px={size} slot={on ? 'deck' : 'x'} /></button>}
     </div>
   );

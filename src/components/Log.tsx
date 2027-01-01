@@ -79,13 +79,13 @@ export function Rating({ v, size, text }: { v: LogView; size: number; text?: num
   return v.hidden ? <ShowRating v={v} size={text} /> : <span className={shownNow.has(v.log.id) ? 'rv' : undefined}><Stars rating={v.log.rating} size={size} /></span>;
 }
 
-/** On theirs, your like. On your own there's no button: only their name, once they like it. */
-export function Heart({ v, size }: { v: LogView; size: number }) {
+/** On theirs, your like. On your own there's no button: only their name, once they like it, or where there's no room, the heart. */
+export function Heart({ v, size, bare }: { v: LogView; size: number; bare?: boolean }) {
   const [bump, setBump] = useState(0);
   if (v.mine) {
     if (!v.liked) return null;
     const who = userName(v.log.likes[0].userId);
-    return <span className="act from" role="img" aria-label={`${who} liked this`} title={`${who} liked this`} style={{ fontSize: Math.round(size * 0.68) }}><Icon name="heart" size={Math.round(size * 0.78)} filled /><span className="ellipsis">{who}</span></span>;
+    return <span className="act from" role="img" aria-label={`${who} liked this`} title={`${who} liked this`} style={{ fontSize: Math.round(size * 0.68) }}><Icon name="heart" size={Math.round(size * 0.78)} filled />{!bare && <span className="ellipsis">{who}</span>}</span>;
   }
   return (
     <button type="button" className="act" aria-pressed={v.liked} aria-label={v.liked ? 'Unlike' : 'Like'} onClick={() => { toggleLike(v.log.id); setBump((n) => n + 1); }}>

@@ -1,19 +1,20 @@
 import { Activity, memo, useEffect, useLayoutEffect, useState, type ComponentType, type ReactNode } from 'react';
 import { demo, setDemo } from './data/demo';
-import { account, isFresh, newTalk, openInbox, openSheet, setSetting, sheetOpen, undoable, undoToast, unreadCount, useData } from './data/store';
+import { account, dismissToast, isFresh, newTalk, openInbox, openLogsIn, openSheet, setSetting, sheetOpen, undoable, undoToast, unreadCount, useData } from './data/store';
 import { countFor, onPage, onReady } from './data/usage';
 import { usingEmulator } from './firebase';
 import { showUnread, stayQuiet } from './data/push';
 import { toggleTalk } from './data/draft';
 import { allowDock, setDock, useBreakpoint, useCanDock, useDocked } from './data/media';
-import { canPanel, runPanels } from './data/panels';
+import { canPanel, openLog, runPanels } from './data/panels';
 import { lastStep, step } from './data/sizes';
 import { currentPath, replace, TAB_PATHS, useRoute } from './router';
 import { Strip, TabBar, Toast, useStrip } from './components/ui';
 import { Cat } from './components/Cat';
 import { News } from './components/News';
 import { Dock } from './components/Dock';
-import { Panels } from './components/Panels';
+import type { IconName } from './components/Icon';
+import { called, Panels } from './components/Panels';
 import { SideNav } from './components/Nav';
 import { SheetHost } from './sheets/Sheets';
 import { AlbumScreen } from './screens/Album';
@@ -35,6 +36,14 @@ import { Stats } from './screens/Stats';
 import { Today } from './screens/Today';
 import { Tracks } from './screens/Tracks';
 import { Year } from './screens/Year';
+import { AlbumPane } from './panels/Album';
+import { FeedPane } from './panels/Feed';
+import { AlbumsPane, StatsPane } from './panels/Library';
+import { LogPane } from './panels/Log';
+import { PostPane } from './panels/Post';
+import { Rest } from './panels/Rest';
+import { TalkPane } from './panels/Talk';
+import { TodayPane } from './panels/Today';
 import { openedFromSaved, useAuth } from './data/auth';
 
 // Memoised: they redraw for their own data, not for every page change.
@@ -69,10 +78,24 @@ function pageFor(path: string): ReactNode {
     default: return null;
   }
 }
-/** In a panel, the tabs are pages like any other. */
+const ICONS: Record<string, IconName> = { artist: 'mic', year: 'today', month: 'today', tracks: 'heart', search: 'search', mic: 'mic', fiona: 'cat' };
+/** In a panel, the tabs are pages like any other. Some pages are drawn for a panel of any shape (src/panels). */
 function inPanel(path: string): ReactNode {
-  const Tab = TABS.find((t) => t.path === path)?.Screen;
-  return Tab ? <Tab key={path} /> : pageFor(path) || <Today />;
+  const [, page, ...rest] = path.split('/');
+  const id = decodeURIComponent(rest.join('/'));
+  if (page === 'post' && id) return <PostPane key={id} logId={id} />;
+  if (page === 'log') return <LogPane />;
+  switch (page) {
+    case 'album': if (id) return <AlbumPane key={id} id={id} />; break;
+    case 'feed': return <FeedPane />;
+    case 'library': return <AlbumsPane />;
+    case 'stats': return <StatsPane />;
+    case 'messages': return <TalkPane />;
+    case 'later': return <Later />;
+    case 'pick': return <Pick />;
+  }
+  const any = pageFor(path);
+  return any ? <Rest name={called(path)} icon={ICONS[page]}>{any}</Rest> : <TodayPane />;
 }
 /** These send you on to another page as soon as they open. */
 const passing = (path: string, id: string | null) => path === '/notifications' || path === '/log' || (path === '/album' && !!id);
@@ -110,7 +133,11 @@ export function App() {
   const panels = signedIn && beside && canPanel();
   useLayoutEffect(() => {
     runPanels(panels);
-    return () => runPanels(false);
+    openLogsIn(panels ? (log) => { dismissToast(); openLog(log); } : null);
+    return () => {
+      runPanels(false);
+      openLogsIn(null);
+    };
   }, [panels]);
 
   // Where there's room for it, Messages is beside the page you're on.
@@ -158,7 +185,7 @@ export function App() {
 
   // #/log links (reminders, bookmarks) open the log popup over Today.
   useEffect(() => {
-    if (path !== '/log' || !signedIn) return;
+    if (path !== '/log' || !signedIn || panels) return;
     const spec = {
       kind: 'log' as const,
       albumId: params.get('album') ?? undefined,
@@ -169,7 +196,7 @@ export function App() {
       replace('/today');
       openSheet(spec);
     });
-  }, [path, params, signedIn]);
+  }, [path, params, signedIn, panels]);
 
   // L opens the log popup from anywhere, and M opens Messages, unless you're typing.
   useEffect(() => {

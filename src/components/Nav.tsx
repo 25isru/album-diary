@@ -1,10 +1,13 @@
 import type { CSSProperties, MouseEvent } from 'react';
+import { knownAlbum } from '../data/albums';
 import { toggleTalk } from '../data/draft';
 import { NAV_ICONS, NAV_WORDS, navRange, setNavWidth, useCanDock, useDocked, useNavWidth } from '../data/media';
 import { closeSheet, inboxOpen, newTalk, openInbox, openSheet, unreadCount, useData, userName } from '../data/store';
+import { useWriting } from '../data/panels';
 import { forYou } from '../data/signs';
 import { useCat } from '../data/cat';
 import { useRoute } from '../router';
+import { Cover } from './Cover';
 import { Edge } from './Edge';
 import { Icon } from './Icon';
 import { Avatar, fills, onTabClick, TABS, useTab } from './ui';
@@ -28,6 +31,9 @@ export function SideNav() {
   const docked = useDocked();
   const beside = useCanDock();
   const cat = useCat();
+  // The album you're writing about in a panel has the place of the plus.
+  const writing = useWriting();
+  const about = knownAlbum(writing.albumId ?? state.logs.find((l) => l.id === writing.editId)?.albumId ?? '');
   const sign = ready && forYou(state).length > 0;
   // From only icons (0) to room for all the words (1).
   const k = Math.min(1, Math.max(0, (w - NAV_ICONS) / (NAV_WORDS - NAV_ICONS)));
@@ -49,7 +55,7 @@ export function SideNav() {
             </a>
           );
         })}
-        <button type="button" className="btn side-log" title="Log an album (L)" onClick={() => openSheet({ kind: 'log' })}><Icon name="plus" size={20} stroke={2.6} /><span>Log an album</span></button>
+        <button type="button" className={`btn side-log${about ? ' about' : ''}`} title={about ? about.title : 'Log an album (L)'} onClick={() => openSheet({ kind: 'log' })}>{about ? <Cover album={about} size={icons ? 52 : 46} /> : <Icon name="plus" size={20} stroke={2.6} />}<span className={about ? 'ellipsis' : undefined}>{about ? about.title : 'Log an album'}</span></button>
         <span className="grow" />
         {cat && <a href="#/fiona" className={low} title={hint('Fiona')} aria-label={sign ? 'Fiona, a new sign' : 'Fiona'} aria-current={path.startsWith('/fiona') ? 'page' : undefined}><Icon name="cat" size={24} /><span>Fiona</span>{sign && dot}</a>}
         <button type="button" className={low} aria-label={said ? `Messages, ${said} new` : 'Messages'} aria-expanded={docked || undefined} data-goes="/messages" title={beside ? 'Messages (M)' : hint('Messages')} onClick={toggleTalk}>

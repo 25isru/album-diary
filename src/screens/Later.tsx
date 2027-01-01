@@ -2,6 +2,7 @@ import { useMemo, useState, type CSSProperties, type PointerEvent } from 'react'
 import { album, shortTitle } from '../data/albums';
 import { dayName, holdLog, logKept, pickDay, removeFromDay, removeKept, toggleLater } from '../data/actions';
 import { addDays, fmtDay, fmtLong, parseKey, weekdayShort, YEAR_END } from '../data/dates';
+import { usePanel } from '../data/inPanel';
 import { useMedia, useSize } from '../data/media';
 import { usePref } from '../data/prefs';
 import {
@@ -21,6 +22,7 @@ import { Settles } from '../components/moves';
 import { useDragSwap } from '../components/useDragSwap';
 import { useGrow } from '../components/useGrow';
 import { addAlbums } from '../sheets/Sheets';
+import { LaterRow, lowShape } from '../panels/Later';
 import { openPick, usePickSoon } from './Pick';
 import { TheirLater } from './TheirLater';
 
@@ -68,7 +70,9 @@ export function Later() {
 function MyLater() {
   const { state, ready } = useData();
   usePickSoon(state);
-  const { bp, w } = useSize();
+  const { bp, w, h } = useSize();
+  const inPanel = usePanel();
+  const low = inPanel && lowShape(w, h);
   const mouse = useMedia('(any-hover: hover)');
   const [editing, setEditing] = useState(false);
   const search = useAlbumSearch();
@@ -85,7 +89,7 @@ function MyLater() {
   // An album whose day went by without a log is back among the ones without a day.
   const undated = mine.filter((i) => hasNoDay(i, today)).sort((a, b) => (a.addedAt < b.addedAt ? 1 : -1));
   const picks = pendingRecs(state, me).filter((r) => !mine.some((i) => i.albumId === r.albumId)).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
-  const days = daysAhead(new Set([...planned.keys(), ...ahead.keys()]), today, wide).filter((d) => planned.has(d) || ahead.has(d) || !skipped(state).includes(d));
+  const days = daysAhead(new Set([...planned.keys(), ...ahead.keys()]), today, wide || !!low).filter((d) => planned.has(d) || ahead.has(d) || !skipped(state).includes(d));
 
   const [left, line] = useSplit('later', w, 'How wide the days are');
   const half = wide ? w - left : w;
@@ -172,6 +176,19 @@ function MyLater() {
 
   const title = drag ? (overDay ? fmtLong(overDay) : over === NONE ? 'No day' : over === RESERVE || over?.startsWith('r:') ? 'Reserve' : over === ANY ? 'Pick a day' : 'Listen later') : 'Listen later';
   const some = planned.size + ahead.size + undated.length + kept.length > 0;
+  if (low) {
+    const loose = (place: string, id: string) => ({ key: place, a: album(id), place, label: `${album(id).title}, ${album(id).artist}`, press: press(place) });
+    return <LaterRow shape={low} src={drag?.id} over={over} groups={[
+      { title: 'Coming up', spots: days.map((d) => {
+        const log = ahead.get(d);
+        const id = log?.albumId ?? planned.get(d);
+        return { key: d, day: d, place: `d:${d}`, a: id ? album(id) : undefined, label: `${fmtLong(d)}, ${id ? album(id).title : 'pick an album'}`, press: id ? press(`d:${d}`) : undefined, open: () => (log ? openLog(log.id) : id ? openAlbum(id) : openSheet({ kind: 'log', date: d })) };
+      }) },
+      { id: RESERVE, title: 'Reserve', spots: kept.map((k) => ({ ...loose(`r:${k.albumId}`, k.albumId), open: () => openSheet({ kind: 'log', albumId: k.albumId }) })) },
+      { id: NONE, title: 'No day yet', spots: [...picks.map((r) => ({ ...loose(`p:${r.albumId}`, r.albumId), open: () => openAlbum(r.albumId) })), ...undated.slice(0, 60).map((i) => ({ ...loose(`a:${i.albumId}`, i.albumId), open: () => openAlbum(i.albumId) }))],
+        end: undated.length + picks.length > 1 && <button type="button" className="text-btn amber-text" onClick={openPick}>Pick one</button> }
+    ]} />;
+  }
   const bar = (
     <TitleBar title={title}>
       {editing && some ? <button type="button" className="text-btn" onClick={() => setEditing(false)}>Done</button>

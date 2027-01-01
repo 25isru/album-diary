@@ -8,7 +8,7 @@ import { alsoHere, didStep } from './sizes';
 // On a computer, several pages next to each other: split the window, put any page anywhere, pull the lines between them.
 // For now only in the demo. Which ones there are is a tree: a panel, or two of those beside or above each other.
 
-export interface Panel { id: number }
+export interface Panel { id: number; /** Pulled shut: only a strip of it is left along that line. */ shut?: Split['dir'] }
 export interface Split { id: number; dir: 'row' | 'col'; at: number; a: Tree; b: Tree }
 export type Tree = Panel | Split;
 export interface Box { x: number; y: number; w: number; h: number }
@@ -18,10 +18,15 @@ export interface Place { on: number | null; side: Side }
 
 /** What a page needs to look right. */
 export const [LEAST_W, LEAST_H] = [340, 260];
+/** What's left of one that's shut: beside another one, or above or below it. */
+export const SHUT = { row: 116, col: 96 };
 const TALK = '/messages';
+/** Where you write a log. */
+const LOG = '/log';
 const TALK_W = 360;
 
 const isSplit = (t: Tree): t is Split => 'dir' in t;
+const isShut = (t: Tree, dir: Split['dir']) => !isSplit(t) && t.shut === dir;
 const ids = (t: Tree): number[] => (isSplit(t) ? [...ids(t.a), ...ids(t.b)] : [t.id]);
 
 // ---------------------------------------------------------------------------
@@ -29,15 +34,19 @@ const ids = (t: Tree): number[] => (isSplit(t) ? [...ids(t.a), ...ids(t.b)] : [t
 // ---------------------------------------------------------------------------
 
 const least = (t: Tree, dir: Split['dir']): number => {
-  if (!isSplit(t)) return dir === 'row' ? LEAST_W : LEAST_H;
+  if (!isSplit(t)) return t.shut === dir ? SHUT[dir] : dir === 'row' ? LEAST_W : LEAST_H;
   const [a, b] = [least(t.a, dir), least(t.b, dir)];
   return t.dir === dir ? a + b : Math.max(a, b);
 };
 /** How much of it goes to the first one, and from where to where you can pull that. */
 const divide = (t: Split, all: number): [at: number, from: number, to: number] => {
   const [a, b] = [least(t.a, t.dir), least(t.b, t.dir)];
-  if (a + b > all) return [Math.round((all * a) / (a + b)), 0, 0];
-  return [Math.round(Math.min(all - b, Math.max(a, all * t.at))), a, all - b];
+  // Any panel can be pulled shut. Two next to each other can't.
+  const [from, to] = [isSplit(t.a) ? a : SHUT[t.dir], all - (isSplit(t.b) ? b : SHUT[t.dir])];
+  if (isShut(t.a, t.dir)) return [a, from, to];
+  if (isShut(t.b, t.dir)) return [all - b, from, to];
+  if (a + b > all) return [Math.round((all * a) / (a + b)), from, to];
+  return [Math.round(Math.min(all - b, Math.max(a, all * t.at))), from, to];
 };
 export interface Line { split: Split; box: Box; at: number; from: number; to: number }
 /** Where every panel is, and every line between them. */
@@ -69,7 +78,22 @@ const put = (t: Tree, on: number | null, side: Side, one: Panel, at?: number): T
   return isSplit(t) ? { ...t, a: put(t.a, on, side, one, at), b: put(t.b, on, side, one, at) } : t;
 };
 const swapped = (t: Tree, a: number, b: number): Tree => (isSplit(t) ? { ...t, a: swapped(t.a, a, b), b: swapped(t.b, a, b) } : t.id === a ? { id: b } : t.id === b ? { id: a } : t);
-const pulled = (t: Tree, split: number, at: number): Tree => (!isSplit(t) ? t : t.id === split ? { ...t, at } : { ...t, a: pulled(t.a, split, at), b: pulled(t.b, split, at) });
+const within = (t: Tree, split: number, to: (s: Split) => Split): Tree => (!isSplit(t) ? t : t.id === split ? to(t) : { ...t, a: within(t.a, split, to), b: within(t.b, split, to) });
+const setShut = (t: Tree, dir?: Split['dir']): Tree => (isSplit(t) ? t : dir ? { id: t.id, shut: dir } : { id: t.id });
+/** The line pulled to `px` of `all`. Past halfway to nothing, what's on that side goes shut, and the other way it opens again. */
+function pulled(s: Split, px: number, all: number): Split {
+  const gone = (t: Tree, size: number) => !isSplit(t) && size < (SHUT[s.dir] + (s.dir === 'row' ? LEAST_W : LEAST_H)) / 2;
+  const [a, b] = [gone(s.a, px), gone(s.b, all - px)];
+  return { ...s, at: a || b ? s.at : px / all, a: setShut(s.a, a ? s.dir : undefined), b: setShut(s.b, b && !a ? s.dir : undefined) };
+}
+/** Only what's beside another one can be shut, along the line between them, and not both of them. */
+const tidy = (t: Tree, dir?: Split['dir']): Tree => {
+  if (!isSplit(t)) return t.shut && t.shut !== dir ? setShut(t) : t;
+  const [a, b] = [tidy(t.a, t.dir), tidy(t.b, t.dir)];
+  return { ...t, a, b: isShut(a, t.dir) && isShut(b, t.dir) ? setShut(b) : b };
+};
+const opened = (t: Tree, id: number): Tree => (isSplit(t) ? { ...t, a: opened(t.a, id), b: opened(t.b, id) } : t.id === id && t.shut ? setShut(t) : t);
+const shutIn = (t: Tree, id: number): boolean => (isSplit(t) ? shutIn(t.a, id) || shutIn(t.b, id) : t.id === id && !!t.shut);
 
 // ---------------------------------------------------------------------------
 // As it is now
@@ -103,8 +127,11 @@ const watch = (f: () => void) => {
   told.add(f);
   return () => void told.delete(f);
 };
+/** The ones you've been in, the last one first. */
+let lately: number[] = [];
 function set(to: Partial<Now>) {
   now = { ...at(), ...to };
+  if (lately[0] !== now.on) lately = [now.on, ...lately.filter((id) => id !== now!.on)];
   try {
     localStorage.setItem(KEY, JSON.stringify(now));
   } catch { /* storage blocked: next time it starts as drawn */ }
@@ -143,7 +170,7 @@ function moves(change: () => void) {
 const looks = (l: Look, on?: number) => {
   const all = ids(l.tree);
   const active = on ?? at().on;
-  set({ ...l, full: l.full !== null && all.includes(l.full) ? l.full : null, on: all.includes(active) ? active : all[0] });
+  set({ ...l, tree: tidy(l.tree), full: l.full !== null && all.includes(l.full) ? l.full : null, on: all.includes(active) ? active : all[0] });
   show(at().paths[at().on]);
 };
 /** A new look, that Ctrl+Z takes back. */
@@ -154,12 +181,21 @@ function change(to: Look, on?: number) {
 }
 alsoHere((key) => key === 'panels' && running);
 
-const where = (path: string) => ids(at().tree).find((id) => at().paths[id].split('?')[0] === path.split('?')[0]);
+const bare = (path: string) => path.split('?')[0];
+const where = (path: string) => ids(at().tree).find((id) => bare(at().paths[id]) === bare(path));
+/** What stays beside the page you're on: links in it, and the menu, open their page in the one you were in before. */
+const beside = (id: number) => [TALK, LOG].includes(bare(at().paths[id]));
+const main = (): number => {
+  const all = ids(at().tree);
+  const page = (id: number) => all.includes(id) && !beside(id);
+  return page(at().on) ? at().on : lately.find(page) ?? all.find(page) ?? at().on;
+};
 /** Opens a page in a panel of its own, there. In the middle of one, it's what that one shows from now on. If it's open already, it goes there. */
 export function openIn(path: string, place: Place) {
   const there = where(path);
   if (there !== undefined) {
     if (there !== place.on) return movePanel(there, place);
+    openUp(there);
     enter(there);
     return glow(there);
   }
@@ -202,9 +238,64 @@ export function wouldBe(what: { id: number } | { path: string }, place: Place): 
   const to = put(rest, place.on, place.side, { id }, 'path' in what && what.path === TALK && (place.side === 'left' || place.side === 'right') ? wideFor(place.on) : undefined);
   return least(to, 'row') > area.w || least(to, 'col') > area.h ? null : laidOut(to, area).boxes.get(id)!;
 }
+/** One that's shut, open again and as large as it was. */
+export function openUp(id: number) {
+  const { tree, full } = at();
+  if (shutIn(tree, id)) change({ tree: opened(tree, id), full }, id);
+}
 export function closePanel(id: number) {
   const rest = without(at().tree, id);
   if (rest) change({ tree: rest, full: null });
+}
+
+/** The log you're writing, and where: its album, or the day it's for. */
+export interface Writing { albumId?: string; date?: string; editId?: string; rating?: number; /** It was just found, so you can go back to the search. */ found?: boolean }
+export function logPath({ albumId, date, editId, rating, found }: Writing): string {
+  const q = new URLSearchParams(Object.entries({ album: albumId, date, edit: editId, rating: rating ? String(rating) : '', found: found ? '1' : '' }).filter((x): x is [string, string] => !!x[1]));
+  return q.size ? `${LOG}?${q}` : LOG;
+}
+/**
+ * Writing a log goes beside the page you're on, so you can look around while you listen. If it's open already, it's there.
+ * Without room beside or under that page it takes its place, and Back brings that back. What you change in a log you've
+ * saved, you change where that is.
+ */
+export function openLog(what: Writing) {
+  const path = logPath(what);
+  const there = where(LOG);
+  if (there !== undefined) {
+    const same = !what.editId && (!what.albumId || at().paths[there].includes(new URLSearchParams({ album: what.albumId }).toString())) && !what.date && !what.rating;
+    if (path === LOG || same) return visit(LOG);
+    openUp(there);
+    enter(there);
+    travel(path, true);
+    return glow(there);
+  }
+  const on = what.editId ? at().on : main();
+  const b = laidOut(at().tree, area).boxes.get(on)!;
+  const side = b.w >= LEAST_W * 2 && b.h >= 440 ? 'right' : b.h >= 600 && b.w >= 520 ? 'bottom' : null;
+  if (!what.editId && side) return openIn(path, { on, side });
+  enter(on);
+  travel(path);
+}
+/** From the page in this one to writing about it: there, or where you were writing already. */
+export function logIn(id: number, what: Writing) {
+  if (where(LOG) !== undefined) return openLog(what);
+  enter(id);
+  travel(logPath(what));
+}
+/** Done with the page in this one: back to what was under it, or away with it. `gone` isn't there anymore. */
+export function leavePanel(id: number, gone?: string) {
+  enter(id);
+  under.set(id, (under.get(id) ?? []).filter((x) => x.path !== gone));
+  if (canGoBack(id)) goBack();
+  else if (isSplit(at().tree)) closePanel(id);
+  else travel('/today', true);
+}
+/** What's in this one from now on, without leaving what was there behind. */
+export function turnInto(id: number, path: string) {
+  if (!ids(at().tree).includes(id)) return openIn(path, { on: at().on, side: 'middle' });
+  enter(id);
+  travel(path, true);
 }
 /** The whole window for this one, and back. */
 export const fillPanel = (id: number) => {
@@ -212,11 +303,24 @@ export const fillPanel = (id: number) => {
   if (isSplit(tree)) change({ tree, full: full === id ? null : id }, id);
 };
 let before: Tree | null = null;
+const shareIn = (t: Tree, split: number): number => {
+  let at = 0.5;
+  within(t, split, (s) => {
+    at = s.at;
+    return s;
+  });
+  return at;
+};
 /** The line between two of them. */
-export function pullLine(split: number, share: number, done: boolean) {
+export function pullLine(split: number, px: number, all: number, done: boolean) {
   const { tree, full } = at();
   before ??= tree;
-  set({ tree: pulled(tree, split, share) });
+  const start = before;
+  set({ tree: within(tree, split, (s) => {
+    const to = pulled(s, px, all);
+    // Shut, it remembers how large it was when you took the line.
+    return isShut(to.a, s.dir) || isShut(to.b, s.dir) ? { ...to, at: shareIn(start, split) } : to;
+  }) });
   if (!done) return;
   const [was, to] = [before, at().tree];
   before = null;
@@ -224,7 +328,7 @@ export function pullLine(split: number, share: number, done: boolean) {
 }
 export function evenLine(split: number) {
   const { tree, full } = at();
-  change({ tree: pulled(tree, split, 0.5), full });
+  change({ tree: within(tree, split, (s) => ({ ...s, at: 0.5, a: setShut(s.a), b: setShut(s.b) })), full });
 }
 
 // ---------------------------------------------------------------------------
@@ -238,14 +342,21 @@ const tops = new Map<string, number>();
 /** In which ones you went on, last one last: that's what Back in the browser goes by. */
 const trail: number[] = [];
 
-const scroller = (id: number) => document.querySelector<HTMLElement>(`[data-panel="${id}"] .frame-scroll`);
-function goTo(path: string, how: 'forward' | 'back' | 'none', y = 0) {
+/** What scrolls in a panel. */
+export const scrollerIn = (panel: HTMLElement) => panel.querySelector<HTMLElement>('.frame-scroll, [data-scroll]');
+const scroller = (id: number) => {
+  const panel = document.querySelector<HTMLElement>(`[data-panel="${id}"]`);
+  return panel && scrollerIn(panel);
+};
+function goTo(path: string, how: 'forward' | 'back' | 'none' | 'swap', y = 0) {
   const { on, paths } = at();
   const el = document.querySelector<HTMLElement>(`[data-panel="${on}"]`);
   const draw = () => {
     set({ paths: { ...paths, [on]: path } });
     show(path);
   };
+  // A log you write, and then have written: the same page, and its cover goes to its new place.
+  if ([paths[on], path].some((p) => bare(p) === LOG)) how = 'swap';
   const doc = document as Moving;
   const there = () => scroller(on)?.scrollTo({ top: y, behavior: 'instant' });
   if (!doc.startViewTransition || !el || how === 'none' || still() || document.hidden) {
@@ -269,6 +380,8 @@ const TABS = ['/today', '/feed', '/library', '/stats', '/later', TALK];
 function travel(to: string, instead = false) {
   const { on, paths } = at();
   const from = paths[on];
+  // There's no room for another page in one that's shut. What takes the place of what was there can stay as small.
+  if (!instead) openUp(on);
   if (to === from) return show(to);
   const y = scroller(on)?.scrollTop ?? 0;
   const [tab, tabbed] = [TABS.includes(to), TABS.includes(from)];
@@ -301,8 +414,16 @@ export function enter(id: number) {
 function visit(to: string) {
   const id = where(to);
   const { full } = at();
-  if (id === undefined) return travel(to);
+  if (id === undefined) {
+    const on = main();
+    const other = on !== at().on;
+    if (full !== null && full !== on) moves(() => looks({ ...at(), full: null }, on));
+    enter(on);
+    travel(to);
+    return other ? glow(on) : undefined;
+  }
   if (full !== null && full !== id) moves(() => looks({ ...at(), full: null }, id));
+  openUp(id);
   enter(id);
   glow(id);
 }
@@ -319,12 +440,24 @@ export function talkIn(toggle: boolean) {
   closePanel(id);
 }
 
+const fromPath = (path: string): Writing => {
+  const q = new URLSearchParams(path.split('?')[1]);
+  return { albumId: q.get('album') ?? undefined, date: q.get('date') ?? undefined, editId: q.get('edit') ?? undefined, rating: Number(q.get('rating')) || undefined, found: q.has('found') };
+};
+/** The log that's being written in this one. */
+export const writingIn = (params: URLSearchParams): Writing => fromPath(`${LOG}?${params}`);
+/** The album you're writing about in one of them, if you are. */
+export const useWriting = (): { open: boolean } & Writing => {
+  const path = useSyncExternalStore(watch, () => (running ? at().paths[where(LOG) ?? -1] ?? '' : ''));
+  return { open: !!path, ...fromPath(path) };
+};
+
 /** From here on the panels say where you go. `false`: there's only one page again, the one you were in. */
 export function runPanels(on: boolean) {
   if (running === on) return;
   running = on;
   byPanels(on ? {
-    go: (to, instead) => (instead ? travel(to, true) : visit(to)),
+    go: (to, instead) => (instead ? travel(to, true) : bare(to) === LOG ? openLog(fromPath(to)) : visit(to)),
     back: goBack,
     backAny: () => {
       const id = trail.at(-1);
@@ -337,6 +470,9 @@ export function runPanels(on: boolean) {
   if (on) show(at().paths[at().on]);
   told.forEach((f) => f());
 }
+
+/** Is there a page to go back to in this one? */
+export const canGoBack = (id: number): boolean => !!under.get(id)?.length;
 
 /** Keys and the wheel are for the one you're in. */
 export const isIn = (id: number | undefined): boolean => id === undefined || at().on === id;

@@ -2,7 +2,9 @@ import { useMemo, useState, type MouseEvent } from 'react';
 import { album, norm } from '../data/albums';
 import { genresOf } from '../data/genres';
 import { wordAt } from '../data/mood';
+import { usePanel } from '../data/inPanel';
 import { useSize } from '../data/media';
+import { shapeOf } from '../data/shape';
 import { setPrefs, usePrefs, type LibrarySort } from '../data/prefs';
 import { friendJoined, friendOf, isHidden, openSheet, useData, userName, type Option } from '../data/store';
 import type { Album, Log } from '../data/types';
@@ -41,7 +43,9 @@ const artistKey = (a: Album) => norm(a.artist).replace(/^the /, '');
 
 export function Library() {
   const { state, ready } = useData();
-  const { bp, w } = useSize();
+  const { bp, w, h } = useSize();
+  // In a square panel it's about the covers: what you narrow it down by only shows once you have.
+  const small = !!usePanel() && shapeOf(w, h) === 'small';
   const p = usePrefs();
   const [q, setQ] = useState('');
   const me = state.me;
@@ -140,6 +144,7 @@ export function Library() {
     <Page bar={bar} busy={!ready} label={ready ? undefined : 'Loading your albums'}>
       <div className="lib-top" style={{ paddingInline: grid.pad }}>
         {bp === 'tablet' && w < 680 ? <><div className="lib-line">{field}{total}</div><div className="lib-line">{chips}{n > 1 && sorting}</div></>
+          : small ? <>{field}{(narrowed || both) && chips}</>
           : phone ? <>{field}{chips}<div className="lib-line">{ready && <>{total}{n > 1 && sorting}</>}</div></>
           : bp === 'tablet' && w < 860 ? <><div className="lib-line">{field}{chips}</div><div className="lib-line">{total}{n > 1 && sorting}</div></>
           : <div className="lib-line one">{field}{chips}{total}{n > 1 && sorting}</div>}

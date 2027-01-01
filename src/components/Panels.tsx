@@ -3,8 +3,9 @@ import { album, knownAlbum } from '../data/albums';
 import { PanelIn, PanelRoute, PanelSize, usePanel } from '../data/inPanel';
 import { useNavWidth, useSize } from '../data/media';
 import {
-  areaIs, closePanel, enter, evenLine, fillPanel, kindOf, laidOut, movePanel, openIn, pullLine, usePanels, wouldBe, type Box, type Line, type Place
+  areaIs, closePanel, enter, evenLine, fillPanel, kindOf, laidOut, movePanel, openIn, openUp, pullLine, scrollerIn, usePanels, wouldBe, type Box, type Line, type Place
 } from '../data/panels';
+import { shapeOf } from '../data/shape';
 import { getState, userName } from '../data/store';
 import { routeOf } from '../router';
 import { Edge } from './Edge';
@@ -13,7 +14,7 @@ import { takers, type Takes } from './takes';
 import { copyOf, flyTo } from './useDragSwap';
 
 /** What a page is called while you carry it. */
-function called(path: string): string {
+export function called(path: string): string {
   const [, page, id = ''] = path.split('?')[0].split('/');
   const tab = TABS.find((t) => t.path === `/${page}`);
   if (tab) return tab.label;
@@ -25,6 +26,7 @@ function called(path: string): string {
     case 'post': return title(getState().logs.find((l) => l.id === decodeURIComponent(id))?.albumId);
     case 'artist': return decodeURIComponent(path.split('/').slice(2).join('/'));
     case 'year': return '2027';
+    case 'log': return 'Log an album';
     default: return page.charAt(0).toUpperCase() + page.slice(1);
   }
 }
@@ -49,6 +51,17 @@ export function Panels({ pageFor }: { pageFor: (path: string) => ReactNode }) {
     return () => document.documentElement.classList.remove('in-panels');
   }, []);
   const many = boxes.size > 1;
+  // One that goes shut, or opens, does that in a moment and not from one frame to the next.
+  const shut = JSON.stringify(tree).match(/"id":\d+,"shut"/g)?.join() ?? '';
+  const was = useRef(shut);
+  useLayoutEffect(() => {
+    if (was.current === shut) return;
+    was.current = shut;
+    const el = area.current!;
+    el.classList.add('closing');
+    const t = window.setTimeout(() => el.classList.remove('closing'), 230);
+    return () => window.clearTimeout(t);
+  }, [shut]);
   return (
     <div ref={area} className={`panels${drop ? ' taking' : ''}`} style={{ left: nav, width: w, height: box.h }}>
       {/* Always in the same order: one that's taken out of the page for a moment would forget where it was scrolled. */}
@@ -72,7 +85,7 @@ const One = memo(function One({ id, x, y, w, h, path, many, full, away, carried,
   const page = useMemo(() => pageFor(route.path), [pageFor, route.path]);
   const ref = useRef<HTMLElement>(null);
   return (
-    <section ref={ref} className={`app ${bp} panel${w < 420 ? ' slim' : ''}${many ? ' many' : ''}${carried ? ' carried' : ''}`} data-panel={id} aria-label={called(path)} hidden={away}
+    <section ref={ref} className={`app ${bp} panel${w < 420 ? ' slim' : ''}${h < 420 ? ' flat' : ''}${many ? ' many' : ''}${carried ? ' carried' : ''}`} data-panel={id} aria-label={called(path)} hidden={away}
       style={{ left: x, top: y, width: w, height: h, '--screen': `${h}px`, viewTransitionName: away ? 'none' : `panel-${id}` } as CSSProperties} onPointerDownCapture={() => enter(id)} onFocusCapture={() => enter(id)}>
       <PanelIn.Provider value={self}>
         <PanelSize.Provider value={size}>
@@ -90,11 +103,14 @@ const One = memo(function One({ id, x, y, w, h, path, many, full, away, carried,
 /** On every page in a panel: what you take it by, and away with it. In the colours of the page. */
 export function PanelTop() {
   const p = usePanel();
+  const { w, h } = useSize();
   if (!p?.many) return null;
+  const shut = ['strip', 'rail'].includes(shapeOf(w, h));
   return (
-    <div className="panel-top">
+    <div className={`panel-top${shut ? ' shut' : ''}`}>
+      {shut && <IconButton icon="grow" size={20} label="Open it up" className="panel-open" onClick={() => openUp(p.id)} />}
       <i className="panel-grip" title={p.full ? undefined : 'Move'} onDoubleClick={() => fillPanel(p.id)} />
-      {p.full ? <IconButton icon="shrink" size={22} label="Back to its place" onClick={() => fillPanel(p.id)} /> : <IconButton icon="x" size={22} label="Close this panel" onClick={() => closePanel(p.id)} />}
+      {p.full ? <IconButton icon="shrink" size={22} label="Back to its place" onClick={() => fillPanel(p.id)} /> : <IconButton icon="x" size={shut ? 20 : 22} label="Close this panel" onClick={() => closePanel(p.id)} />}
     </div>
   );
 }
@@ -107,7 +123,7 @@ function PullLine({ line: { split, box, at, from, to } }: { line: Line }) {
     <>
       <i className={`panel-line${row ? '' : ' flat'}`} style={row ? { left: box.x + at, top: box.y, height: box.h } : { left: box.x, top: box.y + at, width: box.w }} />
       <Edge className="panel-edge" flat={!row} size={at} range={[from, to]} label={row ? 'How wide they are' : 'How tall they are'} style={row ? { left: box.x + at, top: box.y, height: box.h } : { left: box.x, top: box.y + at, width: box.w }}
-        onPull={(px, done) => pullLine(split.id, px / all, done)} onReset={() => evenLine(split.id)} />
+        onPull={(px, done) => pullLine(split.id, px, all, done)} onReset={() => evenLine(split.id)} />
     </>
   );
 }
@@ -117,7 +133,7 @@ function Thumb({ of, path }: { of: { current: HTMLElement | null }; path: string
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = ref.current!;
-    const box = of.current!.querySelector<HTMLElement>('.frame-scroll');
+    const box = scrollerIn(of.current!);
     if (!box) return void (el.hidden = true);
     const look = () => {
       const [all, h] = [box.scrollHeight, box.clientHeight];
@@ -142,7 +158,7 @@ function Thumb({ of, path }: { of: { current: HTMLElement | null }; path: string
     <div ref={ref} className="page-thumb" aria-hidden="true" onPointerDown={(e) => {
       e.preventDefault();
       const el = e.currentTarget;
-      const box = of.current!.querySelector<HTMLElement>('.frame-scroll')!;
+      const box = scrollerIn(of.current!)!;
       el.setPointerCapture(e.pointerId);
       const [y, from] = [e.clientY, box.scrollTop];
       const k = (box.scrollHeight - box.clientHeight) / Math.max(1, box.clientHeight - el.offsetHeight);

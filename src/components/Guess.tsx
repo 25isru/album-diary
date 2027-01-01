@@ -19,7 +19,7 @@ const sticks = (size: number) => Math.round(size * 0.08);
 const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** What a rating is called, as large as there's room for. */
-function Called({ text, w, h, max }: { text: string; w: number; h: number; max: number }) {
+export function Called({ text, w, h, max }: { text: string; w: number; h: number; max: number }) {
   const { size, lines } = fitLines(text, w, h, max, 18, 0.96, -0.05);
   return <span className="title called" style={{ fontSize: size, lineHeight: `${Math.round(size * 0.96)}px` }}>{lines.map((l, i) => <span key={i}>{l} </span>)}</span>;
 }
@@ -134,8 +134,9 @@ function useClimb(to: number, on: boolean) {
 /**
  * What it was: their words for it or the number, as large as it goes, the stars, and under them where the guess was. `row`:
  * smaller, for a page that's opened for its comments. `fresh`: it's being shown right now. `after`: what follows once it's out.
+ * `line`: how large words may be, if they have to stay on one line.
  */
-export function Verdict({ v, size, star, w, row, fresh, after }: { v: LogView; size: number; star: number; w: number; row?: boolean; fresh: boolean; after?: ReactNode }) {
+export function Verdict({ v, size, star, w, row, line, fresh, after }: { v: LogView; size: number; star: number; w: number; row?: boolean; line?: number; fresh: boolean; after?: ReactNode }) {
   const { state } = useData();
   const word = wordFor(state, v.log.userId, v.log.rating);
   const g = useGuess(v);
@@ -144,7 +145,7 @@ export function Verdict({ v, size, star, w, row, fresh, after }: { v: LogView; s
   const out = n === v.log.rating;
   const come = out ? (fresh ? 'rv' : undefined) : 'not-yet';
   const seen = <>{after && <div className={come}>{after}</div>}</>;
-  const big = word ? <div className={come}><Called text={word} w={w} h={row ? Math.round(size * 1.1) : size} max={Math.round(size * (row ? 0.62 : 0.9))} /></div> : <span className="title verdict-n" aria-hidden="true" style={{ fontSize: size, lineHeight: `${Math.round(size * 0.84)}px` }}>{num(n)}</span>;
+  const big = word ? <div className={come}><Called text={word} w={w} h={line ? Math.round(line * 0.96) : row ? Math.round(size * 1.1) : size} max={line ?? Math.round(size * (row ? 0.62 : 0.9))} /></div> : <span className="title verdict-n" aria-hidden="true" style={{ fontSize: size, lineHeight: `${Math.round(size * 0.84)}px` }}>{num(n)}</span>;
   if (row) {
     return (
       <>

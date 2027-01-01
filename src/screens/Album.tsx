@@ -120,7 +120,7 @@ function Actions({ a, known, size, room = 0 }: { a: Album; known: boolean; size:
 }
 
 /** Its day, if it has one, and your friend's note if they picked it for you. */
-function OnDay({ a }: { a: Album }) {
+export function OnDay({ a }: { a: Album }) {
   const { state } = useData();
   const me = state.me;
   const today = todayKey();
@@ -151,7 +151,7 @@ function OnDay({ a }: { a: Album }) {
 }
 
 /** What one of you thought of it, while it's waiting in the reserve. Yours opens the popup, to use it or change it. */
-function InReserve({ kept: k, big }: { kept: Kept; big: boolean }) {
+export function InReserve({ kept: k, big }: { kept: Kept; big: boolean }) {
   const { state } = useData();
   const v = viewOf(state, asLog(k));
   return (
@@ -164,7 +164,7 @@ function InReserve({ kept: k, big }: { kept: Kept; big: boolean }) {
 }
 
 /** What one of you thought of it. Opens that log. */
-function Heard({ log, big }: { log: Log; big: boolean }) {
+export function Heard({ log, big }: { log: Log; big: boolean }) {
   const { state } = useData();
   const v = viewOf(state, log);
   return (

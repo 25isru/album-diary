@@ -1,4 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { usePanel } from '../data/inPanel';
+import { useSize } from '../data/media';
 import { album } from '../data/albums';
 import { attachPhoto, focusSay, photoIn, setDraft, useDraft } from '../data/draft';
 import { keyboardHeight, swapKeyboard, typesOnScreen } from '../data/keyboard';
@@ -271,7 +273,11 @@ export function Say({ dropping, onSaid, children }: { dropping?: 'far' | 'near';
   const d = useDraft();
   const field = useRef<HTMLTextAreaElement>(null);
   const foot = useRef<HTMLDivElement>(null);
-  const [high, setHigh] = useState(320);
+  const [most, setHigh] = useState(320);
+  // In a low panel the conversation above it keeps a little of the room.
+  const inPanel = usePanel();
+  const { h } = useSize();
+  const high = inPanel ? Math.max(120, Math.min(most, h - 104)) : most;
   const to = d.re ?? d.edit;
   const line = to ? timeline(state, false).find((l) => l.id === to) : undefined;
   const ready = !d.busy && (!!d.text.trim() || !!d.attach || (!!d.edit && !!line?.send));

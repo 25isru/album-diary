@@ -174,7 +174,7 @@ const reading = (l: Log) => (l.review.length > 280 ? 21 : 26);
 export const BackBox = ({ onBack }: { onBack: () => void }) => <IconButton icon="left" size={25} stroke={2.3} className="ink-box back-box" label="Back" onClick={onBack} />;
 
 /** It started with a pick: who sent it, when, and what they said. */
-function Picked({ rec }: { rec: Rec }) {
+export function Picked({ rec }: { rec: Rec }) {
   const { state } = useData();
   return (
     <div className="com">
@@ -189,7 +189,7 @@ const LAST = 5;
 /** One after the other from the same person within a few minutes go under one name, as in a chat. */
 const GROUP_MS = 7 * 60 * 1000;
 
-function Comments({ list }: { list: Comment[] }) {
+export function Comments({ list }: { list: Comment[] }) {
   const { state } = useData();
   const today = todayKey();
   // It's mostly said in Messages by now. Here are the last ones.

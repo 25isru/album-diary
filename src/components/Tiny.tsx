@@ -99,6 +99,19 @@ export function YearPicture({ who, w }: { who: UserId; w: number }) {
   return <Tiny days={days} cols={31} w={w} />;
 }
 
+/** The whole year in `w` by `h`: the days one after the other, in as many rows as make them largest. */
+export function YearIn({ who, w, h }: { who: UserId; w: number; h: number }) {
+  const { state } = useData();
+  const days = useMemo(() => tinyDays(state, who, Array.from({ length: 12 }, (_, m) => monthDays(YEAR, m)).flat()), [state, who]);
+  let [rows, cell] = [1, 0];
+  for (let r = 1; r <= days.length; r++) {
+    const c = Math.min(h / r, w / Math.ceil(days.length / r));
+    if (c > cell) [rows, cell] = [r, c];
+  }
+  const cols = Math.ceil(days.length / rows);
+  return <Tiny days={days} cols={cols} rows={rows} w={Math.floor(cell * cols)} />;
+}
+
 /** A month, as small as a stamp. */
 export function TinyMonth({ who, month, w }: { who: UserId; month: number; w: number }) {
   const { state } = useData();
