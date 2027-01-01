@@ -1,8 +1,9 @@
 // Is the app in front of you, and are you there? On a computer, only while you're using it. Then nothing has to be
 // pushed (push.ts), and what you have open counts as seen.
-import { useEffect } from 'react';
+import { useEffect, type RefObject } from 'react';
 import { byTouch } from './pointer';
-import { saw, useData } from './store';
+import { isNews, saw, useData } from './store';
+import type { Log } from './types';
 
 const AWAY = 2 * 60_000;
 const touch = byTouch();
@@ -35,4 +36,32 @@ export function useSaw(id: string) {
     look();
     return onFront(look);
   }, [id, ready, state.logs, state.comments, state.recs]);
+}
+
+/** For a log of theirs on a page with other things: once it has been in front of you for a moment, it isn't new under the bell any more. */
+export function useSeen(ref: RefObject<Element | null>, log: Log | undefined) {
+  const { ready } = useData();
+  const fresh = ready && !!log && isNews(log);
+  const id = log?.id;
+  useEffect(() => {
+    const el = ref.current;
+    if (!fresh || !id || !el) return;
+    let timer = 0;
+    let here = false;
+    const look = () => {
+      window.clearTimeout(timer);
+      if (here && inFront()) timer = window.setTimeout(() => inFront() && saw(id, true), 700);
+    };
+    const eye = new IntersectionObserver((all) => {
+      here = all[all.length - 1].isIntersecting;
+      look();
+    }, { threshold: 0.6 });
+    eye.observe(el);
+    const off = onFront(look);
+    return () => {
+      window.clearTimeout(timer);
+      eye.disconnect();
+      off();
+    };
+  }, [fresh, id]);
 }

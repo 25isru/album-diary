@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import {
-  Bytes, collection, deleteField, doc, getDoc, limitToLast, onSnapshot, orderBy, query, setDoc, writeBatch, type Unsubscribe, type WriteBatch
+  arrayRemove, arrayUnion, Bytes, collection, deleteField, doc, getDoc, limitToLast, onSnapshot, orderBy, query, setDoc, writeBatch, type Unsubscribe, type WriteBatch
 } from 'firebase/firestore';
 import { db } from '../firebase';
 import { cleanTitle, freshTone, knownAlbum, NEUTRAL, onAlbumsChange, rememberAlbums } from './albums';
@@ -342,10 +342,16 @@ function push(prev: State, next: State) {
       n++;
     }
   }
-  const a = mineOf(prev, me);
-  const b = mineOf(next, me);
-  if (!same(a, b)) {
-    batch.set(doc(db, 'users', me), b, { merge: true });
+  // Only what changed: this device may have been asleep, and not know yet what you did on another one.
+  const [a, b] = [mineOf(prev, me), mineOf(next, me)] as unknown as Record<string, unknown>[];
+  const mine = Object.fromEntries(Object.keys(b).filter((k) => !same(a[k], b[k])).map((k) => [k, b[k]]));
+  if (Object.keys(mine).length) {
+    if (mine.revealed) {
+      const [was, is] = [a.revealed, b.revealed] as string[][];
+      const gone = was.filter((id) => !is.includes(id));
+      mine.revealed = gone.length ? arrayRemove(...gone) : arrayUnion(...is.filter((id) => !was.includes(id)));
+    }
+    batch.set(doc(db, 'users', me), mine, { merge: true });
     n++;
   }
   const albums = albumWrites(batch, next);
@@ -584,6 +590,15 @@ export function startSession(user: SessionUser) {
       setOffline(false);
     }
     if (keep && !live && snap.metadata.fromCache && !snap.size) return;
+    // What you've read stays read. Another device may have woken up with an older idea of it: that one is told.
+    const me = user.uid;
+    const ahead: Record<string, unknown> = {};
+    if ((state.lastSeen[me] ?? '') > (lastSeen[me] ?? '')) {
+      ahead.lastSeen = lastSeen[me] = state.lastSeen[me];
+      ahead.read = read[me] = [...new Set([...(read[me] ?? []), ...(state.read[me] ?? [])])];
+    }
+    if ((state.talkSeen[me] ?? '') > (talkSeen[me] ?? '')) ahead.talkSeen = talkSeen[me] = state.talkSeen[me];
+    if (users[me] && !snap.metadata.fromCache && !snap.metadata.hasPendingWrites && Object.keys(ahead).length) setDoc(doc(db, 'users', me), ahead, { merge: true }).catch(console.error);
     if (!same([state.users, state.settings, state.lastSeen, state.read, state.talkSeen, state.revealed, state.guesses, state.words], [users, settings, lastSeen, read, talkSeen, revealed, guesses, words])) {
       state = { ...state, users, settings, lastSeen, read, talkSeen, revealed, guesses, words };
       emit();
@@ -1104,14 +1119,16 @@ export function heardAll() {
   const now = nowStamp();
   commit({ ...state, talkSeen: { ...state.talkSeen, [me]: newest > now ? newest : now }, read: { ...state.read, [me]: readTalk(state, me, false) } });
 }
-/** You've had this log or album open: what's under the bell about it isn't new any more, nor what was said about it. */
-export function saw(id: string) {
+/** Is there something new under the bell about this log of theirs? */
+export const isNews = (log: Log): boolean => log.userId !== state.me && log.createdAt > (state.lastSeen[state.me] ?? '') && !state.read[state.me]?.includes(`n-${log.id}`);
+/** You've had this log or album open: what's under the bell about it isn't new any more, nor what was said about it. `past`: you've only seen it come by, without what was said. */
+export function saw(id: string, past = false) {
   const { me } = state;
   const all = notifications(state, me);
   const fresh = all.filter((n) => isNew(n, state.lastSeen[me], state.read[me]));
   const now = fresh.filter((n) => n.logId === id);
   const talk = newTalk(state, me);
-  const said = talk.filter((x) => x.on === id);
+  const said = past ? [] : talk.filter((x) => x.on === id);
   if (!now.length && !said.length) return;
   // Nothing else is new: as good as closing the bell, or as having read Messages.
   const [bell, heard] = [now.length > 0 && now.length === fresh.length, said.length > 0 && said.length === talk.length];

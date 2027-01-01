@@ -1,7 +1,8 @@
-import { useState, type CSSProperties, type HTMLAttributes, type MouseEvent, type ReactNode } from 'react';
+import { useRef, useState, type CSSProperties, type HTMLAttributes, type MouseEvent, type ReactNode } from 'react';
 import { album } from '../data/albums';
 import { fmtDay, logWhen } from '../data/dates';
 import { fitsLine } from '../data/fit';
+import { useSeen } from '../data/front';
 import { pickedWhen, pickOf } from '../data/picks';
 import { hasLogged, isHidden, reveal, todayKey, toggleLike, useData, userName } from '../data/store';
 import { toneVars } from '../data/tone';
@@ -146,6 +147,8 @@ export function LogBlock({ log, slot, when, w, cover: most = 132, title = 24, ac
   const { state } = useData();
   const v = viewOf(state, log);
   const { a } = v;
+  const ref = useRef<HTMLElement>(null);
+  useSeen(ref, log);
   const cover = w < 375 ? Math.min(most, Math.round(w * 0.35)) : most;
   const open = () => (page ? openAlbum(a.id) : openLog(log.id));
   const text = (
@@ -156,7 +159,7 @@ export function LogBlock({ log, slot, when, w, cover: most = 132, title = 24, ac
     </>
   );
   return (
-    <article className="block tone" style={toneVars(a.cover.bg)} aria-label={`${v.who}: ${a.title}`}>
+    <article ref={ref} className="block tone" style={toneVars(a.cover.bg)} aria-label={`${v.who}: ${a.title}`}>
       <div className="block-head">
         <button type="button" className="flat" tabIndex={-1} aria-hidden="true" onClick={open}>
           <Cover album={a} size={cover} slot={slot} />

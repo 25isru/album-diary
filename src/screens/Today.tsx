@@ -1,9 +1,10 @@
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useCat } from '../data/cat';
 import { usePref } from '../data/prefs';
 import { album } from '../data/albums';
 import { daysBetween, fmtLong, fmtShort, fmtTiny, logWhen, relDay, YEAR, YEAR_END, YEAR_START } from '../data/dates';
 import { fitBox } from '../data/fit';
+import { useSeen } from '../data/front';
 import { usePanel } from '../data/inPanel';
 import { useSize } from '../data/media';
 import {
@@ -232,13 +233,15 @@ function Planned({ a, w }: { a: Album; w: number }) {
 const halfCover = (w: number, h: number, stacked: boolean) => Math.floor(stacked ? h - 176 : Math.min(h - 192, w * 0.576));
 
 /** `ground`: another colour than its own. */
-function HalfFrame({ a, w, h, stacked, label, top, onHead, onCover, slot, ground, children }: {
-  a: Album; w: number; h: number; stacked: boolean; label: string; top: ReactNode; onHead: () => void; onCover: () => void; slot: string; ground?: string; children: ReactNode;
+function HalfFrame({ a, log, w, h, stacked, label, top, onHead, onCover, slot, ground, children }: {
+  a: Album; log?: Log; w: number; h: number; stacked: boolean; label: string; top: ReactNode; onHead: () => void; onCover: () => void; slot: string; ground?: string; children: ReactNode;
 }) {
   const cover = halfCover(w, h, stacked);
   const max = Math.round(Math.min(72, stacked ? 60 : h * 0.104));
+  const ref = useRef<HTMLElement>(null);
+  useSeen(ref, log);
   return (
-    <section className={`half tone${stacked ? ' stacked' : ''}`} aria-label={label} style={{ ...toneVars(ground ?? a.cover.bg), height: h }}>
+    <section ref={ref} className={`half tone${stacked ? ' stacked' : ''}`} aria-label={label} style={{ ...toneVars(ground ?? a.cover.bg), height: h }}>
       <div className="half-top">{top}</div>
       <Opens className="half-head" label={a.title} onClick={onHead}>
         <Title text={a.title} as="h2" w={w - 48} h={max * 1.12} max={max} one={Math.round(max * 0.62)} min={18} lh={1.02} track={-0.035} />
@@ -265,7 +268,7 @@ function Half({ v, w, h, stacked = false, last }: { v: LogView; w: number; h: nu
   const when = last ? (today < YEAR_START ? '' : 'hasn’t logged yet') : whenOf(v, timeOf(log));
   const day = relDay(log.date, today);
   return (
-    <HalfFrame a={a} w={w} h={h} stacked={stacked} label={v.mine ? 'Your album today' : last ? `${v.who}’s last album` : `${v.who}’s album today`} slot={slot} ground={last ? GREY : undefined}
+    <HalfFrame a={a} log={log} w={w} h={h} stacked={stacked} label={v.mine ? 'Your album today' : last ? `${v.who}’s last album` : `${v.who}’s album today`} slot={slot} ground={last ? GREY : undefined}
       top={stacked && v.mine ? <b>{fmtLong(log.date)}</b> : <><b>{v.who}</b> <span className="soft">{when}</span></>} onHead={() => openLog(log.id)} onCover={() => openAlbum(a.id)}>
       {last && <b className="half-day">{day[0].toUpperCase() + day.slice(1)}</b>}
       <Rating v={v} size={stars} text={17} />

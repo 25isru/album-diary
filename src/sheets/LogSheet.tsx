@@ -41,7 +41,9 @@ export function LogSheet({ spec }: { spec: Spec }) {
   const { state } = useData();
   const me = state.me;
   const today = todayKey();
-  const { bp, w, h } = useSize();
+  const { bp: page, w, h } = useSize();
+  // The popup has the whole window, also when the page under it makes room for Messages.
+  const bp = page !== 'phone' && window.innerWidth >= 1100 ? 'desktop' : page;
   const phone = bp === 'phone';
   const editing = spec.editId ? state.logs.find((l) => l.id === spec.editId && l.userId === me) : undefined;
 
@@ -268,7 +270,7 @@ export function LogSheet({ spec }: { spec: Spec }) {
       <Sheet label={`Log ${a.title}`} size="full" className="tone log-page" style={toneVars(a.cover.bg)} onClose={() => (writing ? (setWriting(false), false) : close())} onBack={writing ? () => setWriting(false) : canGoBack ? () => void close() : undefined}>
         <div className="log-step log-fill" inert={writing || undefined}>
           <div className="log-cover">{cover(w)}{xBox}{dayBox}</div>
-          <div className="log-main">
+          <div className="log-main scrolls">
             {heads}
             <StarInput value={rating} onChange={setRating} size={stars} className="spread" />
             {called}
@@ -298,13 +300,15 @@ export function LogSheet({ spec }: { spec: Spec }) {
   return (
     <Sheet label={`Log ${a.title}`} size="full" className={`tone log-dialog ${bp}`} style={toneVars(a.cover.bg)} onClose={() => leave(closeSheet)}>
       <div className="log-cover">{cover(600)}{bp === 'tablet' && <>{xBox}{dayBox}</>}</div>
-      <div className="log-main">
+      <div className="log-side">
         {bp === 'desktop' && <div className="log-boxes">{dayBox}{xBox}</div>}
-        {heads}
-        {starRow}
-        {called}
-        {text}
-        {rows}
+        <div className="log-main scrolls">
+          {heads}
+          {starRow}
+          {called}
+          {text}
+          {rows}
+        </div>
         {bar}
       </div>
       {layers}

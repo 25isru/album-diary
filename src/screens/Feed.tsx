@@ -1,7 +1,8 @@
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 import { usePref } from '../data/prefs';
 import { logWhen } from '../data/dates';
 import { fitText, fitTitle } from '../data/fit';
+import { useSeen } from '../data/front';
 import { usePanel } from '../data/inPanel';
 import { useSize } from '../data/media';
 import { friendOf, openSheet, todayKey, useData, userName } from '../data/store';
@@ -183,6 +184,8 @@ function flow(all: LogView[], W: number): Cell[][] {
 function Tile(cell: Cell) {
   const { v, as, w, h, ts, fs, pad } = cell;
   const { log, a } = v;
+  const ref = useRef<HTMLElement>(null);
+  useSeen(ref, log);
   const open = () => openLog(log.id);
   const when = logWhen(log.createdAt, log.date, todayKey());
   const review = v.hidden ? '' : log.review;
@@ -194,7 +197,7 @@ function Tile(cell: Cell) {
 
   if (as === 'strip') {
     return (
-      <article className="tile strip-tile tone" style={{ ...colour(a), width: w, height: h }} aria-label={label}>
+      <article ref={ref} className="tile strip-tile tone" style={{ ...colour(a), width: w, height: h }} aria-label={label}>
         <button type="button" className="flat" tabIndex={-1} aria-hidden="true" onClick={open}><Cover album={a} size={h} slot="feed" /></button>
         <div className="tile-body" style={{ padding: `12px ${pad}px 4px` }}>
           <Opens className="tile-name" label={label} onClick={open}>
@@ -237,14 +240,14 @@ function Tile(cell: Cell) {
     // What's written pushes the words up over the cover's lower edge.
     const words = 13 + nameH + FOOT + 12 + (say || row ? above : 0) + (say ? say.line * Math.min(say.lines, Math.max(1, Math.ceil(review.length / (rw / 8.6)))) : 0) + (row ? TRACK : 0);
     return (
-      <article className="tile tall tone" style={{ ...colour(a), width: w, height: h }} aria-label={label}>
+      <article ref={ref} className="tile tall tone" style={{ ...colour(a), width: w, height: h }} aria-label={label}>
         <button type="button" className="flat tile-pic" tabIndex={-1} aria-hidden="true" style={{ height: h - words }} onClick={open}><Cover album={a} px={w} slot="feed" /></button>
         <div className="tile-body" style={{ padding: '13px 20px 12px' }}>{name}{said}{foot}</div>
       </article>
     );
   }
   return (
-    <article className="tile tone" style={{ ...colour(a), width: w, height: h }} aria-label={label}>
+    <article ref={ref} className="tile tone" style={{ ...colour(a), width: w, height: h }} aria-label={label}>
       <button type="button" className="flat" tabIndex={-1} aria-hidden="true" onClick={open}><Cover album={a} size={h} slot="feed" /></button>
       <div className="tile-body" style={{ padding: `${pad - 6}px ${pad}px 12px` }}>{name}{said}{foot}</div>
     </article>

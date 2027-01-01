@@ -1106,17 +1106,17 @@ input.set-name { overflow: visible; caret-color: var(--ink); box-shadow: inset 0
 /* ---------- the log ---------- */
 .log-fill { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .log-cover { position: relative; flex: none; }
-/* The cover gives way when the title needs more lines. */
-.log-page .log-cover { flex: 0 1 min(100vw, 48dvh); min-height: 140px; overflow: hidden; }
+/* The cover gives way when the title needs more lines. In a window too low for everything the rest scrolls, over the button. */
+.log-page .log-cover { flex: 0 1000 min(100vw, 48dvh); min-height: 140px; overflow: hidden; }
 .log-art { display: block; width: 100%; height: 100%; }
 .log-art:focus-visible { outline-offset: -4px; }
-.log-page .log-main { flex: 1 0 auto; }
 .log-page .log-cover .cover { height: 100%; aspect-ratio: auto; }
 .log-cover > :is(.ink-box) { position: absolute; top: calc(var(--top) + 2px); }
 .log-cover > .ib { left: 12px; }
 .log-cover > .day-box { right: 12px; }
 .ink-box.day-box { width: auto; height: 44px; padding: 0 12px 0 15px; display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 5px; font-size: 16px; font-weight: 700; white-space: nowrap; }
-.log-main { flex: 1; min-height: 0; padding: 14px 16px 0; display: flex; flex-direction: column; }
+.log-main { flex: 1 1 auto; min-height: 0; padding: 14px 16px 0; display: flex; flex-direction: column; overflow: hidden auto; overscroll-behavior: contain; }
+.log-side { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .log-by { flex: none; margin-top: 3px; font-size: 16px; line-height: 21px; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .log-main > .title { flex: none; }
 .log-page .star-input { flex: none; margin-top: 12px; }
@@ -1150,22 +1150,20 @@ input.set-name { overflow: visible; caret-color: var(--ink); box-shadow: inset 0
 
 :is(.tablet, .desktop) .log-dialog.desktop { width: 1080px; height: 640px; flex-direction: row; }
 .log-dialog.desktop .log-cover { width: 640px; height: 640px; }
-.log-dialog .log-main { min-width: 0; padding: 0 20px; }
-.log-dialog .log-main > .mainbar { margin: 0 -20px; width: auto; height: 72px; line-height: 72px; }
+.log-dialog .log-main { padding: 0 20px; }
+.log-dialog .mainbar { height: 72px; line-height: 72px; }
 .log-dialog .log-rows { margin: 0 -20px; }
 .log-dialog .log-row { height: 51px; padding: 0 20px; font-size: 17px; }
-.log-boxes { flex: none; padding: 18px 0 20px; display: flex; align-items: center; justify-content: space-between; }
+.log-boxes { flex: none; padding: 18px 20px 20px; display: flex; align-items: center; justify-content: space-between; }
 .log-boxes .ink-box { height: 46px; }
 .log-boxes .ib { width: 46px; }
 .log-boxes .day-box { font-size: 17px; }
 .log-dialog .log-by { font-size: 18px; line-height: 25px; }
 .log-dialog .star-input { flex: none; display: flex; gap: 8px; margin: 16px -4px 0; }
-.log-dialog .log-area { flex: 1; min-height: 0; font-size: 20px; line-height: 28px; margin: 18px 0 12px; }
+.log-dialog .log-area { flex: 1 0 auto; height: 84px; font-size: 20px; line-height: 28px; margin: 18px 0 12px; }
 .log-dialog.desktop .title { max-height: 96px; }
 :is(.tablet, .desktop) .log-dialog.tablet { width: 500px; height: min(900px, calc(100dvh - 48px)); }
-.log-dialog.tablet .log-cover { flex: 0 1 500px; min-height: 160px; overflow: hidden; }
-.log-dialog.tablet .log-main { flex: 1 0 auto; }
-.log-dialog.tablet .log-area { min-height: 88px; }
+.log-dialog.tablet .log-cover { flex: 0 1000 500px; min-height: min(160px, 24dvh); overflow: hidden; }
 .log-dialog.tablet .log-cover .cover { height: 100%; aspect-ratio: auto; }
 .log-dialog.tablet .log-cover > .ink-box { top: 14px; }
 .log-dialog.tablet .log-cover > .ib { left: 14px; }
@@ -1173,9 +1171,9 @@ input.set-name { overflow: visible; caret-color: var(--ink); box-shadow: inset 0
 .log-dialog.tablet .log-main { padding-top: 16px; }
 .log-dialog.tablet .star-input { justify-content: space-between; gap: 0; }
 @media (max-width: 1340px) {
-  .desktop .log-dialog.desktop { width: calc(100% - 0px); max-width: 1080px; }
+  :is(.tablet, .desktop) .log-dialog.desktop { width: 100%; max-width: 1080px; }
   .log-dialog.desktop .log-cover { width: auto; flex: 0 1 640px; min-width: 0; }
-  .log-dialog.desktop .log-main { flex: 0 0 440px; }
+  .log-dialog.desktop .log-side { flex: 0 0 440px; }
   .log-dialog.desktop .log-cover .cover { height: 100%; aspect-ratio: auto; }
 }
 
